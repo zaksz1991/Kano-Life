@@ -29,9 +29,9 @@ export const KANO_ASSET_SPECS: Record<string, AssetSpec> = {
   'bmw': { url: '/assets/models/vehicles/bmw.glb', targetLength: 4.4, alignLongestToZ: true },
   'kia': { url: '/assets/models/vehicles/kia.glb', targetLength: 4.2, alignLongestToZ: true },
   'city_bus': { url: '/assets/models/vehicles/city_bus.glb', targetLength: 8.6, alignLongestToZ: true },
-  'karota': { url: '/assets/models/vehicles/karota.glb', targetLength: 4.4, alignLongestToZ: true },
+  'karota': { url: '/assets/models/vehicles/karota.glb', targetLength: 4.4, alignLongestToZ: true, yawOffset: Math.PI },
   'okada': { url: '/assets/models/vehicles/okada.glb', targetLength: 2.15, alignLongestToZ: true },
-  'truck-box': { url: '/assets/models/vehicles/truck-box.glb', targetLength: 6.2, alignLongestToZ: true },
+  'truck-box': { url: '/assets/models/vehicles/truck-box.glb', targetLength: 6.2, alignLongestToZ: true, yawOffset: Math.PI },
   'ambulance': { url: '/assets/models/vehicles/ambulance.glb', targetLength: 5.2, alignLongestToZ: true },
 
   // Characters & Officers

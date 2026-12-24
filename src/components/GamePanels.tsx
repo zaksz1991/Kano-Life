@@ -1,9 +1,12 @@
-import { Check, Fuel, Lock, RotateCcw, Wrench, X } from 'lucide-react';
+import { Check, Fuel, Lock, MapPin, Play, RotateCcw, Wrench, X } from 'lucide-react';
 import {
   ACHIEVEMENTS,
   formatNaira,
+  KANO_ROUTES,
   MONETIZATION_ROADMAP,
+  NAIJA_CHALLENGES,
   PAINT_FINISHES,
+  RIVAL_DRIVERS,
   UPGRADE_COSTS,
   VEHICLES,
   WEEKLY_CHALLENGES,
@@ -14,6 +17,7 @@ import {
   CameraMode,
   CareerSave,
   GraphicsPreset,
+  NaijaCulture,
   TimeOfDayMode,
   UpgradeLevels,
 } from '../game/types';
@@ -21,6 +25,8 @@ import {
 interface GamePanelsProps {
   panel: ActivePanel;
   save: CareerSave;
+  activeRouteId: string;
+  onStartRoute: (routeId: string) => void;
   onClose: () => void;
   onMutate: (mutator: (prev: CareerSave) => CareerSave) => void;
   onResetCareer: () => void;
@@ -29,6 +35,8 @@ interface GamePanelsProps {
 export function GamePanels({
   panel,
   save,
+  activeRouteId,
+  onStartRoute,
   onClose,
   onMutate,
   onResetCareer,
@@ -36,10 +44,11 @@ export function GamePanels({
   if (!panel || panel === 'LIFE') return null;
 
   const titles: Record<Exclude<ActivePanel, null>, string> = {
-    LIFE: 'Life & Hustle',
+    ROUTES: 'Select Route',
+    LIFE: 'Kano Run: Life Mode',
     GARAGE: 'Garage & Fleet',
-    CHALLENGES: 'Rewards & Challenges',
-    SHOP: 'Paint Shop & Expansion',
+    CHALLENGES: 'Rewards & Leaderboard',
+    SHOP: 'Paint Shop & Packs',
     SETTINGS: 'Settings & Accessibility',
     GUIDE: 'Driver Guide',
   };
@@ -131,6 +140,78 @@ export function GamePanels({
 
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto panel-scroll space-y-5 sm:space-y-6">
+          {panel === 'ROUTES' && (
+            <div className="space-y-4">
+              <p className="text-xs text-[#f7f2e8]/75">
+                Pick a district run or sponsored challenge. Higher-intensity routes pay stronger fare multipliers.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {KANO_ROUTES.map((route) => {
+                  const isActive = activeRouteId === route.id;
+                  return (
+                    <div
+                      key={route.id}
+                      className={`flex flex-col justify-between p-4 rounded-xl border ${
+                        isActive
+                          ? 'border-[#f59e0b] bg-[#2a1c12]'
+                          : 'border-[var(--border-hairline)] bg-[#201610]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-display text-xl font-bold text-[#f7f2e8]">
+                              <MapPin className="w-4 h-4 text-[#f59e0b] shrink-0" />
+                              <span className="truncate">{route.name}</span>
+                            </div>
+                            <div className="text-[11px] text-[#fde68a]/85 mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span>{route.hausaSubtitle}</span>
+                              {route.cultureTag && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold text-[#120d0a]"
+                                  style={{
+                                    backgroundColor:
+                                      route.cultureTag === 'Hausa'
+                                        ? '#10b981'
+                                        : route.cultureTag === 'Yoruba'
+                                          ? '#f59e0b'
+                                          : '#38bdf8',
+                                  }}
+                                >
+                                  {route.cultureTag}
+                                </span>
+                              )}
+                              {route.sponsorBadge ? `· ${route.sponsorBadge}` : ''}
+                            </div>
+                          </div>
+                          <span className="font-mono-num text-xs font-bold text-[#f59e0b] shrink-0">
+                            {route.fareMultiplier.toFixed(2)}x
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#f7f2e8]/72 mt-2 leading-relaxed">
+                          {route.description}
+                        </p>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono-num text-[#f7f2e8]/65">
+                          {route.difficulty} · {route.recommendedTime}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onStartRoute(route.id)}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] hover:bg-[#fbbf24] whitespace-nowrap"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          {isActive ? 'Restart Route' : 'Drive Route'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {panel === 'GARAGE' && (
             <>
               {/* Quick Fuel & Repair strip */}
@@ -334,6 +415,114 @@ export function GamePanels({
                 </button>
               </div>
 
+              {/* Hausa, Yoruba & Igbo Naija Challenge Selector */}
+              <div className="p-4 rounded-xl bg-[#1d140e] border border-[var(--border-hairline)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-xl font-bold text-[#fdf8ef]">
+                      Naija Cultural Challenges
+                    </h3>
+                    <p className="text-[11px] text-[#f7f2e8]/70">
+                      Pick a series to track live on your driving HUD.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(['Hausa', 'Yoruba', 'Igbo'] as NaijaCulture[]).map((cul) => {
+                      const active = (save.activeNaijaCulture || 'Hausa') === cul;
+                      const col = cul === 'Hausa' ? '#10b981' : cul === 'Yoruba' ? '#f59e0b' : '#38bdf8';
+                      return (
+                        <button
+                          key={cul}
+                          type="button"
+                          onClick={() => onMutate((prev) => ({ ...prev, activeNaijaCulture: cul }))}
+                          className="min-h-[34px] px-3 rounded-lg text-xs font-bold border transition-colors"
+                          style={{
+                            backgroundColor: active ? col : 'rgba(32, 22, 16, 0.9)',
+                            borderColor: active ? col : 'rgba(247, 242, 232, 0.2)',
+                            color: active ? '#120d0a' : '#fdf8ef',
+                          }}
+                        >
+                          {cul}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  {NAIJA_CHALLENGES.filter((c) => c.culture === (save.activeNaijaCulture || 'Hausa')).map((nc) => {
+                    const val = getMetricValue(nc.metric);
+                    const pct = Math.min(100, Math.round((val / nc.target) * 100));
+                    const claimed = (save.completedNaijaChallenges || []).includes(nc.id);
+                    const done = val >= nc.target;
+                    return (
+                      <div
+                        key={nc.id}
+                        className="p-3.5 rounded-xl bg-[#261a12] border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        style={{ borderColor: claimed ? 'rgba(247,242,232,0.12)' : `${nc.accentHex}55` }}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-bold" style={{ color: nc.accentHex }}>
+                              {nc.greeting}
+                            </span>
+                            <span className="font-semibold text-[#fdf8ef] truncate">{nc.title}</span>
+                          </div>
+                          <p className="text-[11px] text-[#f7f2e8]/70 mt-0.5">{nc.subtitle}</p>
+                          <div className="flex items-center gap-2.5 mt-2">
+                            <div className="flex-1 h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
+                              <div
+                                className="h-full transition-all"
+                                style={{ width: `${pct}%`, backgroundColor: nc.accentHex }}
+                              />
+                            </div>
+                            <span className="text-[11px] font-mono-num text-[#f7f2e8]/80 shrink-0">
+                              {val}/{nc.target}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!done && !claimed && (
+                            <button
+                              type="button"
+                              onClick={() => onStartRoute(nc.routeId)}
+                              className="px-3 py-2 rounded-lg text-[11px] font-semibold border border-[#f7f2e8]/25 hover:border-[#f59e0b]"
+                            >
+                              Play Route
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!done || claimed}
+                            onClick={() => {
+                              onMutate((prev) => {
+                                let newXp = prev.xp + nc.rewardXp;
+                                let newLevel = prev.level;
+                                while (newXp >= xpRequiredForLevel(newLevel)) {
+                                  newXp -= xpRequiredForLevel(newLevel);
+                                  newLevel++;
+                                }
+                                return {
+                                  ...prev,
+                                  cash: prev.cash + nc.rewardCash,
+                                  totalEarnings: prev.totalEarnings + nc.rewardCash,
+                                  xp: newXp,
+                                  level: newLevel,
+                                  completedNaijaChallenges: [...(prev.completedNaijaChallenges || []), nc.id],
+                                };
+                              });
+                            }}
+                            className="px-3.5 py-2 rounded-lg text-xs font-bold disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/45 text-[#120d0a] whitespace-nowrap"
+                            style={{ backgroundColor: done && !claimed ? nc.accentHex : undefined }}
+                          >
+                            {claimed ? 'Done' : done ? `Claim ${formatNaira(nc.rewardCash)}` : formatNaira(nc.rewardCash)}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Weekly Challenges */}
               <div>
                 <h3 className="text-sm font-semibold mb-3">Weekly Challenges</h3>
@@ -415,6 +604,50 @@ export function GamePanels({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Kano Operator Leaderboard */}
+              <div className="pt-2 border-t border-[var(--border-hairline)]">
+                <h3 className="text-sm font-semibold mb-3">Kano Leaderboard</h3>
+                <div className="space-y-2">
+                  {[
+                    ...RIVAL_DRIVERS.map((r) => ({ ...r, isPlayer: false })),
+                    {
+                      name: 'You',
+                      district: 'Active Driver',
+                      earnings: save.totalEarnings,
+                      trips: save.tripsCompleted,
+                      rating: save.reputation,
+                      isPlayer: true,
+                    },
+                  ]
+                    .sort((a, b) => b.earnings - a.earnings)
+                    .map((row, idx) => (
+                      <div
+                        key={row.isPlayer ? 'player-row' : row.name}
+                        className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-xs ${
+                          row.isPlayer
+                            ? 'border-[#f59e0b] bg-[#2a1c12]'
+                            : 'border-[var(--border-hairline)] bg-[#201610]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="font-mono-num w-5 text-[#f7f2e8]/65 shrink-0">#{idx + 1}</span>
+                          <div className="min-w-0">
+                            <div className={`font-semibold truncate ${row.isPlayer ? 'text-[#fde68a]' : ''}`}>
+                              {row.name}
+                            </div>
+                            <div className="text-[11px] text-[#f7f2e8]/60 truncate">
+                              {row.district} · {row.trips} fares · {row.rating.toFixed(1)}★
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-num font-bold text-[#f59e0b] shrink-0">
+                          {formatNaira(row.earnings)}
+                        </span>
+                      </div>
+                    ))}
                 </div>
               </div>
             </>

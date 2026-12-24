@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kano Run icon">
+  <rect width="512" height="512" rx="108" fill="#160f0b" />
+  <circle cx="256" cy="240" r="158" fill="#f59e0b" opacity="0.16" />
+  <path d="M126 300 L152 178 C158 152 180 136 206 136 H308 C334 136 356 152 362 178 L386 300 Z" fill="#f59e0b" />
+  <path d="M168 184 H344 L356 244 H156 Z" fill="#1c140e" />
+  <path d="M148 164 C162 132 192 118 256 118 C320 118 350 132 364 164 Z" fill="#15803d" />
+  <rect x="114" y="294" width="284" height="54" rx="20" fill="#eab308" />
+  <circle cx="176" cy="322" r="18" fill="#fef3c7" />
+  <circle cx="336" cy="322" r="18" fill="#fef3c7" />
+  <circle cx="178" cy="368" r="32" fill="#27272a" stroke="#f7f2e8" stroke-width="8" />
+  <circle cx="334" cy="368" r="32" fill="#27272a" stroke="#f7f2e8" stroke-width="8" />
+  <circle cx="256" cy="382" r="30" fill="#27272a" stroke="#f7f2e8" stroke-width="8" />
+</svg>

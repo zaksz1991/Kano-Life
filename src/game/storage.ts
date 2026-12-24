@@ -28,7 +28,8 @@ export function detectGraphicsPreset(): GraphicsPreset {
   }
 
   if (isMobile) {
-    return mem <= 3 || cores <= 4 ? 'LOW' : 'MEDIUM';
+    const lowAndroid = /Android\s([4-9]|10)\b/i.test(navigator.userAgent);
+    return mem <= 4 || cores <= 4 || lowAndroid ? 'LOW' : 'MEDIUM';
   }
   if (cores >= 8 && mem >= 8) return 'HIGH';
   return 'MEDIUM';
@@ -108,6 +109,8 @@ export function createDefaultSave(): CareerSave {
     },
     claimedChallenges: [],
     claimedAchievements: [],
+    completedNaijaChallenges: [],
+    activeNaijaCulture: 'Hausa',
     settings: getDefaultSettings(),
   };
 }

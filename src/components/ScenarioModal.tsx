@@ -12,6 +12,12 @@ export function ScenarioModal({ scenario, save, onChoose }: ScenarioModalProps) 
     switch (scenario.category) {
       case 'KAROTA':
         return <ShieldCheck className="w-5 h-5 text-[#f59e0b]" />;
+      case 'Hisbah':
+        return <ShieldCheck className="w-5 h-5 text-[#10b981]" />;
+      case 'Taskforce':
+        return <AlertTriangle className="w-5 h-5 text-[#38bdf8]" />;
+      case 'Security':
+        return <AlertTriangle className="w-5 h-5 text-[#ef4444]" />;
       case 'Family':
         return <Heart className="w-5 h-5 text-[#f43f5e]" />;
       case 'Economy':

@@ -8,6 +8,7 @@ export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED';
 
 export type ActivePanel =
   | null
+  | 'ROUTES'
   | 'LIFE'
   | 'GARAGE'
   | 'CHALLENGES'
@@ -55,6 +56,23 @@ export interface ChallengeItem {
   id: string;
   title: string;
   description: string;
+  target: number;
+  rewardCash: number;
+  rewardXp: number;
+  metric: 'trips' | 'earnings' | 'smoothTrips' | 'distanceKm' | 'nightTrips' | 'driftMeters';
+}
+
+export type NaijaCulture = 'Hausa' | 'Yoruba' | 'Igbo';
+
+export interface NaijaChallenge {
+  id: string;
+  culture: NaijaCulture;
+  greeting: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  accentHex: string;
+  routeId: string;
   target: number;
   rewardCash: number;
   rewardXp: number;
@@ -116,7 +134,7 @@ export interface ScenarioChoice {
 
 export interface LifeScenario {
   id: string;
-  category: 'Street' | 'Family' | 'KAROTA' | 'Economy' | 'Passenger' | 'Community';
+  category: 'Street' | 'Family' | 'KAROTA' | 'Hisbah' | 'Taskforce' | 'Security' | 'Economy' | 'Passenger' | 'Community';
   hausaTag: string;
   title: string;
   description: string;
@@ -182,6 +200,8 @@ export interface CareerSave {
   upgrades: UpgradeLevels;
   claimedChallenges: string[];
   claimedAchievements: string[];
+  completedNaijaChallenges: string[];
+  activeNaijaCulture: NaijaCulture;
   settings: GameSettings;
 }
 
@@ -192,6 +212,29 @@ export interface District {
   x: number;
   z: number;
   color: string;
+}
+
+export interface RouteSpec {
+  id: string;
+  name: string;
+  hausaSubtitle: string;
+  description: string;
+  spawnX: number;
+  spawnZ: number;
+  spawnHeading: number;
+  fareMultiplier: number;
+  recommendedTime: TimeOfDayMode;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  sponsorBadge?: string;
+  cultureTag?: NaijaCulture;
+}
+
+export interface LeaderboardRival {
+  name: string;
+  district: string;
+  earnings: number;
+  trips: number;
+  rating: number;
 }
 
 export interface PassengerJob {
@@ -247,6 +290,8 @@ export interface HudSnapshot {
   reputation: number;
   tripsCompleted: number;
   districtName: string;
+  activeRouteId: string;
+  routeLabel: string;
   clockLabel: string;
   sunPhase: 'Dawn' | 'Day' | 'Sunset' | 'Night';
   isDrifting: boolean;
@@ -272,4 +317,31 @@ export interface HudSnapshot {
   };
   pendingScenario: LifeScenario | null;
   notification: HudNotification | null;
+  activeMission: null | {
+    id: string;
+    culture: NaijaCulture;
+    greeting: string;
+    title: string;
+    accentHex: string;
+    progress: number;
+    target: number;
+    rewardCash: number;
+    done: boolean;
+  };
+  radio: {
+    enabled: boolean;
+    stationIndex: number;
+    stationName: string;
+    frequency: string;
+    tagline: string;
+    ticker: string;
+    accentHex: string;
+  };
+  streetChatter: null | {
+    id: number;
+    kind: 'HOLLER' | 'GIST' | 'NEWS';
+    speaker: string;
+    line: string;
+  };
+  inMarketNoise: boolean;
 }

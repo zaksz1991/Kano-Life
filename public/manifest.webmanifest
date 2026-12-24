@@ -1,0 +1,21 @@
+{
+  "name": "Kano Run – 3D Adaidaita Sahu Driving Game",
+  "short_name": "Kano Run",
+  "description": "Drive Kano's iconic Adaidaita Sahu across a living 3D city. Pick up passengers, hustle through traffic, and unlock Life Mode.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#120d0a",
+  "theme_color": "#1c140e",
+  "lang": "en-NG",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/icon-kano.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

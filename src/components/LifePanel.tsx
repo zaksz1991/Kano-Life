@@ -164,7 +164,7 @@ export function LifePanel({
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
           <div className="min-w-0">
             <h2 id="life-panel-title" className="font-display text-2xl font-bold text-[#f7f2e8] leading-tight">
-              Life &amp; Hustle · Day {save.dayNumber}
+              Kano Run: Life Mode · Day {save.dayNumber}
             </h2>
             <p className="text-xs text-[#f7f2e8]/68 truncate">
               {rank.title} · Fuel {formatNaira(save.fuelPricePerPct)}/% · Balance {formatNaira(save.cash)}

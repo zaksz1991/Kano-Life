@@ -15,6 +15,12 @@
     <meta name="author" content="Kano Run Studio" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#1c140e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Kano Run" />
+    <link rel="icon" type="image/svg+xml" href="/icon-kano.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="canonical" href="https://kanorun.app/" />
 
     <!-- Open Graph / WhatsApp / Facebook -->
@@ -76,10 +82,35 @@
             }
           },
           {
+            "@type": "WebSite",
+            "@id": "https://kanorun.app/#website",
+            "url": "https://kanorun.app/",
+            "name": "Kano Run",
+            "description": "3D Adaidaita Sahu & Keke NAPEP driving simulator with Kano Run: Life Mode.",
+            "publisher": {
+              "@id": "https://kanorun.app/#organization"
+            },
+            "inLanguage": ["en", "ha"]
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://kanorun.app/#webpage",
+            "url": "https://kanorun.app/",
+            "name": "Kano Run – 3D Adaidaita Sahu & Keke Driving Game",
+            "isPartOf": {
+              "@id": "https://kanorun.app/#website"
+            },
+            "about": {
+              "@id": "https://kanorun.app/#organization"
+            },
+            "description": "Drive Kano's iconic Adaidaita Sahu across Kurmi Market, Sabon Gari, Zoo Road, and Kofar Nassarawa."
+          },
+          {
             "@type": "Organization",
             "@id": "https://kanorun.app/#organization",
             "name": "Kano Run Studio",
             "url": "https://kanorun.app/",
+            "logo": "https://kanorun.app/icon-kano.svg",
             "areaServed": "NG",
             "sameAs": []
           }

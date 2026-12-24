@@ -27,6 +27,7 @@ export interface SpawnPoint {
 export interface KanoWorld {
   group: THREE.Group;
   colliders: ColliderBox[];
+  flyoverObjects: THREE.Object3D[];
   lampBulbMat: THREE.MeshStandardMaterial;
   roadMat: THREE.MeshStandardMaterial;
   pickupPoints: SpawnPoint[];
@@ -60,6 +61,7 @@ export function buildKanoWorld(
   const rand = mulberry32(20261224);
   const group = new THREE.Group();
   const colliders: ColliderBox[] = [];
+  const flyoverObjects: THREE.Object3D[] = [];
   const pickupPoints: SpawnPoint[] = [];
 
   // Load real road asphalt photo texture from Kano Run assets
@@ -68,15 +70,15 @@ export function buildKanoWorld(
   realAsphalt.colorSpace = THREE.SRGBColorSpace;
   realAsphalt.wrapS = THREE.RepeatWrapping;
   realAsphalt.wrapT = THREE.RepeatWrapping;
-  realAsphalt.repeat.set(1, 24);
+  realAsphalt.repeat.set(1, 140);
   realAsphalt.anisotropy = maxAnisotropy;
 
   const realAsphaltH = realAsphalt.clone();
   realAsphaltH.needsUpdate = true;
-  realAsphaltH.repeat.set(24, 1);
+  realAsphaltH.repeat.set(140, 1);
 
-  // 1. Vast Sahel ground plane extending far into horizon fog
-  const groundGeo = new THREE.PlaneGeometry(1600, 1600);
+  // 1. Vast Sahel ground plane extending far beyond the horizon haze
+  const groundGeo = new THREE.PlaneGeometry(3600, 3600);
   const groundMat = new THREE.MeshStandardMaterial({
     map: textures.lateriteGround,
     roughness: 0.96,
@@ -88,13 +90,13 @@ export function buildKanoWorld(
   ground.receiveShadow = true;
   group.add(ground);
 
-  // 2. Distant Dala Hill & Goron Dutse tabletop mesas on the horizon
+  // 2. Distant Dala Hill & Goron Dutse tabletop mesas on the far horizon
   const mesaMat = new THREE.MeshStandardMaterial({ color: 0x996342, roughness: 0.95 });
   [
-    { x: -310, z: -260, rTop: 28, rBot: 78, h: 42 },
-    { x: -250, z: 310, rTop: 34, rBot: 84, h: 46 },
-    { x: 320, z: -280, rTop: 24, rBot: 70, h: 34 },
-    { x: 340, z: 245, rTop: 32, rBot: 80, h: 38 },
+    { x: -780, z: -720, rTop: 55, rBot: 145, h: 78 },
+    { x: -720, z: 760, rTop: 62, rBot: 155, h: 82 },
+    { x: 800, z: -690, rTop: 50, rBot: 130, h: 68 },
+    { x: 810, z: 720, rTop: 58, rBot: 148, h: 74 },
   ].forEach((m) => {
     const mesa = new THREE.Mesh(new THREE.CylinderGeometry(m.rTop, m.rBot, m.h, 11), mesaMat);
     mesa.position.set(m.x, m.h * 0.5 - 1, m.z);
@@ -102,8 +104,8 @@ export function buildKanoWorld(
     group.add(mesa);
   });
 
-  // 3. Road Grid using real asphalt photo texture
-  const roadLen = WORLD_HALF_SIZE * 2 + 28;
+  // 3. Endless-look Road Grid extending 1400m in every direction into Harmattan fog
+  const roadLen = 2800;
   const roadMat = new THREE.MeshStandardMaterial({
     map: realAsphalt,
     roughnessMap: textures.asphaltRoughness,
@@ -142,7 +144,7 @@ export function buildKanoWorld(
   const dummy = new THREE.Object3D();
 
   ROAD_CENTERS.forEach((rc) => {
-    for (let pos = -195; pos <= 195; pos += 10) {
+    for (let pos = -900; pos <= 900; pos += 14) {
       if (ROAD_CENTERS.some((cross) => Math.abs(pos - cross) < ROAD_WIDTH * 0.62)) continue;
       dummy.position.set(rc, 0.036, pos);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
@@ -189,7 +191,7 @@ export function buildKanoWorld(
     group.add(zebraMesh);
   }
 
-  // Helper to safely place a cloned GLB model with optional collider
+  // Helper to safely place a cloned GLB model with optional collider and shadow control
   const placeGlb = (
     key: string,
     x: number,
@@ -198,12 +200,20 @@ export function buildKanoWorld(
     yOffset = 0,
     scaleMul = 1,
     addCollider = false,
+    allowShadow = false,
   ): boolean => {
     const cloned = assets.clone(key);
     if (!cloned) return false;
     cloned.group.position.set(x, yOffset, z);
     cloned.group.rotation.y = rotY;
     if (scaleMul !== 1) cloned.group.scale.multiplyScalar(scaleMul);
+    if (!allowShadow) {
+      cloned.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.castShadow = false;
+        }
+      });
+    }
     group.add(cloned.group);
     if (addCollider) {
       const halfX = (Math.abs(Math.cos(rotY)) * cloned.size.x + Math.abs(Math.sin(rotY)) * cloned.size.z) * 0.44 * scaleMul;
@@ -227,7 +237,7 @@ export function buildKanoWorld(
     metalness: 0.03,
   });
 
-  const blockCenters = [-150, -90, -30, 30, 90, 150];
+  const blockCenters = [-330, -270, -210, -150, -90, -30, 30, 90, 150, 210, 270, 330];
   const buildingKeys = ['ind-a', 'ind-b', 'ind-c', 'ind-d', 'ind-e', 'sub-d', 'sub-e', 'sub-f', 'sub-g', 'sub-h'];
   const marketKeys = ['stall-veg', 'stall-pots', 'stall-fish', 'stall-meat'];
   const lampMatrices: THREE.Matrix4[] = [];
@@ -235,7 +245,7 @@ export function buildKanoWorld(
   const sidewalkInst = new THREE.InstancedMesh(sidewalkGeo, sidewalkMat, blockCenters.length * blockCenters.length);
   let swIdx = 0;
 
-  // Fallback instanced boxes ONLY if a GLB building failed to load
+  // Instanced buildings for outer ring & fallback so 840x840m city runs smoothly on mobile
   const fallbackBoxMatrices: THREE.Matrix4[] = [];
 
   for (const bx of blockCenters) {
@@ -338,7 +348,31 @@ export function buildKanoWorld(
         continue;
       }
 
-      // Standard City Block: Real GLB buildings + trees + occasional roadside shopfront
+      // Outer ring blocks (|bx| > 150 or |bz| > 150): use ONLY real GLB buildings from user assets
+      if (Math.abs(bx) > 150 || Math.abs(bz) > 150) {
+        const outerSlots = [
+          { ox: -10.5, oz: -10.5, rot: 0 },
+          { ox: 10.5, oz: 10.5, rot: Math.PI },
+        ];
+        outerSlots.forEach((slot) => {
+          const key = buildingKeys[Math.floor(rand() * buildingKeys.length)];
+          placeGlb(
+            key,
+            bx + slot.ox,
+            bz + slot.oz,
+            slot.rot,
+            0.18,
+            key.startsWith('sub-') ? 1.12 + rand() * 0.16 : 1.0 + rand() * 0.22,
+            true,
+          );
+        });
+        if (rand() > 0.35) {
+          placeGlb('tree', bx - 10, bz + 11, rand() * Math.PI * 2, 0.18, 0.95);
+        }
+        continue;
+      }
+
+      // Standard Inner City Block: Real GLB buildings + trees + stationary shoppers/traders
       const subLayout = [
         { ox: -10.2, oz: -10.2, rot: 0 },
         { ox: 10.2, oz: -10.2, rot: Math.PI / 2 },
@@ -348,7 +382,6 @@ export function buildKanoWorld(
 
       subLayout.forEach((slot, sIdx) => {
         if (rand() < 0.16 && sIdx === 3) {
-          // Leave open corner with shade tree & goat for variety
           placeGlb('tree', bx + slot.ox, bz + slot.oz, rand() * Math.PI * 2, 0.18, 0.9 + rand() * 0.25);
           if (rand() > 0.55) {
             placeGlb('goat', bx + slot.ox + 3, bz + slot.oz + 2, rand() * 6, 0.18, 1.0);
@@ -384,7 +417,13 @@ export function buildKanoWorld(
         }
       });
 
-      // Utility pole & occasional traffic light on block corners
+      // Stationary traders/shoppers along inner sidewalks (zero sliding!)
+      if (Math.abs(bx) <= 90 && Math.abs(bz) <= 90 && rand() > 0.3) {
+        const standers = ['hijab-woman', 'hijab-woman-2', 'muslim-girl', 'keke-female', 'hausa-flagging'];
+        const sk = standers[Math.floor(rand() * standers.length)];
+        placeGlb(sk, bx - lo + 1.4, bz + (rand() - 0.5) * 14, -Math.PI / 2, 0.18, 1.0);
+      }
+
       if (rand() > 0.35) {
         placeGlb('pole', bx + lo - 0.8, bz - lo + 0.8, rand() > 0.5 ? 0 : Math.PI / 2, 0.18, 1.0);
       }
@@ -448,8 +487,95 @@ export function buildKanoWorld(
   colliders.push({ minX: -12.6, maxX: -7.0, minZ: -27.2, maxZ: -20.8 });
   colliders.push({ minX: 7.0, maxX: 12.6, minZ: -27.2, maxZ: -20.8 });
 
-  // 8. Real Kano Urban Flyover spanning the southern ring road
-  placeGlb('flyover', 0, 120, Math.PI / 2, 0.0, 1.0, false);
+  // 8. Real Kano Urban Flyover spanning Zoo Road (Z ∈ [74..166], X ∈ [-5.4..5.4])
+  // Deck mesh (`Flyover_01`) starts at raw scaled Y=0.91m; scaling Y by 1.45 & sinking by -1.30m
+  // anchors the ramp ends flush onto the road asphalt (0.02m) with zero cliff/burying!
+  {
+    const fly = assets.clone('flyover');
+    if (fly) {
+      // Local X = 92m length (becomes world Z after PI/2), Y = height, Z = width (7.47m -> 10.8m)
+      fly.group.scale.set(1.0, 1.45, 1.45);
+      fly.group.position.set(0, -1.30, 120);
+      fly.group.rotation.y = Math.PI / 2;
+      fly.group.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        obj.castShadow = false;
+        obj.receiveShadow = true;
+        if (/Flyover_01/i.test(obj.name) || /Flyover_01/i.test(obj.parent?.name || '')) {
+          flyoverObjects.push(obj);
+        }
+      });
+      fly.group.updateMatrixWorld(true);
+      // Fallback: if mesh names differed, expose whole group
+      if (flyoverObjects.length === 0) flyoverObjects.push(fly.group);
+      group.add(fly.group);
+
+      // Smooth flush asphalt entry/exit apron strips at Z=74 and Z=166 so there is zero seam
+      const apronGeo = new THREE.BoxGeometry(10.8, 0.14, 10.5);
+      const apronMat = new THREE.MeshStandardMaterial({
+        map: realAsphalt,
+        roughness: 0.88,
+        metalness: 0.05,
+      });
+      const southApron = new THREE.Mesh(apronGeo, apronMat);
+      southApron.position.set(0, -0.02, 70.5);
+      southApron.rotation.x = -0.015;
+      southApron.receiveShadow = true;
+      group.add(southApron);
+      const northApron = new THREE.Mesh(apronGeo, apronMat);
+      northApron.position.set(0, -0.02, 169.5);
+      northApron.rotation.x = 0.015;
+      northApron.receiveShadow = true;
+      group.add(northApron);
+    }
+  }
+
+  // 8b. Vibrant Nigerian Overhead Market & Cultural Banners across key avenues
+  const makeOverheadBanner = (text: string, sub: string, bgHex: string, accentHex: string, x: number, z: number, rotY: number) => {
+    const bGroup = new THREE.Group();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.5, metalness: 0.7 });
+    const pGeo = new THREE.CylinderGeometry(0.14, 0.18, 6.8, 6);
+    const leftP = new THREE.Mesh(pGeo, poleMat);
+    leftP.position.set(-7.6, 3.4, 0);
+    const rightP = new THREE.Mesh(pGeo, poleMat);
+    rightP.position.set(7.6, 3.4, 0);
+    bGroup.add(leftP, rightP);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 112;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = bgHex;
+      ctx.fillRect(0, 0, 512, 112);
+      ctx.fillStyle = accentHex;
+      ctx.fillRect(0, 0, 512, 12);
+      ctx.fillRect(0, 100, 512, 12);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 36px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 46);
+      ctx.fillStyle = accentHex;
+      ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sub, 256, 80);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(15.2, 2.2, 0.25),
+      new THREE.MeshBasicMaterial({ map: tex }),
+    );
+    board.position.set(0, 6.2, 0);
+    bGroup.add(board);
+    bGroup.position.set(x, 0, z);
+    bGroup.rotation.y = rotY;
+    group.add(bGroup);
+  };
+  makeOverheadBanner('KANO RUN · BARKA DA ZUWA', 'HAUSA · YORUBA · IGBO CHALLENGE', '#064e3b', '#facc15', 0, 4, 0);
+  makeOverheadBanner('ZOO ROAD FLYOVER', 'CLIMB OVER BRIDGE · DRIVE SAFE', '#7c2d12', '#fbbf24', 0, 64, 0);
+  makeOverheadBanner('SABON GARI · NNỌỌ', 'COMMERCIAL HUSTLE DISTRICT', '#0c4a6e', '#38bdf8', 120, -24, 0);
+  makeOverheadBanner('KURMI MARKET · KASUWA', 'SLOW DOWN · PICK UP PASSENGERS', '#78350f', '#f59e0b', -120, -24, 0);
 
   // 9. Traffic Lights & Construction Cones near central junctions
   [
@@ -526,33 +652,18 @@ export function buildKanoWorld(
     group.add(ring);
   });
 
-  // 12. Low outer perimeter barriers so players stay inside Kano City
-  const boundPostMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.9 });
-  const boundPostGeo = new THREE.BoxGeometry(4.5, 1.5, 1.2);
-  const edgePositions: THREE.Matrix4[] = [];
-  for (let p = -WORLD_HALF_SIZE; p <= WORLD_HALF_SIZE; p += 16) {
-    [
-      [p, -WORLD_HALF_SIZE - 4, 0],
-      [p, WORLD_HALF_SIZE + 4, 0],
-      [-WORLD_HALF_SIZE - 4, p, Math.PI / 2],
-      [WORLD_HALF_SIZE + 4, p, Math.PI / 2],
-    ].forEach(([x, z, ry]) => {
-      dummy.position.set(x, 0.75, z);
-      dummy.rotation.set(0, ry, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      edgePositions.push(dummy.matrix.clone());
-    });
+  // 12. Open Horizon — no hard perimeter wall! Traffic & player seamlessly loop through Kano's avenues.
+  // Place scenic road arches / distant trees along ±390 avenues instead of dead-end barriers.
+  const scenicOffset = WORLD_HALF_SIZE - 30;
+  for (let p = -360; p <= 360; p += 120) {
+    placeGlb('tree', p + 14, -scenicOffset - 10, rand() * Math.PI * 2, 0.0, 1.05);
+    placeGlb('tree', p - 14, scenicOffset + 10, rand() * Math.PI * 2, 0.0, 1.05);
   }
-  const boundInst = new THREE.InstancedMesh(boundPostGeo, boundPostMat, edgePositions.length);
-  edgePositions.forEach((m, i) => boundInst.setMatrixAt(i, m));
-  boundInst.instanceMatrix.needsUpdate = true;
-  boundInst.computeBoundingSphere();
-  group.add(boundInst);
 
   return {
     group,
     colliders,
+    flyoverObjects,
     lampBulbMat,
     roadMat,
     pickupPoints,

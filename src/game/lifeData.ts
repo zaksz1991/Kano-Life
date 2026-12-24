@@ -368,4 +368,220 @@ export const KANO_LIFE_SCENARIOS: LifeScenario[] = [
       },
     ],
   },
+  {
+    id: 'yoruba-owambe',
+    category: 'Passenger',
+    hausaTag: 'Owambe · Ẹ Káàbọ̀',
+    title: 'Weekend Owambe Charter',
+    description: 'A stylish Yoruba family dressed in matching Aso-Ebi needs an urgent smooth ride to a wedding reception in Nassarawa GRA.',
+    choices: [
+      {
+        id: 'vip-care',
+        label: 'Drive Smooth & Steady',
+        hint: '+₦900 · +16 Mood · +50 XP',
+        effect: { cash: 900, mood: 16, respect: 10, energy: -6, xp: 50 },
+        outcomeText: 'Oṣé gan! They spray your dashboard with extra cash tips for keeping their lace spotless.',
+      },
+      {
+        id: 'express-dash',
+        label: 'Take Shortcut Fast',
+        hint: '+₦650 · −10 Energy · −4% Body',
+        effect: { cash: 650, energy: -10, health: -4, xp: 35 },
+        outcomeText: 'You make it right as the talking drums kick off!',
+      },
+    ],
+  },
+  {
+    id: 'igbo-trader-cargo',
+    category: 'Economy',
+    hausaTag: 'Nnọọ · Ahia',
+    title: 'Sabon Gari Spare-Parts Run',
+    description: 'An Igbo shop owner near Sabon Gari offers a lucrative double-trip delivering motorcycle spare parts before shops close.',
+    choices: [
+      {
+        id: 'full-delivery',
+        label: 'Load Heavy Carton & Go',
+        hint: '+₦1,050 · −14 Energy · −7% Fuel',
+        effect: { cash: 1050, energy: -14, fuel: -7, respect: 12, xp: 60 },
+        outcomeText: 'Daalụ nwanne! Paid instant transfer and invited back for tomorrow’s morning restock.',
+      },
+      {
+        id: 'single-drop',
+        label: 'Take Light Half-Load',
+        hint: '+₦550 · −5 Energy',
+        effect: { cash: 550, energy: -5, xp: 30 },
+        outcomeText: 'Easy extra earnings without stressing your rear suspension.',
+      },
+    ],
+  },
+  {
+    id: 'phone-snatchers-stop',
+    category: 'Security',
+    hausaTag: 'Yan Kwacen Waya',
+    title: 'Phone Snatchers at Traffic Stop!',
+    description: 'Traffic slows to a crawl at a red light near Sabon Gari. Two boys rush toward your open side frame eyeing your passenger’s phone!',
+    choices: [
+      {
+        id: 'honk-and-pull',
+        label: 'Blast Horn & Pull Forward Safely',
+        hint: '+₦450 Tip · +18 Respect · +55 XP',
+        effect: { cash: 450, respect: 18, energy: -8, mood: 8, xp: 55 },
+        outcomeText: 'Your loud horn turns every head on the street and sends them running! Passenger blesses you with a huge tip.',
+      },
+      {
+        id: 'alert-marshals',
+        label: 'Flag Anti-Snatching Marshals',
+        hint: '+₦300 · +22 Respect · +60 XP',
+        effect: { cash: 300, respect: 22, mood: 12, xp: 60 },
+        outcomeText: 'Nearby Kano security marshals step in fast and secure the junction.',
+      },
+      {
+        id: 'shield-pax',
+        label: 'Warn Passenger to Hide Phone',
+        hint: '−5 Mood · +10 Respect',
+        effect: { respect: 10, mood: -5, xp: 30 },
+        outcomeText: 'Close call! Your passenger slips the phone deep into their bag before the light turns green.',
+      },
+    ],
+  },
+  {
+    id: 'hisbah-advisory',
+    category: 'Hisbah',
+    hausaTag: 'Hukumar Hisbah',
+    title: 'Hisbah Evening Patrol Check',
+    description: 'Hisbah Board officials politely wave your Keke down near Kofar Nassarawa during dusk patrol, checking community order and assisting a stranded traveler.',
+    choices: [
+      {
+        id: 'respectful-help',
+        label: 'Greet Politely & Offer Lift to Traveler',
+        hint: '+24 Respect · +15 Mood · +60 XP',
+        effect: { respect: 24, mood: 15, energy: -6, xp: 60 },
+        outcomeText: 'Subhanallah, great character! The Hisbah officer commends your humility and prays for your daily hustle.',
+      },
+      {
+        id: 'calm-clearance',
+        label: 'Show Respect & Keep Moving',
+        hint: '+8 Respect · +25 XP',
+        effect: { respect: 8, mood: 5, xp: 25 },
+        outcomeText: 'Clean interaction—your conduct reflects the true Kano spirit.',
+      },
+    ],
+  },
+  {
+    id: 'bajallabe-taskforce',
+    category: 'Taskforce',
+    hausaTag: 'Bajallabe Alert',
+    title: 'Multi-Agency Taskforce Operation in Bajallabe',
+    description: 'BREAKING: The Kano State Multi-Agency Taskforce on Drug Abuse and Illicit Trafficking, led by Barrister Muhuyi Magaji Rimingado Esq., has intercepted a vehicle loaded with illicit drugs in Bajallabe, Kano, meant for distribution to the public. Officers are routing traffic cleanly around the cordoned scene.',
+    choices: [
+      {
+        id: 'cooperate-report',
+        label: 'Cooperate & Praise Community Vigilance',
+        hint: '+₦500 Reward · +28 Respect · +75 XP',
+        effect: { cash: 500, respect: 28, mood: 18, xp: 75 },
+        outcomeText: 'Taskforce thanks law-abiding Keke operators and Bajallabe residents for standing strong against illicit drugs.',
+      },
+      {
+        id: 'detour-smooth',
+        label: 'Take Smooth Detour Around Checkpoint',
+        hint: '−4% Fuel · +10 Respect · +35 XP',
+        effect: { fuel: -4, respect: 10, xp: 35 },
+        outcomeText: 'You keep your passenger safe and calm while listening to the full briefing on Freedom Radio 99.5 FM.',
+      },
+    ],
+  },
+];
+
+export interface KanoRadioStation {
+  id: string;
+  name: string;
+  frequency: string;
+  tagline: string;
+  accentHex: string;
+  tempoBpm: number;
+  bassNote: number;
+  bulletins: string[];
+}
+
+export const KANO_RADIO_STATIONS: KanoRadioStation[] = [
+  {
+    id: 'freedom',
+    name: 'Freedom Radio',
+    frequency: '99.5 FM',
+    tagline: 'Muryar Jama’a · Kano News',
+    accentHex: '#10b981',
+    tempoBpm: 98,
+    bassNote: 110,
+    bulletins: [
+      'BREAKING: Muhuyi Magaji Rimingado Esq. Committee intercepts vehicle loaded with illicit drugs in Bajallabe, Kano.',
+      'Kano Multi-Agency Taskforce commends Bajallabe residents for vigilance against drug trafficking.',
+      'Traffic update: Heavy evening flow along Zoo Road Flyover and Sabon Gari Market.',
+      'Weather: Warm Harmattan breeze sweeping across Dala Hill & Kofar Nassarawa today.',
+    ],
+  },
+  {
+    id: 'dala',
+    name: 'Dala FM',
+    frequency: '88.5 FM',
+    tagline: 'Arewa Beats & Hustle Groove',
+    accentHex: '#f59e0b',
+    tempoBpm: 112,
+    bassNote: 130.8,
+    bulletins: [
+      'Now spinning: Arewa Street Hustle Mix — shoutout to every Mai Adaidaita Sahu on the road!',
+      'Kurmi Market traders report lively weekend textile demand near Emir’s Palace.',
+      'Safe driving reminder: Hold your phone tight at red lights — watch out for snatchers.',
+    ],
+  },
+  {
+    id: 'rahama',
+    name: 'Rahama Radio',
+    frequency: '97.3 FM',
+    tagline: 'Community Gist & Adashi',
+    accentHex: '#38bdf8',
+    tempoBpm: 102,
+    bassNote: 98,
+    bulletins: [
+      'Call-in Gist: How much are you saving in your weekly Adashi cooperative today?',
+      'Hisbah Board urges calm, courteous conduct across evening commercial corridors.',
+      'Sabon Gari spare-parts hub busy ahead of Saturday travel rush.',
+    ],
+  },
+  {
+    id: 'arewa',
+    name: 'Arewa Radio',
+    frequency: '93.1 FM',
+    tagline: 'Northern Classic & KAROTA Alerts',
+    accentHex: '#fb923c',
+    tempoBpm: 94,
+    bassNote: 123.5,
+    bulletins: [
+      'KAROTA advisory: Keep valid route permits ready along Kofar Nassarawa & Bompai.',
+      'Kano drivers applaud smooth surface flow over Zoo Road bridge during rush hour.',
+      'Evening reminder: Switch headlights on early during dusty Harmattan sunset.',
+    ],
+  },
+];
+
+export const ROADSIDE_HOLLERS = [
+  (dest: string) => `Keke! ${dest}! Direct?`,
+  (dest: string) => `Mai Adaidaita! Zan tafi ${dest}!`,
+  (dest: string) => `Stop small — ${dest}, nawa ne?`,
+  (dest: string) => `Oga Keke! ${dest} sharp-sharp!`,
+  (dest: string) => `Haba driver, ${dest} please!`,
+  (dest: string) => `Keke na! ${dest} ne kawai!`,
+];
+
+export const PASSENGER_GIST_LINES: Array<{ speaker: string; line: string }> = [
+  { speaker: 'Passenger', line: 'Driver, you hear the Bajallabe news? Muhuyi Magaji committee grab full vehicle of drugs!' },
+  { speaker: 'Driver', line: 'Wallahi, I just hear am on Freedom Radio 99.5! Big respect to Bajallabe people.' },
+  { speaker: 'Passenger', line: 'Abeg hold your mirror tight — those phone snatchers no dey sleep for traffic stop.' },
+  { speaker: 'Driver', line: 'No worry, once light turn red here we go stay sharp and honk loud.' },
+  { speaker: 'Passenger', line: 'Kurmi Market price of fabric don change again today, kai!' },
+  { speaker: 'Driver', line: 'Na true, and fuel price still dey dance like Harmattan wind.' },
+  { speaker: 'Passenger', line: 'At least Zoo Road flyover smooth now, no more burying inside pothole!' },
+  { speaker: 'Driver', line: 'Gaskiya! After today’s shift, na straight to Mai Shayi for hot tea & bread.' },
+  { speaker: 'Passenger', line: 'My Yoruba friend invite me for Owambe this Saturday — you go carry us?' },
+  { speaker: 'Driver', line: 'Anytime! Once road clear and Hisbah greet us well, we dey move.' },
+  { speaker: 'Passenger', line: 'My oga in Sabon Gari send me quick-quick before shop close. Daalụ!' },
 ];
