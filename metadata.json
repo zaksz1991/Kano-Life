@@ -1,0 +1,6 @@
+{
+  "name": "Kano Run",
+  "description": "3D Adaidaita Sahu driving simulator set across a living Kano City with dynamic day-night lighting, traffic, passengers, and arcade-realism physics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

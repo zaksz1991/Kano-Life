@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --surface-canvas: #120d0a;
+  --surface-panel: rgba(20, 14, 10, 0.90);
+  --surface-elevated: rgba(34, 24, 18, 0.94);
+  --border-hairline: rgba(247, 242, 232, 0.14);
+  --text-primary: #f7f2e8;
+  --text-muted: rgba(247, 242, 232, 0.68);
+  --accent-primary: #f59e0b;
+  --accent-secondary: #10b981;
+  --accent-danger: #ef4444;
+  --accent-info: #38bdf8;
+}
+
+/* Colorblind-safe semantic palette (Blue / Amber / Magenta separation) */
+html[data-colorblind="true"] {
+  --accent-primary: #f59e0b;
+  --accent-secondary: #38bdf8;
+  --accent-danger: #f43f5e;
+  --accent-info: #c084fc;
+}
+
+/* High Contrast WCAG AAA boost */
+html[data-contrast="true"] {
+  --surface-panel: #0a0705;
+  --surface-elevated: #140f0b;
+  --border-hairline: rgba(255, 255, 255, 0.65);
+  --text-primary: #ffffff;
+  --text-muted: #f3ede2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: var(--font-sans);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Custom sleek scrollbar inside panels */
+.panel-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: rgba(247, 242, 232, 0.22);
+  border-radius: 3px;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

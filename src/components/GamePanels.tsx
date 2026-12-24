@@ -1,0 +1,762 @@
+import { Check, Fuel, Lock, RotateCcw, Wrench, X } from 'lucide-react';
+import {
+  ACHIEVEMENTS,
+  formatNaira,
+  MONETIZATION_ROADMAP,
+  PAINT_FINISHES,
+  UPGRADE_COSTS,
+  VEHICLES,
+  WEEKLY_CHALLENGES,
+  xpRequiredForLevel,
+} from '../game/data';
+import {
+  ActivePanel,
+  CameraMode,
+  CareerSave,
+  GraphicsPreset,
+  TimeOfDayMode,
+  UpgradeLevels,
+} from '../game/types';
+
+interface GamePanelsProps {
+  panel: ActivePanel;
+  save: CareerSave;
+  onClose: () => void;
+  onMutate: (mutator: (prev: CareerSave) => CareerSave) => void;
+  onResetCareer: () => void;
+}
+
+export function GamePanels({
+  panel,
+  save,
+  onClose,
+  onMutate,
+  onResetCareer,
+}: GamePanelsProps) {
+  if (!panel || panel === 'LIFE') return null;
+
+  const titles: Record<Exclude<ActivePanel, null>, string> = {
+    LIFE: 'Life & Hustle',
+    GARAGE: 'Garage & Fleet',
+    CHALLENGES: 'Rewards & Challenges',
+    SHOP: 'Paint Shop & Expansion',
+    SETTINGS: 'Settings & Accessibility',
+    GUIDE: 'Driver Guide',
+  };
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const dailyReady = save.dailyClaimedDate !== todayIso;
+  const dailyReward = 400 + Math.min(save.streakDays, 7) * 150;
+
+  const getMetricValue = (metric: string): number => {
+    switch (metric) {
+      case 'trips':
+        return save.tripsCompleted;
+      case 'earnings':
+        return save.totalEarnings;
+      case 'smoothTrips':
+        return save.smoothTrips;
+      case 'nightTrips':
+        return save.nightTrips;
+      case 'distanceKm':
+        return Number(save.distanceKm.toFixed(2));
+      case 'driftMeters':
+        return Math.round(save.driftMeters);
+      case 'level':
+        return save.level;
+      case 'reputation':
+        return save.reputation;
+      case 'vehicles':
+        return save.unlockedVehicles.length;
+      case 'streak':
+        return save.streakDays;
+      default:
+        return 0;
+    }
+  };
+
+  const grantReward = (cash: number, xp: number, addKey?: { list: 'claimedChallenges' | 'claimedAchievements'; id: string }) => {
+    onMutate((prev) => {
+      let newXp = prev.xp + xp;
+      let newLevel = prev.level;
+      while (newXp >= xpRequiredForLevel(newLevel)) {
+        newXp -= xpRequiredForLevel(newLevel);
+        newLevel++;
+      }
+      return {
+        ...prev,
+        cash: prev.cash + cash,
+        totalEarnings: prev.totalEarnings + cash,
+        xp: newXp,
+        level: newLevel,
+        claimedChallenges:
+          addKey?.list === 'claimedChallenges'
+            ? [...prev.claimedChallenges, addKey.id]
+            : prev.claimedChallenges,
+        claimedAchievements:
+          addKey?.list === 'claimedAchievements'
+            ? [...prev.claimedAchievements, addKey.id]
+            : prev.claimedAchievements,
+      };
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/72 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="panel-heading"
+    >
+      <div className="w-full max-w-3xl max-h-[88dvh] sm:max-h-[86dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[#160f0b] border border-[var(--border-hairline)] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[var(--border-hairline)]">
+          <div className="min-w-0">
+            <h2 id="panel-heading" className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#f7f2e8] truncate">
+              {titles[panel]}
+            </h2>
+            <p className="text-[11px] sm:text-xs text-[#f7f2e8]/65 mt-0.5 font-mono-num truncate">
+              Balance {formatNaira(save.cash)} · Level {save.level} · Rating {save.reputation.toFixed(1)}/5.0
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className="w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[#f7f2e8] hover:bg-[#f7f2e8]/10 transition-colors shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 sm:p-6 overflow-y-auto panel-scroll space-y-5 sm:space-y-6">
+          {panel === 'GARAGE' && (
+            <>
+              {/* Quick Fuel & Repair strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Fuel className="w-4 h-4 text-[#f59e0b]" />
+                      <span>Fuel Tank</span>
+                    </div>
+                    <p className="text-xs text-[#f7f2e8]/65 mt-1 font-mono-num">
+                      {Math.round(save.fuel)}% full · {formatNaira(save.fuelPricePerPct)}/%
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={save.fuel >= 99 || save.cash < Math.max(50, Math.round((100 - save.fuel) * save.fuelPricePerPct))}
+                    onClick={() => {
+                      const cost = Math.max(50, Math.round((100 - save.fuel) * save.fuelPricePerPct));
+                      onMutate((prev) => ({
+                        ...prev,
+                        cash: prev.cash - cost,
+                        fuel: 100,
+                        todayExpenses: { ...prev.todayExpenses, fuel: prev.todayExpenses.fuel + cost },
+                      }));
+                    }}
+                    className="min-h-[42px] px-3.5 sm:px-4 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] hover:bg-[#fbbf24] disabled:opacity-40 whitespace-nowrap shrink-0"
+                  >
+                    Fill ({formatNaira(Math.max(50, Math.round((100 - save.fuel) * save.fuelPricePerPct)))})
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Wrench className="w-4 h-4 text-[#38bdf8]" />
+                      <span>Body &amp; Suspension</span>
+                    </div>
+                    <p className="text-xs text-[#f7f2e8]/65 mt-1 font-mono-num">
+                      {Math.round(save.health)}% condition
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={save.health >= 99 || save.cash < Math.max(80, Math.round((100 - save.health) * 9))}
+                    onClick={() => {
+                      const cost = Math.max(80, Math.round((100 - save.health) * 9));
+                      onMutate((prev) => ({
+                        ...prev,
+                        cash: prev.cash - cost,
+                        health: 100,
+                        todayExpenses: { ...prev.todayExpenses, repairs: prev.todayExpenses.repairs + cost },
+                      }));
+                    }}
+                    className="min-h-[42px] px-3.5 sm:px-4 rounded-lg text-xs font-semibold bg-[#38bdf8] text-[#120d0a] hover:bg-[#7dd3fc] disabled:opacity-40 whitespace-nowrap shrink-0"
+                  >
+                    Repair ({formatNaira(Math.max(80, Math.round((100 - save.health) * 9)))})
+                  </button>
+                </div>
+              </div>
+
+              {/* Vehicles */}
+              <div>
+                <h3 className="text-sm font-semibold text-[#f7f2e8]/90 mb-3">Adaidaita Sahu Fleet</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {VEHICLES.map((veh) => {
+                    const owned = save.unlockedVehicles.includes(veh.id);
+                    const active = save.activeVehicleId === veh.id;
+                    const levelMet = save.level >= veh.unlockLevel;
+                    const canBuy = !owned && levelMet && save.cash >= veh.price;
+                    return (
+                      <div
+                        key={veh.id}
+                        className={`p-4 rounded-xl border ${active ? 'border-[#f59e0b] bg-[#2a1c12]' : 'border-[var(--border-hairline)] bg-[#201610]'}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-display text-xl font-bold">{veh.name}</div>
+                            <p className="text-xs text-[#f7f2e8]/68 mt-0.5">{veh.subtitle}</p>
+                          </div>
+                          <span className="text-xs font-mono-num text-[#f7f2e8]/70 shrink-0">
+                            Lv {veh.unlockLevel}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-[#f7f2e8]/75 mt-3 font-mono-num">
+                          <span>Speed {Math.round(veh.maxSpeed * 2.65)}</span>
+                          <span>Handling {veh.handling.toFixed(1)}</span>
+                          <span>Armor {veh.durability}</span>
+                        </div>
+                        <div className="mt-4">
+                          {active ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f59e0b]">
+                              <Check className="w-4 h-4" /> Equipped
+                            </span>
+                          ) : owned ? (
+                            <button
+                              type="button"
+                              onClick={() => onMutate((prev) => ({ ...prev, activeVehicleId: veh.id }))}
+                              className="px-4 py-2 rounded-lg text-xs font-semibold border border-[#f7f2e8]/25 hover:bg-[#f7f2e8]/10 whitespace-nowrap"
+                            >
+                              Select Vehicle
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canBuy}
+                              onClick={() =>
+                                onMutate((prev) => ({
+                                  ...prev,
+                                  cash: prev.cash - veh.price,
+                                  unlockedVehicles: [...prev.unlockedVehicles, veh.id],
+                                  activeVehicleId: veh.id,
+                                }))
+                              }
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:opacity-40 whitespace-nowrap"
+                            >
+                              {!levelMet && <Lock className="w-3.5 h-3.5" />}
+                              Buy {formatNaira(veh.price)}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Performance Upgrades */}
+              <div>
+                <h3 className="text-sm font-semibold text-[#f7f2e8]/90 mb-3">Workshop Upgrades</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {([
+                    { key: 'engine', label: 'Engine Tune', desc: '+9% top speed & stronger pull' },
+                    { key: 'tires', label: 'Grip Tires', desc: '+8% cornering & shorter braking' },
+                    { key: 'tank', label: 'Reserve Tank', desc: '-20% fuel consumption rate' },
+                    { key: 'suspension', label: 'Heavy Springs', desc: 'Smoother ride & collision armor' },
+                  ] as const).map((item) => {
+                    const lvl = save.upgrades[item.key];
+                    const maxed = lvl >= 3;
+                    const cost = maxed ? 0 : UPGRADE_COSTS[lvl];
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]"
+                      >
+                        <div>
+                          <div className="text-sm font-semibold">{item.label}</div>
+                          <div className="text-xs text-[#f7f2e8]/65">
+                            Stage {lvl}/3 · {item.desc}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={maxed || save.cash < cost}
+                          onClick={() =>
+                            onMutate((prev) => {
+                              const nextUpgrades: UpgradeLevels = {
+                                ...prev.upgrades,
+                                [item.key]: prev.upgrades[item.key] + 1,
+                              };
+                              return { ...prev, cash: prev.cash - cost, upgrades: nextUpgrades };
+                            })
+                          }
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#f7f2e8]/12 hover:bg-[#f59e0b] hover:text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
+                        >
+                          {maxed ? 'Maxed' : formatNaira(cost)}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {panel === 'CHALLENGES' && (
+            <>
+              {/* Daily Login Streak */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#261a10] border border-[#f59e0b]/40">
+                <div>
+                  <h3 className="font-display text-xl font-bold text-[#fde68a]">
+                    Daily Streak · Day {save.streakDays}
+                  </h3>
+                  <p className="text-xs text-[#f7f2e8]/75 mt-1">
+                    Return daily for growing Naira bonuses and XP boosts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!dailyReady}
+                  onClick={() => {
+                    onMutate((prev) => ({
+                      ...prev,
+                      dailyClaimedDate: todayIso,
+                    }));
+                    grantReward(dailyReward, 75);
+                  }}
+                  className="px-5 py-2.5 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] hover:bg-[#fbbf24] disabled:opacity-45 whitespace-nowrap shrink-0"
+                >
+                  {dailyReady ? `Claim ${formatNaira(dailyReward)}` : 'Claimed Today'}
+                </button>
+              </div>
+
+              {/* Weekly Challenges */}
+              <div>
+                <h3 className="text-sm font-semibold mb-3">Weekly Challenges</h3>
+                <div className="space-y-3">
+                  {WEEKLY_CHALLENGES.map((ch) => {
+                    const val = getMetricValue(ch.metric);
+                    const pct = Math.min(100, Math.round((val / ch.target) * 100));
+                    const claimed = save.claimedChallenges.includes(ch.id);
+                    const done = val >= ch.target;
+                    return (
+                      <div
+                        key={ch.id}
+                        className="p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)] flex items-center justify-between gap-4"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-semibold">{ch.title}</div>
+                          <p className="text-xs text-[#f7f2e8]/65 mt-0.5">{ch.description}</p>
+                          <div className="flex items-center gap-3 mt-2">
+                            <div className="flex-1 h-1.5 rounded bg-[#f7f2e8]/10 overflow-hidden">
+                              <div className="h-full bg-[#f59e0b]" style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="text-xs font-mono-num text-[#f7f2e8]/75 shrink-0">
+                              {val}/{ch.target}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!done || claimed}
+                          onClick={() =>
+                            grantReward(ch.rewardCash, ch.rewardXp, {
+                              list: 'claimedChallenges',
+                              id: ch.id,
+                            })
+                          }
+                          className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
+                        >
+                          {claimed ? 'Claimed' : formatNaira(ch.rewardCash)}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Achievements */}
+              <div>
+                <h3 className="text-sm font-semibold mb-3">Driver Achievements</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {ACHIEVEMENTS.map((ach) => {
+                    const val = getMetricValue(ach.metric);
+                    const claimed = save.claimedAchievements.includes(ach.id);
+                    const done = val >= ach.target;
+                    return (
+                      <div
+                        key={ach.id}
+                        className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{ach.title}</div>
+                          <div className="text-xs text-[#f7f2e8]/65">{ach.description}</div>
+                          <div className="text-xs font-mono-num text-[#f59e0b] mt-1">
+                            {val}/{ach.target} · {formatNaira(ach.rewardCash)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!done || claimed}
+                          onClick={() =>
+                            grantReward(ach.rewardCash, ach.rewardXp, {
+                              list: 'claimedAchievements',
+                              id: ach.id,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#10b981] text-[#120d0a] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
+                        >
+                          {claimed ? 'Done' : 'Claim'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {panel === 'SHOP' && (
+            <>
+              <p className="text-xs text-[#f7f2e8]/75 leading-relaxed">
+                All paint finishes are strictly cosmetic with zero pay-to-win stats. Earn Naira on Kano streets to unlock every livery in-game.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {PAINT_FINISHES.map((paint) => {
+                  const owned = save.unlockedPaints.includes(paint.id);
+                  const active = save.activePaintId === paint.id;
+                  return (
+                    <div
+                      key={paint.id}
+                      className={`p-4 rounded-xl border ${active ? 'border-[#f59e0b] bg-[#2a1c12]' : 'border-[var(--border-hairline)] bg-[#201610]'}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="flex rounded-lg overflow-hidden border border-white/20 shrink-0">
+                          <span className="w-7 h-10" style={{ backgroundColor: paint.bodyHex }} />
+                          <span className="w-5 h-10" style={{ backgroundColor: paint.canopyHex }} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">{paint.name}</div>
+                          <div className="text-xs text-[#f7f2e8]/65">{paint.tier} · Cosmetic only</div>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#f7f2e8]/70 mt-2.5">{paint.description}</p>
+                      <div className="mt-3">
+                        {active ? (
+                          <span className="text-xs font-semibold text-[#f59e0b]">Applied</span>
+                        ) : owned ? (
+                          <button
+                            type="button"
+                            onClick={() => onMutate((prev) => ({ ...prev, activePaintId: paint.id }))}
+                            className="px-4 py-1.5 rounded-lg text-xs font-semibold border border-[#f7f2e8]/25 hover:bg-[#f7f2e8]/10 whitespace-nowrap"
+                          >
+                            Apply Paint
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={save.cash < paint.price}
+                            onClick={() =>
+                              onMutate((prev) => ({
+                                ...prev,
+                                cash: prev.cash - paint.price,
+                                unlockedPaints: [...prev.unlockedPaints, paint.id],
+                                activePaintId: paint.id,
+                              }))
+                            }
+                            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:opacity-40 whitespace-nowrap"
+                          >
+                            Unlock {formatNaira(paint.price)}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-4 border-t border-[var(--border-hairline)]">
+                <h3 className="text-sm font-semibold mb-3">Fair Revenue &amp; Expansion Roadmap</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {MONETIZATION_ROADMAP.map((row) => (
+                    <div key={row.tier} className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                      <div className="text-sm font-semibold text-[#fde68a]">{row.tier}</div>
+                      <div className="text-xs font-mono-num text-[#f7f2e8]/80 mt-0.5">{row.price}</div>
+                      <p className="text-xs text-[#f7f2e8]/65 mt-2">{row.items}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {panel === 'SETTINGS' && (
+            <div className="space-y-6">
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Graphics Preset</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as GraphicsPreset[]).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() =>
+                        onMutate((prev) => ({ ...prev, settings: { ...prev.settings, graphics: g } }))
+                      }
+                      className={`min-h-[42px] py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        save.settings.graphics === g
+                          ? 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                          : 'bg-[#201610] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Time of Day</h3>
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {(['CYCLE', 'DAWN', 'DAY', 'SUNSET', 'NIGHT'] as TimeOfDayMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() =>
+                        onMutate((prev) => ({ ...prev, settings: { ...prev.settings, timeOfDayMode: m } }))
+                      }
+                      className={`min-h-[42px] py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        save.settings.timeOfDayMode === m
+                          ? 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                          : 'bg-[#201610] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Camera View</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(['CHASE', 'CLOSE', 'HIGH', 'COCKPIT'] as CameraMode[]).map((cam) => (
+                    <button
+                      key={cam}
+                      type="button"
+                      onClick={() =>
+                        onMutate((prev) => ({ ...prev, settings: { ...prev.settings, cameraMode: cam } }))
+                      }
+                      className={`min-h-[42px] py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        save.settings.cameraMode === cam
+                          ? 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                          : 'bg-[#201610] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                      }`}
+                    >
+                      {cam}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Audio */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block text-xs space-y-2 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div className="flex justify-between">
+                    <span>Master Volume</span>
+                    <span className="font-mono-num">{Math.round(save.settings.audioVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={save.settings.audioVolume}
+                    onChange={(e) =>
+                      onMutate((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, audioVolume: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[#f59e0b]"
+                  />
+                </label>
+
+                <label className="block text-xs space-y-2 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div className="flex justify-between">
+                    <span>City Ambience</span>
+                    <span className="font-mono-num">{Math.round(save.settings.ambientVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={save.settings.ambientVolume}
+                    onChange={(e) =>
+                      onMutate((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, ambientVolume: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[#f59e0b]"
+                  />
+                </label>
+              </div>
+
+              {/* Accessibility Toggles */}
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Accessibility &amp; Input</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {([
+                    {
+                      label: 'Colorblind Palette',
+                      val: save.settings.accessibility.colorblindMode,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            accessibility: {
+                              ...prev.settings.accessibility,
+                              colorblindMode: !prev.settings.accessibility.colorblindMode,
+                            },
+                          },
+                        })),
+                    },
+                    {
+                      label: 'High Contrast UI',
+                      val: save.settings.accessibility.highContrast,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            accessibility: {
+                              ...prev.settings.accessibility,
+                              highContrast: !prev.settings.accessibility.highContrast,
+                            },
+                          },
+                        })),
+                    },
+                    {
+                      label: 'On-Screen Touch Controls',
+                      val: save.settings.touchControls,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, touchControls: !prev.settings.touchControls },
+                        })),
+                    },
+                    {
+                      label: 'Large Touch Targets',
+                      val: save.settings.accessibility.largeTouchTargets,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            accessibility: {
+                              ...prev.settings.accessibility,
+                              largeTouchTargets: !prev.settings.accessibility.largeTouchTargets,
+                            },
+                          },
+                        })),
+                    },
+                    {
+                      label: 'Reduced Motion',
+                      val: save.settings.accessibility.reducedMotion,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            accessibility: {
+                              ...prev.settings.accessibility,
+                              reducedMotion: !prev.settings.accessibility.reducedMotion,
+                            },
+                          },
+                        })),
+                    },
+                    {
+                      label: 'Audio Effects',
+                      val: save.settings.audioEnabled,
+                      toggle: () =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, audioEnabled: !prev.settings.audioEnabled },
+                        })),
+                    },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={opt.toggle}
+                      className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-xs font-medium hover:bg-[#2a1d15]"
+                      role="switch"
+                      aria-checked={opt.val}
+                    >
+                      <span>{opt.label}</span>
+                      <span className={opt.val ? 'text-[#f59e0b] font-semibold' : 'text-[#f7f2e8]/45'}>
+                        {opt.val ? 'On' : 'Off'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between">
+                <span className="text-xs text-[#f7f2e8]/60">Saved locally on this device.</span>
+                <button
+                  type="button"
+                  onClick={onResetCareer}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#ef4444]/40 text-[#fca5a5] hover:bg-[#ef4444]/15"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Reset Career
+                </button>
+              </div>
+            </div>
+          )}
+
+          {panel === 'GUIDE' && (
+            <div className="space-y-5 text-sm text-[#f7f2e8]/85">
+              <div>
+                <h3 className="font-semibold text-[#fde68a] mb-2">Driving Controls</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                  {[
+                    ['W / ↑', 'Accelerate'],
+                    ['S / ↓', 'Brake / Reverse'],
+                    ['A D / ← →', 'Steer'],
+                    ['Space', 'Handbrake Drift'],
+                    ['H', 'Keke Horn'],
+                    ['C', 'Cycle Camera'],
+                    ['E', 'Refuel / Repair'],
+                    ['P / Esc', 'Pause Game'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)]">
+                      <div className="font-mono-num text-[#f59e0b] font-semibold">{k}</div>
+                      <div className="text-[#f7f2e8]/75 mt-0.5">{v}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-[#fde68a] mb-2">How to Earn Fast</h3>
+                <ul className="space-y-1.5 text-xs text-[#f7f2e8]/78 list-disc pl-5">
+                  <li>Follow amber beacons to passengers waving along Kano sidewalks and slow down inside the ring.</li>
+                  <li>Deliver passengers smoothly to the green drop-off beacon before time runs out for maximum tips.</li>
+                  <li>Stop inside amber rings for Fuel and blue rings for Repairs when your gauges run low.</li>
+                  <li>Keep your reputation above 4.8 for higher fare multipliers and unlock the Emirate Royal fleet.</li>
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

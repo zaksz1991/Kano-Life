@@ -1,0 +1,275 @@
+export type GraphicsPreset = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+
+export type TimeOfDayMode = 'CYCLE' | 'DAWN' | 'DAY' | 'SUNSET' | 'NIGHT';
+
+export type CameraMode = 'CHASE' | 'CLOSE' | 'HIGH' | 'COCKPIT';
+
+export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED';
+
+export type ActivePanel =
+  | null
+  | 'LIFE'
+  | 'GARAGE'
+  | 'CHALLENGES'
+  | 'SHOP'
+  | 'SETTINGS'
+  | 'GUIDE';
+
+export interface VehicleSpec {
+  id: string;
+  name: string;
+  subtitle: string;
+  price: number;
+  unlockLevel: number;
+  maxSpeed: number;
+  accel: number;
+  handling: number;
+  braking: number;
+  fuelCapacity: number;
+  durability: number;
+  defaultPaintId: string;
+  bodyStyle: 'classic' | 'sport' | 'executive' | 'royal';
+  canopyAccent: string;
+}
+
+export interface PaintFinish {
+  id: string;
+  name: string;
+  bodyHex: string;
+  canopyHex: string;
+  trimHex: string;
+  price: number;
+  tier: 'Standard' | 'Metallic' | 'Seasonal';
+  description: string;
+  cosmeticOnly: true;
+}
+
+export interface UpgradeLevels {
+  engine: number;
+  tires: number;
+  tank: number;
+  suspension: number;
+}
+
+export interface ChallengeItem {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  rewardCash: number;
+  rewardXp: number;
+  metric: 'trips' | 'earnings' | 'smoothTrips' | 'distanceKm' | 'nightTrips' | 'driftMeters';
+}
+
+export interface AchievementItem {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  rewardCash: number;
+  rewardXp: number;
+  metric: 'trips' | 'earnings' | 'level' | 'reputation' | 'vehicles' | 'streak';
+}
+
+export interface DailyExpenses {
+  fuel: number;
+  repairs: number;
+  food: number;
+  family: number;
+  fines: number;
+  savings: number;
+}
+
+export interface DaySettlement {
+  day: number;
+  grossFares: number;
+  expenses: DailyExpenses;
+  totalExpenses: number;
+  netProfit: number;
+  nextFuelPrice: number;
+  adashiPayout: number;
+  headline: string;
+}
+
+export interface ScenarioEffect {
+  cash?: number;
+  energy?: number;
+  mood?: number;
+  respect?: number;
+  fuel?: number;
+  health?: number;
+  xp?: number;
+  expenseKey?: keyof DailyExpenses;
+  grantPermit?: boolean;
+  payAdashi?: boolean;
+}
+
+export interface ScenarioChoice {
+  id: string;
+  label: string;
+  hint: string;
+  requiresCash?: number;
+  requiresPermit?: boolean;
+  effect: ScenarioEffect;
+  outcomeText: string;
+}
+
+export interface LifeScenario {
+  id: string;
+  category: 'Street' | 'Family' | 'KAROTA' | 'Economy' | 'Passenger' | 'Community';
+  hausaTag: string;
+  title: string;
+  description: string;
+  choices: ScenarioChoice[];
+}
+
+export interface AccessibilitySettings {
+  colorblindMode: boolean;
+  highContrast: boolean;
+  largeTouchTargets: boolean;
+  reducedMotion: boolean;
+  showControlsHint: boolean;
+}
+
+export interface GameSettings {
+  graphics: GraphicsPreset;
+  timeOfDayMode: TimeOfDayMode;
+  audioEnabled: boolean;
+  audioVolume: number;
+  ambientVolume: number;
+  touchControls: boolean;
+  cameraMode: CameraMode;
+  accessibility: AccessibilitySettings;
+}
+
+export interface CareerSave {
+  cash: number;
+  totalEarnings: number;
+  dailyEarnings: number;
+  lastPlayDate: string;
+  streakDays: number;
+  dailyClaimedDate: string;
+  xp: number;
+  level: number;
+  reputation: number;
+  totalRatings: number;
+  ratingSum: number;
+  tripsCompleted: number;
+  smoothTrips: number;
+  nightTrips: number;
+  distanceKm: number;
+  driftMeters: number;
+  fuel: number;
+  health: number;
+  // Real-life Kano simulation fields
+  dayNumber: number;
+  energy: number; // 0-100
+  mood: number; // 0-100
+  communityRespect: number; // 0-100
+  adashiBalance: number;
+  adashiDaysPaid: number; // payout every 5 contributions
+  kekeOwnershipBalance: number; // remaining hire-purchase balance
+  ownsStarterKeke: boolean;
+  hasPermit: boolean;
+  familyPaidToday: boolean;
+  fuelPricePerPct: number; // fluctuates daily (₦6..₦12 per %)
+  todayExpenses: DailyExpenses;
+  // Fleet & Cosmetics
+  activeVehicleId: string;
+  unlockedVehicles: string[];
+  activePaintId: string;
+  unlockedPaints: string[];
+  upgrades: UpgradeLevels;
+  claimedChallenges: string[];
+  claimedAchievements: string[];
+  settings: GameSettings;
+}
+
+export interface District {
+  id: string;
+  name: string;
+  hausaSubtitle: string;
+  x: number;
+  z: number;
+  color: string;
+}
+
+export interface PassengerJob {
+  id: number;
+  passengerName: string;
+  originName: string;
+  destinationName: string;
+  originX: number;
+  originZ: number;
+  destX: number;
+  destZ: number;
+  distance: number;
+  baseFare: number;
+  timeLimit: number;
+  timeRemaining: number;
+  patience: number;
+  rideQuality: number;
+  state: 'WAITING' | 'ONBOARD';
+  shirtColor: number;
+}
+
+export interface MinimapEntity {
+  x: number;
+  z: number;
+  kind: 'player' | 'traffic' | 'pickup' | 'dropoff' | 'fuel' | 'repair';
+  heading?: number;
+}
+
+export interface HudNotification {
+  id: number;
+  title: string;
+  detail: string;
+  tone: 'positive' | 'warning' | 'info';
+}
+
+export interface HudSnapshot {
+  screen: GameScreen;
+  speedKmh: number;
+  rpmRatio: number;
+  gear: number;
+  fuel: number;
+  health: number;
+  energy: number;
+  mood: number;
+  dayNumber: number;
+  surgeMultiplier: number;
+  fuelPricePerPct: number;
+  cash: number;
+  dailyEarnings: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  reputation: number;
+  tripsCompleted: number;
+  districtName: string;
+  clockLabel: string;
+  sunPhase: 'Dawn' | 'Day' | 'Sunset' | 'Night';
+  isDrifting: boolean;
+  onDirt: boolean;
+  fps: number;
+  activeJob: PassengerJob | null;
+  availablePickups: number;
+  distanceToTarget: number;
+  targetBearingRad: number;
+  nearStation: null | 'FUEL' | 'REPAIR';
+  playerX: number;
+  playerZ: number;
+  playerHeading: number;
+  worldRadius: number;
+  minimapEntities: MinimapEntity[];
+  lastTripSummary: null | {
+    fare: number;
+    tip: number;
+    rating: number;
+    xpGain: number;
+    passengerName: string;
+    destinationName: string;
+  };
+  pendingScenario: LifeScenario | null;
+  notification: HudNotification | null;
+}
