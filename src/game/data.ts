@@ -2,12 +2,171 @@ import {
   AchievementItem,
   ChallengeItem,
   District,
+  GameModeId,
   LeaderboardRival,
   NaijaChallenge,
   PaintFinish,
+  PowertrainType,
   RouteSpec,
   VehicleSpec,
 } from './types';
+
+export interface GameModeSpec {
+  id: GameModeId;
+  name: string;
+  hausaTag: string;
+  description: string;
+  timeLimitSec: number | null;
+  startFuel: number | null;
+  startHealth: number | null;
+  fareMultiplier: number;
+  allowDamage: boolean;
+  allowFuelDrain: boolean;
+  allowScenarios: boolean;
+  potholeDensity: 'LOW' | 'HIGH';
+  accentHex: string;
+}
+
+export const GAME_MODES: GameModeSpec[] = [
+  {
+    id: 'CAREER',
+    name: 'Career Mode',
+    hausaTag: 'Rayuwar Mai Keke',
+    description: 'Full Kano hustle: fares, fuel, repairs, family upkeep, Adashi savings, and street events.',
+    timeLimitSec: null,
+    startFuel: null,
+    startHealth: null,
+    fareMultiplier: 1.0,
+    allowDamage: true,
+    allowFuelDrain: true,
+    allowScenarios: true,
+    potholeDensity: 'LOW',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'TIME_ATTACK',
+    name: 'Time Attack',
+    hausaTag: 'Gudu da Lokaci',
+    description: '120 seconds on the clock! Pick up and drop passengers fast to rack up peak score points.',
+    timeLimitSec: 120,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.35,
+    allowDamage: true,
+    allowFuelDrain: false,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#ef4444',
+  },
+  {
+    id: 'FUEL_CHALLENGE',
+    name: 'Fuel Challenge',
+    hausaTag: 'Gasar Mai',
+    description: 'Start with only 35% fuel! Stretch every drop and maximize fares before the tank hits empty.',
+    timeLimitSec: null,
+    startFuel: 35,
+    startHealth: 100,
+    fareMultiplier: 1.5,
+    allowDamage: true,
+    allowFuelDrain: true,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#eab308',
+  },
+  {
+    id: 'MATCH_DROP',
+    name: 'Match Drop',
+    hausaTag: 'Jera Fasinja',
+    description: 'Chain fast back-to-back drops! Each timely delivery boosts your combo score multiplier.',
+    timeLimitSec: 150,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.25,
+    allowDamage: true,
+    allowFuelDrain: true,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#10b981',
+  },
+  {
+    id: 'POTHOLES_CHALLENGE',
+    name: 'Potholes Challenge',
+    hausaTag: 'Guje wa Ramin Titin',
+    description: 'Heavy road hazards across Kano avenues. Dodge marked potholes to keep your Keke intact.',
+    timeLimitSec: 120,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.4,
+    allowDamage: true,
+    allowFuelDrain: true,
+    allowScenarios: false,
+    potholeDensity: 'HIGH',
+    accentHex: '#f97316',
+  },
+  {
+    id: 'FREE_ROAM',
+    name: 'Free Roam',
+    hausaTag: 'Yawon Gari',
+    description: 'Cruise Kano City freely with zero fuel drain, zero damage, and unlimited exploration.',
+    timeLimitSec: null,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 0.75,
+    allowDamage: false,
+    allowFuelDrain: false,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#38bdf8',
+  },
+];
+
+export interface PowertrainSpec {
+  id: PowertrainType;
+  name: string;
+  price: number;
+  fuelBurnMultiplier: number;
+  refillCostMultiplier: number;
+  accelMultiplier: number;
+  maxSpeedMultiplier: number;
+  description: string;
+  accentHex: string;
+}
+
+export const POWERTRAINS: PowertrainSpec[] = [
+  {
+    id: 'PETROL',
+    name: 'Petrol 200cc',
+    price: 0,
+    fuelBurnMultiplier: 1.0,
+    refillCostMultiplier: 1.0,
+    accelMultiplier: 1.0,
+    maxSpeedMultiplier: 1.0,
+    description: 'Classic Kano petrol engine — easy refill at every station.',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'CNG',
+    name: 'CNG Gas Kit',
+    price: 4200,
+    fuelBurnMultiplier: 0.72,
+    refillCostMultiplier: 0.58,
+    accelMultiplier: 0.96,
+    maxSpeedMultiplier: 0.99,
+    description: 'Lower fuel cost and 28% longer range for daily hustlers.',
+    accentHex: '#10b981',
+  },
+  {
+    id: 'ELECTRIC',
+    name: 'Solar-Electric',
+    price: 7800,
+    fuelBurnMultiplier: 0.58,
+    refillCostMultiplier: 0.42,
+    accelMultiplier: 1.12,
+    maxSpeedMultiplier: 1.04,
+    description: 'Quiet instant torque, ultra-cheap charging, and longest range.',
+    accentHex: '#38bdf8',
+  },
+];
 
 export const WORLD_HALF_SIZE = 420;
 export const BLOCK_SIZE = 60;
@@ -28,13 +187,146 @@ export const DISTRICTS: District[] = [
 export const FUEL_STATIONS = [
   { x: -60, z: 22, name: 'Kano Energy Pump' },
   { x: 120, z: 22, name: 'Sabon Gari Fuel' },
-  { x: 22, z: 120, name: 'Zoo Road Station' },
+  { x: 24.5, z: 120, name: 'Zoo Road Station' },
 ];
 
 export const REPAIR_GARAGES = [
   { x: 22, z: -60, name: 'Mai GYARA Workshop' },
   { x: -120, z: 100, name: 'Dala Mechanics' },
   { x: 120, z: -100, name: 'Bompai Auto Care' },
+];
+
+export interface MarketCheckpointSpec {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  rotY: number;
+  ticketFee: number;
+  ticketDurationSec: number;
+  overloadFine: number;
+  maxAllowedPassengers: number;
+  radius: number;
+}
+
+/**
+ * Busy Kano market entrances & loading bays where KAROTA & market collectors:
+ * - Sell entrance & loading tickets (valid 3 min)
+ * - Check Keke NAPEP for overloading above 5 passengers
+ */
+export const MARKET_CHECKPOINTS: MarketCheckpointSpec[] = [
+  {
+    id: 'kurmi',
+    name: 'Kurmi Market',
+    x: -120,
+    z: -40,
+    rotY: 0,
+    ticketFee: 150,
+    ticketDurationSec: 180,
+    overloadFine: 600,
+    maxAllowedPassengers: 5,
+    radius: 11.5,
+  },
+  {
+    id: 'sabon-gari',
+    name: 'Sabon Gari Market',
+    x: 120,
+    z: -40,
+    rotY: 0,
+    ticketFee: 200,
+    ticketDurationSec: 180,
+    overloadFine: 750,
+    maxAllowedPassengers: 5,
+    radius: 11.5,
+  },
+  {
+    id: 'kofar-nassarawa',
+    name: 'Kofar Nassarawa Market',
+    x: 0,
+    z: -24,
+    rotY: 0,
+    ticketFee: 100,
+    ticketDurationSec: 180,
+    overloadFine: 500,
+    maxAllowedPassengers: 5,
+    radius: 11.5,
+  },
+  {
+    id: 'zoo-road-market',
+    name: 'Zoo Road Market',
+    x: 12.6,
+    z: 92,
+    rotY: 0,
+    ticketFee: 150,
+    ticketDurationSec: 180,
+    overloadFine: 650,
+    maxAllowedPassengers: 5,
+    radius: 10.5,
+  },
+];
+
+export interface NoParkingZoneSpec {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  signX: number;
+  signZ: number;
+  rotY: number;
+  radius: number;
+  fine: number;
+  graceSec: number;
+}
+
+/**
+ * Red-curb NO PARKING zones marked with tall red slashed "P" signs along busy roads.
+ * Stopping past the grace window triggers a KAROTA wrong-parking fine.
+ */
+export const NO_PARKING_ZONES: NoParkingZoneSpec[] = [
+  { id: 'np-nassarawa-e', label: 'Kofar Nassarawa Junction', x: 5.0, z: 6.5, signX: 7.4, signZ: 6.5, rotY: 0, radius: 6.8, fine: 500, graceSec: 3.5 },
+  { id: 'np-flyover-s', label: 'Zoo Rd Flyover Approach', x: -16.5, z: 42, signX: -19.8, signZ: 42, rotY: Math.PI / 2, radius: 7.2, fine: 500, graceSec: 3.5 },
+  { id: 'np-flyover-n', label: 'Zoo Rd Service Curb', x: 16.5, z: 160, signX: 19.8, signZ: 160, rotY: -Math.PI / 2, radius: 7.2, fine: 500, graceSec: 3.5 },
+  { id: 'np-emir-gate', label: "Emir's Palace Gate", x: -55.0, z: -112, signX: -52.2, signZ: -112, rotY: 0, radius: 7.0, fine: 600, graceSec: 3.5 },
+  { id: 'np-sabon-express', label: 'Sabon Gari Express Curb', x: 115.0, z: -10, signX: 112.2, signZ: -10, rotY: 0, radius: 7.0, fine: 500, graceSec: 3.5 },
+  { id: 'np-kurmi-gate', label: 'Kurmi Narrow Gate', x: -115.0, z: -12, signX: -112.2, signZ: -12, rotY: 0, radius: 7.0, fine: 550, graceSec: 3.5 },
+  { id: 'np-bata', label: 'Bata Busy Stop', x: 60.0, z: 4.5, signX: 67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 3.5 },
+  { id: 'np-murtala', label: 'Murtala Mohammed Way', x: -60.0, z: 4.5, signX: -67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 3.5 },
+];
+
+export const KAROTA_TRAFFIC_POSTS: Array<{ x: number; z: number; rotY: number; axis: 'ns' | 'ew' }> = [
+  { x: -7.5, z: 7.4, rotY: Math.PI / 4, axis: 'ns' },
+  { x: 7.5, z: -7.4, rotY: -Math.PI * 0.75, axis: 'ew' },
+  { x: -20.0, z: 60, rotY: Math.PI / 2, axis: 'ns' },
+  { x: 20.0, z: 120, rotY: -Math.PI / 2, axis: 'ns' },
+  { x: -20.0, z: 180, rotY: Math.PI / 2, axis: 'ns' },
+  { x: -67.6, z: 7.4, rotY: Math.PI / 4, axis: 'ns' },
+  { x: 67.6, z: 7.4, rotY: -Math.PI / 4, axis: 'ew' },
+  { x: -67.6, z: -52.6, rotY: Math.PI / 4, axis: 'ns' },
+  { x: 67.6, z: -52.6, rotY: -Math.PI / 4, axis: 'ew' },
+  { x: -127.6, z: -52.6, rotY: Math.PI / 4, axis: 'ns' },
+  { x: 127.6, z: -52.6, rotY: -Math.PI / 4, axis: 'ew' },
+  { x: -67.6, z: 67.4, rotY: Math.PI / 4, axis: 'ns' },
+  { x: 67.6, z: 67.4, rotY: -Math.PI / 4, axis: 'ew' },
+];
+
+export interface MuhiyiPatrolSpec {
+  id: string;
+  label: string;
+  axis: 'z' | 'x';
+  laneCoord: number;
+  dir: 1 | -1;
+  startPos: number;
+  minPos: number;
+  maxPos: number;
+}
+
+/**
+ * Muhiyi Magaji Rimingado Esq. Multi-Agency Anti-Daba & Drugs Taskforce patrol units.
+ */
+export const MUHIYI_PATROL_ROUTES: MuhiyiPatrolSpec[] = [
+  { id: 'muhiyi-bajallabe', label: 'Bajallabe / Zoo Rd Patrol', axis: 'z', laneCoord: -13.0, dir: 1, startPos: 40, minPos: -150, maxPos: 215 },
+  { id: 'muhiyi-kurmi', label: 'Kurmi / Kofar Nassarawa Patrol', axis: 'x', laneCoord: -56.5, dir: 1, startPos: -100, minPos: -165, maxPos: 165 },
+  { id: 'muhiyi-sabon', label: 'Sabon Gari / Murtala Patrol', axis: 'x', laneCoord: 3.5, dir: -1, startPos: 95, minPos: -165, maxPos: 165 },
 ];
 
 export const KANO_ROUTES: RouteSpec[] = [
@@ -44,19 +336,19 @@ export const KANO_ROUTES: RouteSpec[] = [
     hausaSubtitle: 'Gari Duk',
     description: 'Open-city hustle across every Kano district with dynamic day-night cycles.',
     spawnX: 0,
-    spawnZ: 18,
+    spawnZ: 12,
     spawnHeading: 0,
     fareMultiplier: 1.0,
-    recommendedTime: 'CYCLE',
+    recommendedTime: 'DAY',
     difficulty: 'Easy',
   },
   {
     id: 'zoo-road',
     name: 'Zoo Road Flyover',
     hausaSubtitle: 'Hanyar Zoo',
-    description: 'Fast express boulevard run right over the Kano Urban Flyover with high-speed tips.',
+    description: 'Fast express boulevard run right over the extended 200m Kano Urban Flyover with wide service lanes.',
     spawnX: 0,
-    spawnZ: 205,
+    spawnZ: 232,
     spawnHeading: Math.PI,
     fareMultiplier: 1.25,
     recommendedTime: 'DAY',
@@ -93,6 +385,34 @@ export const KANO_ROUTES: RouteSpec[] = [
     cultureTag: 'Hausa',
   },
   {
+    id: 'city-express',
+    name: 'Kano City (Good Roads)',
+    hausaSubtitle: 'Birnin Kano · Sabon Titi',
+    description: 'Smooth modern paved boulevards, shopping plazas, Rufaidah Yoghurt stops, and zero potholes.',
+    spawnX: 0,
+    spawnZ: 232,
+    spawnHeading: Math.PI,
+    fareMultiplier: 1.2,
+    recommendedTime: 'DAY',
+    difficulty: 'Easy',
+    sponsorBadge: 'Good Roads',
+    cultureTag: 'Hausa',
+  },
+  {
+    id: 'local-village',
+    name: 'Local Area (Sand & Bumps)',
+    hausaSubtitle: 'Karkara · Yashi da Gargada',
+    description: 'Unpaved sandy Kano neighborhood roads with bumps, goats, chickens, dogs, and roadside pepper & fruit tables.',
+    spawnX: -240,
+    spawnZ: 120,
+    spawnHeading: Math.PI / 2,
+    fareMultiplier: 1.55,
+    recommendedTime: 'DAY',
+    difficulty: 'Hard',
+    sponsorBadge: 'Sand & Bumps',
+    cultureTag: 'Hausa',
+  },
+  {
     id: 'eko-owambe',
     name: 'Yoruba Owambe Sprint',
     hausaSubtitle: 'Ẹ Káàbọ̀ · Eko Style',
@@ -106,6 +426,88 @@ export const KANO_ROUTES: RouteSpec[] = [
     sponsorBadge: 'Yoruba Challenge',
     cultureTag: 'Yoruba',
   },
+];
+
+export const LOCAL_AREA_BOUNDS = {
+  minX: -360,
+  maxX: -155,
+  minZ: 25,
+  maxZ: 245,
+};
+
+export function isPointInLocalSandArea(x: number, z: number): boolean {
+  return (
+    x >= LOCAL_AREA_BOUNDS.minX &&
+    x <= LOCAL_AREA_BOUNDS.maxX &&
+    z >= LOCAL_AREA_BOUNDS.minZ &&
+    z <= LOCAL_AREA_BOUNDS.maxZ
+  );
+}
+
+/**
+ * Natural undulating sand bump height in the Local Area (0 outside sandy local zone).
+ */
+export function getLocalAreaBumpY(x: number, z: number): number {
+  if (!isPointInLocalSandArea(x, z)) return 0;
+  const w1 = Math.sin(x * 0.14) * Math.cos(z * 0.11);
+  const w2 = Math.sin((x + z) * 0.23);
+  return Math.max(0, (w1 * 0.55 + w2 * 0.45) * 0.22);
+}
+
+export type KanoShopKind =
+  | 'plaza'
+  | 'rufaidah'
+  | 'provision'
+  | 'pepper-table'
+  | 'fruit-table'
+  | 'meat-table';
+
+export interface KanoShopSpot {
+  kind: KanoShopKind;
+  x: number;
+  z: number;
+  rotY: number;
+  title?: string;
+}
+
+/**
+ * Curated Kano roadside commerce: shopping plazas, Rufaidah Yoghurt depots,
+ * provision stores, and roadside tables selling pepper, dates, guava, fruits & meat.
+ */
+export const KANO_SHOPS_AND_PLAZAS: KanoShopSpot[] = [
+  // Zoo Road wide service boulevard & Kofar Nassarawa showcase
+  { kind: 'plaza', x: 28, z: 36, rotY: -Math.PI / 2, title: 'KANO CITY PLAZA' },
+  { kind: 'rufaidah', x: -24.5, z: 46, rotY: Math.PI / 2 },
+  { kind: 'provision', x: 24.5, z: 72, rotY: -Math.PI / 2 },
+  { kind: 'pepper-table', x: -22.2, z: 68, rotY: Math.PI / 2 },
+  { kind: 'fruit-table', x: 22.2, z: 108, rotY: -Math.PI / 2 },
+  { kind: 'meat-table', x: -22.2, z: 136, rotY: Math.PI / 2 },
+  { kind: 'plaza', x: -28, z: 162, rotY: Math.PI / 2, title: 'ZOO ROAD COMPLEX' },
+  { kind: 'rufaidah', x: 24.5, z: 196, rotY: -Math.PI / 2 },
+
+  // Kurmi Market & Sabon Gari bustling commercial strips
+  { kind: 'pepper-table', x: -108, z: -48, rotY: Math.PI },
+  { kind: 'fruit-table', x: -132, z: -48, rotY: Math.PI },
+  { kind: 'meat-table', x: -108, z: -72, rotY: 0 },
+  { kind: 'provision', x: -132, z: -72, rotY: 0 },
+  { kind: 'plaza', x: 136, z: -26, rotY: Math.PI, title: 'SABON GARI PLAZA' },
+  { kind: 'rufaidah', x: 106, z: -24, rotY: 0 },
+  { kind: 'fruit-table', x: 108, z: -50, rotY: Math.PI },
+  { kind: 'meat-table', x: 132, z: -50, rotY: Math.PI },
+
+  // Central Kofar Nassarawa roadside tables
+  { kind: 'provision', x: 12, z: -12, rotY: -Math.PI / 2 },
+  { kind: 'pepper-table', x: -12, z: -8, rotY: Math.PI / 2 },
+  { kind: 'fruit-table', x: 11.5, z: 10, rotY: -Math.PI / 2 },
+
+  // Local Sand & Bumps Area (Dala / Karkara neighborhood)
+  { kind: 'provision', x: -224, z: 104, rotY: 0 },
+  { kind: 'pepper-table', x: -234, z: 108, rotY: 0 },
+  { kind: 'fruit-table', x: -246, z: 108, rotY: 0 },
+  { kind: 'meat-table', x: -258, z: 108, rotY: 0 },
+  { kind: 'rufaidah', x: -216, z: 134, rotY: Math.PI },
+  { kind: 'pepper-table', x: -200, z: 132, rotY: Math.PI },
+  { kind: 'fruit-table', x: -270, z: 132, rotY: Math.PI },
 ];
 
 export const NAIJA_CHALLENGES: NaijaChallenge[] = [

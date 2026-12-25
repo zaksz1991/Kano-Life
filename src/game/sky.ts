@@ -112,12 +112,12 @@ export function createAtmosphericSky(): AtmosphericSky {
   const mesh = new THREE.Mesh(geo, material);
   mesh.frustumCulled = false;
 
-  const dayZenith = new THREE.Color(0x2867a8);
-  const dayHorizon = new THREE.Color(0xe9cfa4);
-  const sunsetZenith = new THREE.Color(0x3a2c5a);
-  const sunsetHorizon = new THREE.Color(0xf28c4b);
-  const nightZenith = new THREE.Color(0x070d1a);
-  const nightHorizon = new THREE.Color(0x18253a);
+  const dayZenith = new THREE.Color(0x3a82c9);
+  const dayHorizon = new THREE.Color(0xf4dec0);
+  const sunsetZenith = new THREE.Color(0x4c4076);
+  const sunsetHorizon = new THREE.Color(0xf7a161);
+  const nightZenith = new THREE.Color(0x13203b);
+  const nightHorizon = new THREE.Color(0x2c3f63);
 
   const update = (sunDir: THREE.Vector3, elev: number, time: number) => {
     material.uniforms.uSunDir.value.copy(sunDir);

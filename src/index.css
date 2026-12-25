@@ -141,3 +141,26 @@ html[data-reduced-motion="true"] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+
+@keyframes eq-bounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce 0.72s ease-in-out infinite;
+}
+.eq-bar-2 {
+  animation-delay: 0.18s;
+  animation-duration: 0.62s;
+}
+.eq-bar-3 {
+  animation-delay: 0.34s;
+  animation-duration: 0.82s;
+}
+

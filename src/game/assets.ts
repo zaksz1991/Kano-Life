@@ -83,37 +83,89 @@ export const KANO_ASSET_SPECS: Record<string, AssetSpec> = {
 const NON_BODY_NAME =
   /glass|window|windshield|screen|tire|tyre|wheel|rubber|chrome|metal|light|lamp|headlight|tail|seat|interior|dashboard|handle|mirror|driver|rider|skin|shirt|trouser|cap|helmet|hand|arm|leg|torso|head|shoe|grip|brake/i;
 
+export const CORE_ASSET_KEYS = [
+  'keke-4',
+  'keke-5',
+  'keke-3',
+  'okada',
+  'car-1190',
+  'hausa-flagging',
+  'hijab-woman',
+  'hijab-woman-2',
+  'muslim-girl',
+  'keke-female',
+  'man-suit',
+  'flyover',
+  'ind-a',
+  'sub-d',
+];
+
 export class KanoAssetLibrary {
   private loader = new GLTFLoader();
   private cache = new Map<string, LoadedAsset>();
+  private loading = new Set<string>();
 
-  public async preloadAll(onProgress?: (pct: number, label: string) => void): Promise<void> {
-    const entries = Object.entries(KANO_ASSET_SPECS);
+  private async loadOne(key: string, spec: AssetSpec): Promise<void> {
+    if (this.cache.has(key) || this.loading.has(key)) return;
+    this.loading.add(key);
+    try {
+      const gltf = await this.loader.loadAsync(spec.url);
+      const normalized = this.normalizeModel(gltf.scene, spec);
+      this.cache.set(key, {
+        template: normalized.root,
+        animations: gltf.animations || [],
+        size: normalized.size,
+      });
+    } catch (err) {
+      console.warn(`[KanoAssets] Failed to load ${key} (${spec.url}):`, err);
+    } finally {
+      this.loading.delete(key);
+    }
+  }
+
+  /**
+   * Stage 1: Load only core hero/vehicle/character GLBs in parallel so the live 3D city
+   * renders and Start Driving unlocks rapidly on mobile connections.
+   */
+  public async preloadCore(onProgress?: (pct: number, label: string) => void): Promise<void> {
+    const coreEntries = CORE_ASSET_KEYS
+      .filter((k) => Boolean(KANO_ASSET_SPECS[k]))
+      .map((k) => [k, KANO_ASSET_SPECS[k]] as const);
     let done = 0;
+    await Promise.all(
+      coreEntries.map(async ([key, spec]) => {
+        await this.loadOne(key, spec);
+        done++;
+        onProgress?.(Math.round((done / coreEntries.length) * 100), key);
+      }),
+    );
+  }
 
-    // Load in batches of 8 for fast smooth startup
-    const batchSize = 8;
-    for (let i = 0; i < entries.length; i += batchSize) {
-      const slice = entries.slice(i, i + batchSize);
+  /**
+   * Stage 2: Stream secondary buildings, market stalls, props, and extra vehicles in background.
+   */
+  public async preloadRemaining(onProgress?: (pct: number, label: string) => void): Promise<void> {
+    const allEntries = Object.entries(KANO_ASSET_SPECS);
+    const remaining = allEntries.filter(([k]) => !this.cache.has(k) && !this.loading.has(k));
+    const total = allEntries.length;
+    let done = this.cache.size;
+
+    const batchSize = 6;
+    for (let i = 0; i < remaining.length; i += batchSize) {
+      const slice = remaining.slice(i, i + batchSize);
       await Promise.all(
         slice.map(async ([key, spec]) => {
-          try {
-            const gltf = await this.loader.loadAsync(spec.url);
-            const normalized = this.normalizeModel(gltf.scene, spec);
-            this.cache.set(key, {
-              template: normalized.root,
-              animations: gltf.animations || [],
-              size: normalized.size,
-            });
-          } catch (err) {
-            console.warn(`[KanoAssets] Failed to load ${key} (${spec.url}):`, err);
-          } finally {
-            done++;
-            onProgress?.(Math.round((done / entries.length) * 100), key);
-          }
+          await this.loadOne(key, spec);
+          done++;
+          onProgress?.(Math.min(100, Math.round((done / total) * 100)), key);
         }),
       );
     }
+  }
+
+  public async preloadAll(onProgress?: (pct: number, label: string) => void): Promise<void> {
+    await this.preloadCore(onProgress);
+    await this.preloadRemaining(onProgress);
   }
 
   private normalizeModel(scene: THREE.Group, spec: AssetSpec): { root: THREE.Group; size: THREE.Vector3 } {
@@ -185,6 +237,13 @@ export class KanoAssetLibrary {
 
   public has(key: string): boolean {
     return this.cache.has(key);
+  }
+
+  public getStats(): { loaded: number; total: number } {
+    return {
+      loaded: this.cache.size,
+      total: Object.keys(KANO_ASSET_SPECS).length,
+    };
   }
 
   public clone(key: string): { group: THREE.Group; animations: THREE.AnimationClip[]; size: THREE.Vector3 } | null {

@@ -1,19 +1,33 @@
-export type GraphicsPreset = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+export type GraphicsPreset = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+
+export type LanguageCode = 'en' | 'ha' | 'yo' | 'ig';
+
+export type PowertrainType = 'PETROL' | 'CNG' | 'ELECTRIC';
+
+export type GameModeId =
+  | 'CAREER'
+  | 'TIME_ATTACK'
+  | 'FUEL_CHALLENGE'
+  | 'MATCH_DROP'
+  | 'POTHOLES_CHALLENGE'
+  | 'FREE_ROAM';
 
 export type TimeOfDayMode = 'CYCLE' | 'DAWN' | 'DAY' | 'SUNSET' | 'NIGHT';
 
 export type CameraMode = 'CHASE' | 'CLOSE' | 'HIGH' | 'COCKPIT';
 
-export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED';
+export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type ActivePanel =
   | null
   | 'ROUTES'
+  | 'MODES'
   | 'LIFE'
   | 'GARAGE'
   | 'CHALLENGES'
   | 'SHOP'
   | 'SETTINGS'
+  | 'DIAGNOSTICS'
   | 'GUIDE';
 
 export interface VehicleSpec {
@@ -151,6 +165,7 @@ export interface AccessibilitySettings {
 
 export interface GameSettings {
   graphics: GraphicsPreset;
+  language: LanguageCode;
   timeOfDayMode: TimeOfDayMode;
   audioEnabled: boolean;
   audioVolume: number;
@@ -160,9 +175,26 @@ export interface GameSettings {
   accessibility: AccessibilitySettings;
 }
 
+export interface GameOverSummary {
+  reason: 'TIME_UP' | 'OUT_OF_FUEL' | 'WRECKED' | 'COMPLETED';
+  title: string;
+  detail: string;
+  modeId: GameModeId;
+  scorePoints: number;
+  runEarnings: number;
+  tripsCompleted: number;
+  distanceKm: number;
+  walletAfter: number;
+  bestScore: number;
+}
+
 export interface CareerSave {
-  cash: number;
-  totalEarnings: number;
+  version: number;
+  cash: number; // banked wallet balance
+  scorePoints: number; // lifetime score points (separate from money!)
+  bestRunScore: number;
+  totalEarnings: number; // lifetime fare earnings (excludes duplicate/bonus inflation where separated)
+  totalRewardsEarned: number; // bonuses, daily streaks, challenge & achievement payouts
   dailyEarnings: number;
   lastPlayDate: string;
   streakDays: number;
@@ -195,6 +227,8 @@ export interface CareerSave {
   // Fleet & Cosmetics
   activeVehicleId: string;
   unlockedVehicles: string[];
+  activePowertrain: PowertrainType;
+  unlockedPowertrains: PowertrainType[];
   activePaintId: string;
   unlockedPaints: string[];
   upgrades: UpgradeLevels;
@@ -254,12 +288,16 @@ export interface PassengerJob {
   rideQuality: number;
   state: 'WAITING' | 'ONBOARD';
   shirtColor: number;
+  seatType?: 'FRONT' | 'BACK' | 'FRONT_LAP' | 'BACK_LAP';
+  seatIndex?: number;
+  seatLabel?: string;
+  isLapping?: boolean;
 }
 
 export interface MinimapEntity {
   x: number;
   z: number;
-  kind: 'player' | 'traffic' | 'pickup' | 'dropoff' | 'fuel' | 'repair';
+  kind: 'player' | 'traffic' | 'pickup' | 'dropoff' | 'fuel' | 'repair' | 'patrol' | 'market';
   heading?: number;
 }
 
@@ -298,15 +336,23 @@ export interface HudSnapshot {
   onDirt: boolean;
   fps: number;
   activeJob: PassengerJob | null;
+  onboardJobs: PassengerJob[];
+  passengerCapacity: number;
   availablePickups: number;
   distanceToTarget: number;
   targetBearingRad: number;
+  navHint: string;
+  trafficSignal: null | { color: 'RED' | 'AMBER' | 'GREEN'; distanceM: number };
   nearStation: null | 'FUEL' | 'REPAIR';
   playerX: number;
   playerZ: number;
   playerHeading: number;
   worldRadius: number;
   minimapEntities: MinimapEntity[];
+  noParkingAlert?: null | { label: string; secondsLeft: number; fine: number };
+  activeMarketTicket?: null | { marketName: string; secondsLeft: number };
+  turnSignal?: 'LEFT' | 'RIGHT' | 'STRAIGHT' | null;
+  inLocalSandArea?: boolean;
   lastTripSummary: null | {
     fare: number;
     tip: number;
@@ -336,6 +382,8 @@ export interface HudSnapshot {
     tagline: string;
     ticker: string;
     accentHex: string;
+    customTrackName: string | null;
+    customTrackCount: number;
   };
   streetChatter: null | {
     id: number;
@@ -344,4 +392,54 @@ export interface HudSnapshot {
     line: string;
   };
   inMarketNoise: boolean;
+  // Mode & Run tracking (Phase 2 & 7 separation)
+  activeModeId: GameModeId;
+  rendererMode: 'WEBGL';
+  modeTimeRemaining: number | null;
+  runScorePoints: number;
+  runEarnings: number;
+  runTrips: number;
+  runCombo: number;
+  potholesHit: number;
+  gameOver: GameOverSummary | null;
+}
+
+export interface EngineDiagnosticsSnapshot {
+  initialized: boolean;
+  rendererMode: 'WEBGL';
+  webglAvailable: boolean;
+  isSoftwareGl: boolean;
+  assetsReady: boolean;
+  assetsLoaded: number;
+  assetsTotal: number;
+  trafficCount: number;
+  pedestrianCount: number;
+  pickupCount: number;
+  fps: number;
+  audioUnlocked: boolean;
+  gamepadConnected: boolean;
+  lastError: string | null;
+}
+
+export interface GameEngineHandle {
+  syncSave(newSave: CareerSave): void;
+  applyGraphicsPreset(preset: GraphicsPreset): void;
+  setScreen(screen: GameScreen): void;
+  startRoute(routeId: string): void;
+  startMode(modeId: GameModeId): void;
+  restartRun(): void;
+  recoverAndResume(): void;
+  setTouchInput(partial: { throttle?: number; steer?: number; brake?: number; drift?: boolean }): void;
+  honk(): void;
+  interactStation(): void;
+  triggerRandomScenario(): void;
+  resolveScenarioChoice(choice: ScenarioChoice): void;
+  startNewMorning(): void;
+  cancelJob(jobId?: number): void;
+  toggleRadio(): void;
+  nextRadioStation(): void;
+  loadUserAudioFiles(files: FileList | File[]): number;
+  cycleCamera(): CameraMode;
+  getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot;
+  dispose(): void;
 }

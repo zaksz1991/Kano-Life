@@ -1,12 +1,19 @@
 import { useState } from 'react';
 import { Coffee, Heart, ShieldCheck, Sunrise, X } from 'lucide-react';
-import { formatNaira, xpRequiredForLevel } from '../game/data';
+import { formatNaira } from '../game/data';
+import {
+  buyKarotaPermit,
+  buyStreetFood,
+  contributeAdashi,
+  payFamilyUpkeep,
+  payOwnershipInstallment,
+  settleDay,
+} from '../game/economy';
 import {
   DAILY_OBLIGATIONS,
   getCareerTitle,
   STREET_FOOD_MENU,
 } from '../game/lifeData';
-import { emptyDailyExpenses } from '../game/storage';
 import { CareerSave, DaySettlement } from '../game/types';
 
 interface LifePanelProps {
@@ -37,119 +44,29 @@ export function LifePanel({
   const ownershipPct = Math.round((ownershipPaid / DAILY_OBLIGATIONS.starterKekeTotal) * 100);
 
   const handleFood = (cost: number, energyGain: number, moodGain: number) => {
-    if (cost > 0 && save.cash < cost) return;
-    onMutate((prev) => ({
-      ...prev,
-      cash: prev.cash - cost,
-      energy: Math.min(100, prev.energy + energyGain),
-      mood: Math.min(100, prev.mood + moodGain),
-      todayExpenses: { ...prev.todayExpenses, food: prev.todayExpenses.food + cost },
-    }));
+    onMutate((prev) => buyStreetFood(prev, cost, energyGain, moodGain).save);
   };
 
   const handlePayFamily = () => {
-    const amt = DAILY_OBLIGATIONS.familyCefane;
-    if (save.familyPaidToday || save.cash < amt) return;
-    onMutate((prev) => ({
-      ...prev,
-      cash: prev.cash - amt,
-      familyPaidToday: true,
-      mood: Math.min(100, prev.mood + 18),
-      communityRespect: Math.min(100, prev.communityRespect + 12),
-      todayExpenses: { ...prev.todayExpenses, family: prev.todayExpenses.family + amt },
-    }));
+    onMutate((prev) => payFamilyUpkeep(prev).save);
   };
 
   const handlePayAdashi = () => {
-    const amt = DAILY_OBLIGATIONS.adashiContribution;
-    if (save.cash < amt) return;
-    onMutate((prev) => {
-      let cash = prev.cash - amt;
-      let bal = prev.adashiBalance + amt;
-      let days = prev.adashiDaysPaid + 1;
-      let mood = Math.min(100, prev.mood + 8);
-      if (days >= DAILY_OBLIGATIONS.adashiTargetDays) {
-        cash += bal + DAILY_OBLIGATIONS.adashiBonus;
-        bal = 0;
-        days = 0;
-        mood = Math.min(100, mood + 18);
-      }
-      return {
-        ...prev,
-        cash,
-        adashiBalance: bal,
-        adashiDaysPaid: days,
-        mood,
-        todayExpenses: { ...prev.todayExpenses, savings: prev.todayExpenses.savings + amt },
-      };
-    });
+    onMutate((prev) => contributeAdashi(prev).save);
   };
 
   const handlePayOwnership = () => {
-    const pay = Math.min(DAILY_OBLIGATIONS.hirePurchaseInstallment, save.kekeOwnershipBalance);
-    if (pay <= 0 || save.cash < pay) return;
-    onMutate((prev) => {
-      const nextBal = Math.max(0, prev.kekeOwnershipBalance - pay);
-      let newXp = prev.xp + 60;
-      let newLevel = prev.level;
-      while (newXp >= xpRequiredForLevel(newLevel)) {
-        newXp -= xpRequiredForLevel(newLevel);
-        newLevel++;
-      }
-      return {
-        ...prev,
-        cash: prev.cash - pay,
-        kekeOwnershipBalance: nextBal,
-        ownsStarterKeke: nextBal === 0,
-        mood: Math.min(100, prev.mood + (nextBal === 0 ? 35 : 10)),
-        communityRespect: Math.min(100, prev.communityRespect + (nextBal === 0 ? 20 : 4)),
-        xp: newXp,
-        level: newLevel,
-        todayExpenses: { ...prev.todayExpenses, savings: prev.todayExpenses.savings + pay },
-      };
-    });
+    onMutate((prev) => payOwnershipInstallment(prev).save);
   };
 
   const handleBuyPermit = () => {
-    const cost = DAILY_OBLIGATIONS.karotaPermitCost;
-    if (save.hasPermit || save.cash < cost) return;
-    onMutate((prev) => ({
-      ...prev,
-      cash: prev.cash - cost,
-      hasPermit: true,
-      communityRespect: Math.min(100, prev.communityRespect + 10),
-      todayExpenses: { ...prev.todayExpenses, fines: prev.todayExpenses.fines + cost },
-    }));
+    onMutate((prev) => buyKarotaPermit(prev).save);
   };
 
   const handleEndDay = () => {
-    const nextFuelPrice = [6, 6, 7, 8, 9, 11][Math.floor(Math.random() * 6)];
-    const report: DaySettlement = {
-      day: save.dayNumber,
-      grossFares: save.dailyEarnings,
-      expenses: { ...save.todayExpenses },
-      totalExpenses,
-      netProfit,
-      nextFuelPrice,
-      adashiPayout: 0,
-      headline:
-        netProfit >= 2500
-          ? 'Solid Kano Hustle! Family is proud.'
-          : netProfit >= 0
-            ? 'Steady day. Tomorrow brings rush hour.'
-            : 'Tough shift. Watch fuel & repairs tomorrow.',
-    };
-    setSettlement(report);
-    onMutate((prev) => ({
-      ...prev,
-      dayNumber: prev.dayNumber + 1,
-      dailyEarnings: 0,
-      familyPaidToday: false,
-      energy: Math.min(100, Math.max(prev.energy, 78)),
-      mood: Math.min(100, Math.max(30, prev.mood + (prev.familyPaidToday ? 10 : -8))),
-      fuelPricePerPct: nextFuelPrice,
-      todayExpenses: emptyDailyExpenses(),
-    }));
+    const res = settleDay(save);
+    setSettlement(res.report);
+    onMutate((prev) => settleDay(prev, res.report.nextFuelPrice).save);
   };
 
   return (

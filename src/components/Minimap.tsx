@@ -61,6 +61,24 @@ export function Minimap({ hud, colorblind }: MinimapProps) {
       } else if (e.kind === 'repair') {
         ctx.fillStyle = colorblind ? '#c084fc' : '#38bdf8';
         ctx.fillRect(mx - 3, my - 3, 6, 6);
+      } else if (e.kind === 'market') {
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#14532d';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 5);
+        ctx.lineTo(mx + 5, my);
+        ctx.lineTo(mx, my + 5);
+        ctx.lineTo(mx - 5, my);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (e.kind === 'patrol') {
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(mx - 3.5, my - 3.5, 7, 7);
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(mx - 3.5, my - 3.5, 7, 7);
       } else if (e.kind === 'pickup') {
         ctx.fillStyle = '#f59e0b';
         ctx.beginPath();

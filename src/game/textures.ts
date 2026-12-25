@@ -45,62 +45,62 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     return t;
   };
 
-  // 1. Asphalt Road Surface (sun-baked warm charcoal with Sahel dust edges)
+  // 1. Asphalt Road Surface (sun-baked warm weathered Kano charcoal with Sahel dust edges)
   const [ac, actx] = makeCanvas(512, 512);
-  actx.fillStyle = '#2d2b29';
+  actx.fillStyle = '#56534e';
   actx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 12000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const v = 30 + Math.floor(Math.random() * 34);
-    const warm = Math.floor(Math.random() * 6);
-    actx.fillStyle = `rgb(${v + warm}, ${v + 1}, ${v - 2})`;
+    const v = 68 + Math.floor(Math.random() * 38);
+    const warm = Math.floor(Math.random() * 8);
+    actx.fillStyle = `rgb(${v + warm}, ${v + 2}, ${v - 2})`;
     actx.fillRect(x, y, 2, 2);
   }
   // Subtle dusty shoulders on left and right edges
-  const leftDust = actx.createLinearGradient(0, 0, 58, 0);
-  leftDust.addColorStop(0, 'rgba(176, 126, 82, 0.58)');
-  leftDust.addColorStop(1, 'rgba(176, 126, 82, 0)');
+  const leftDust = actx.createLinearGradient(0, 0, 56, 0);
+  leftDust.addColorStop(0, 'rgba(196, 148, 102, 0.52)');
+  leftDust.addColorStop(1, 'rgba(196, 148, 102, 0)');
   actx.fillStyle = leftDust;
-  actx.fillRect(0, 0, 58, 512);
-  const rightDust = actx.createLinearGradient(454, 0, 512, 0);
-  rightDust.addColorStop(0, 'rgba(176, 126, 82, 0)');
-  rightDust.addColorStop(1, 'rgba(176, 126, 82, 0.58)');
+  actx.fillRect(0, 0, 56, 512);
+  const rightDust = actx.createLinearGradient(456, 0, 512, 0);
+  rightDust.addColorStop(0, 'rgba(196, 148, 102, 0)');
+  rightDust.addColorStop(1, 'rgba(196, 148, 102, 0.52)');
   actx.fillStyle = rightDust;
-  actx.fillRect(454, 0, 58, 512);
-  // Tire tracks
-  actx.fillStyle = 'rgba(20, 18, 17, 0.25)';
+  actx.fillRect(456, 0, 56, 512);
+  // Subtle tire tracks
+  actx.fillStyle = 'rgba(42, 39, 36, 0.22)';
   actx.fillRect(115, 0, 42, 512);
   actx.fillRect(355, 0, 42, 512);
   const asphaltMap = track(configureTexture(new THREE.CanvasTexture(ac), maxAnisotropy, true, 1, 1));
 
   // Asphalt roughness
   const [arc, arctx] = makeCanvas(256, 256);
-  arctx.fillStyle = '#c8c8c8';
+  arctx.fillStyle = '#cfcfcf';
   arctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 6000; i++) {
-    const g = 165 + Math.floor(Math.random() * 80);
+    const g = 175 + Math.floor(Math.random() * 70);
     arctx.fillStyle = `rgb(${g},${g},${g})`;
     arctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
   }
   const asphaltRoughness = track(configureTexture(new THREE.CanvasTexture(arc), maxAnisotropy, false, 1, 1));
 
-  // 2. Sahel Laterite Ground (warm terracotta sand with dry scrub speckles)
+  // 2. Sahel Laterite Ground (warm sunlit terracotta sand with dry scrub speckles)
   const [lc, lctx] = makeCanvas(512, 512);
-  lctx.fillStyle = '#b9895b';
+  lctx.fillStyle = '#cca072';
   lctx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 16000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const r = 155 + Math.floor(Math.random() * 50);
-    const g = 112 + Math.floor(Math.random() * 40);
-    const b = 72 + Math.floor(Math.random() * 28);
+    const r = 178 + Math.floor(Math.random() * 48);
+    const g = 134 + Math.floor(Math.random() * 40);
+    const b = 90 + Math.floor(Math.random() * 28);
     lctx.fillStyle = `rgb(${r},${g},${b})`;
     lctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 2);
   }
   // Faint dune streaks
   for (let i = 0; i < 32; i++) {
-    lctx.fillStyle = 'rgba(130, 84, 48, 0.14)';
+    lctx.fillStyle = 'rgba(155, 108, 66, 0.14)';
     lctx.fillRect(0, Math.random() * 512, 512, 3 + Math.random() * 6);
   }
   const lateriteGround = track(configureTexture(new THREE.CanvasTexture(lc), maxAnisotropy, true, 24, 24));

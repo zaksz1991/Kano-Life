@@ -5,11 +5,13 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   Camera,
   Coffee,
   Eye,
   EyeOff,
   Fuel,
+  Gamepad2,
   HelpCircle,
   MapPin,
   Navigation,
@@ -17,9 +19,11 @@ import {
   Pause,
   Play,
   Radio,
+  RotateCcw,
   Settings,
   SkipForward,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
   Wrench,
@@ -27,11 +31,20 @@ import {
 import { Minimap } from './components/Minimap';
 import { TouchControls } from './components/TouchControls';
 import { trackEvent } from './game/analytics';
-import { formatNaira, NAIJA_CHALLENGES, xpRequiredForLevel } from './game/data';
+import { formatNaira, xpRequiredForLevel } from './game/data';
+import { claimNaijaChallenge } from './game/economy';
 import { KanoRunEngine } from './game/engine';
+import { getTranslations } from './game/i18n';
 import { KANO_RADIO_STATIONS } from './game/lifeData';
-import { loadCareerSave, resetCareerSave, saveCareer } from './game/storage';
-import { ActivePanel, CareerSave, HudSnapshot, NaijaCulture } from './game/types';
+import { backupAndResetCareerSave, loadCareerSave, saveCareer } from './game/storage';
+import {
+  ActivePanel,
+  CareerSave,
+  GameEngineHandle,
+  GameModeId,
+  HudSnapshot,
+  NaijaCulture,
+} from './game/types';
 
 // Tier 3 on-demand lazy chunks: keeps initial mobile startup fast
 const GamePanels = lazy(() =>
@@ -43,12 +56,21 @@ const LifePanel = lazy(() =>
 const ScenarioModal = lazy(() =>
   import('./components/ScenarioModal').then((m) => ({ default: m.ScenarioModal })),
 );
+const DiagnosticsModal = lazy(() =>
+  import('./components/DiagnosticsModal').then((m) => ({ default: m.DiagnosticsModal })),
+);
+const GameOverModal = lazy(() =>
+  import('./components/GameOverModal').then((m) => ({ default: m.GameOverModal })),
+);
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<KanoRunEngine | null>(null);
+  const engineRef = useRef<GameEngineHandle | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   const [save, setSave] = useState<CareerSave>(() => loadCareerSave());
+  const t = getTranslations(save.settings.language);
   const [hud, setHud] = useState<HudSnapshot>({
     screen: 'TITLE',
     speedKmh: 0,
@@ -72,9 +94,13 @@ export default function App() {
     onDirt: false,
     fps: 60,
     activeJob: null,
-    availablePickups: 14,
+    onboardJobs: [],
+    passengerCapacity: 5,
+    availablePickups: 28,
     distanceToTarget: 0,
     targetBearingRad: 0,
+    navHint: '',
+    trafficSignal: null,
     nearStation: null,
     playerX: 0,
     playerZ: 18,
@@ -96,17 +122,35 @@ export default function App() {
       stationName: KANO_RADIO_STATIONS[0].name,
       frequency: KANO_RADIO_STATIONS[0].frequency,
       tagline: KANO_RADIO_STATIONS[0].tagline,
-      ticker: KANO_RADIO_STATIONS[0].bulletins[0],
+      ticker: '',
       accentHex: KANO_RADIO_STATIONS[0].accentHex,
+      customTrackName: null,
+      customTrackCount: 0,
     },
     streetChatter: null,
     inMarketNoise: false,
+    activeModeId: 'CAREER',
+    rendererMode: 'WEBGL',
+    modeTimeRemaining: null,
+    runScorePoints: 0,
+    runEarnings: 0,
+    runTrips: 0,
+    runCombo: 0,
+    potholesHit: 0,
+    gameOver: null,
   });
 
   const [panel, setPanel] = useState<ActivePanel>(null);
   const [hudHidden, setHudHidden] = useState(false);
   const [loadPct, setLoadPct] = useState(0);
   const [assetsReady, setAssetsReady] = useState(false);
+  const [settingsSeen, setSettingsSeen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kano-run-settings-seen') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const mutateSave = useCallback((mutator: (prev: CareerSave) => CareerSave) => {
     setSave((prev) => {
@@ -130,11 +174,13 @@ export default function App() {
     const baseTitle = 'Kano Run – 3D Adaidaita Sahu & Keke Driving Game';
     const panelTitles: Record<Exclude<ActivePanel, null>, string> = {
       ROUTES: 'Select Route | Kano Run',
+      MODES: 'Game Modes | Kano Run',
       LIFE: 'Life Mode | Kano Run',
       GARAGE: 'Garage & Fleet | Kano Run',
       CHALLENGES: 'Rewards & Leaderboard | Kano Run',
       SHOP: 'Paint Shop & Packs | Kano Run',
       SETTINGS: 'Settings & Accessibility | Kano Run',
+      DIAGNOSTICS: 'Diagnostics | Kano Run',
       GUIDE: 'Driver Guide | Kano Run',
     };
     document.title = panel ? panelTitles[panel] : baseTitle;
@@ -144,21 +190,28 @@ export default function App() {
     }
   }, [panel]);
 
-  // Mount Three.js engine once
+  // Mount Three.js WebGL 3D engine once (no 2D fallback)
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
-    const engine = new KanoRunEngine(el, save, {
-      onHudUpdate: (snap) => setHud(snap),
-      onSaveMutate: (mutator) => mutateSave(mutator),
-      onLoadProgress: (pct, ready) => {
+    const callbacks = {
+      onHudUpdate: (snap: HudSnapshot) => setHud(snap),
+      onSaveMutate: (mutator: (prev: CareerSave) => CareerSave) => mutateSave(mutator),
+      onLoadProgress: (pct: number, ready: boolean) => {
         setLoadPct(pct);
         if (ready) setAssetsReady(true);
       },
-    });
-    engineRef.current = engine;
+    };
+    let engine: KanoRunEngine | null = null;
+    try {
+      engine = new KanoRunEngine(el, save, callbacks);
+      engineRef.current = engine;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'WebGL initialization failed on this device.';
+      setWebglError(msg);
+    }
     return () => {
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,8 +237,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [panel, hud.screen]);
 
+  const wasPlayingRef = useRef(false);
+
   const startGame = () => {
     setPanel(null);
+    wasPlayingRef.current = false;
     trackEvent('session_start', { level: save.level, day: save.dayNumber });
     engineRef.current?.setScreen('PLAYING');
   };
@@ -196,11 +252,24 @@ export default function App() {
     engineRef.current?.startRoute(routeId);
   };
 
-  const wasPlayingRef = useRef(false);
+  const handleStartMode = (modeId: GameModeId) => {
+    setPanel(null);
+    wasPlayingRef.current = false;
+    trackEvent('mode_start', { modeId });
+    engineRef.current?.startMode(modeId);
+  };
 
   const openPanel = (next: ActivePanel) => {
     wasPlayingRef.current = hud.screen === 'PLAYING';
     setPanel(next);
+    if (next === 'SETTINGS' && !settingsSeen) {
+      setSettingsSeen(true);
+      try {
+        localStorage.setItem('kano-run-settings-seen', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (next) trackEvent('panel_opened', { panel: next });
     if (hud.screen === 'PLAYING') {
       engineRef.current?.setScreen('PAUSED');
@@ -216,7 +285,7 @@ export default function App() {
   };
 
   const handleResetCareer = () => {
-    const fresh = resetCareerSave();
+    const fresh = backupAndResetCareerSave();
     setSave(fresh);
     engineRef.current?.syncSave(fresh);
     setPanel(null);
@@ -234,6 +303,34 @@ export default function App() {
       {/* Dedicated Full-Viewport WebGL Mount */}
       <div ref={mountRef} className="w-full h-full" />
 
+      {/* Hidden multi-file audio picker for real Kano radio tracks (MP3/M4A/WAV/OGG) */}
+      <input
+        ref={audioFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            engineRef.current?.loadUserAudioFiles(e.target.files);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* WebGL Hardware Acceleration Notice (No 2D fallback) */}
+      {webglError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#120d0a] p-6 text-center">
+          <div className="max-w-sm rounded-2xl hud-card-gold p-6 space-y-3">
+            <h2 className="font-display text-2xl font-extrabold text-[#f59e0b]">3D Graphics Required</h2>
+            <p className="text-xs text-[#f7f2e8]/80 leading-relaxed">
+              Kano Run requires WebGL 3D hardware acceleration. Please enable WebGL / hardware acceleration in your browser or update Android System WebView, then reload.
+            </p>
+            <p className="text-[10px] font-mono-num text-[#f7f2e8]/55">{webglError}</p>
+          </div>
+        </div>
+      )}
+
       {/* TITLE SCREEN OVERLAY */}
       {hud.screen === 'TITLE' && !panel && (
         <div
@@ -246,8 +343,8 @@ export default function App() {
           }}
         >
           {/* Subtle top/bottom contrast scrims leaving the live 3D city bright in center */}
-          <div className="fixed inset-x-0 top-0 h-36 sm:h-40 bg-gradient-to-b from-[#120d0a]/82 to-transparent pointer-events-none -z-10" />
-          <div className="fixed inset-x-0 bottom-0 h-72 sm:h-60 bg-gradient-to-t from-[#120d0a]/90 via-[#120d0a]/58 to-transparent pointer-events-none -z-10" />
+          <div className="fixed inset-x-0 top-0 h-28 sm:h-32 bg-gradient-to-b from-[#120d0a]/62 to-transparent pointer-events-none -z-10" />
+          <div className="fixed inset-x-0 bottom-0 h-56 sm:h-48 bg-gradient-to-t from-[#120d0a]/72 via-[#120d0a]/34 to-transparent pointer-events-none -z-10" />
 
           {/* Clean top row — wraps neatly on narrow phones */}
           <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pointer-events-auto sm:px-4 sm:pt-2">
@@ -257,53 +354,68 @@ export default function App() {
             <nav className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-medium text-[#f7f2e8]/90 overflow-x-auto max-w-full">
               <button
                 type="button"
+                onClick={() => openPanel('MODES')}
+                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
+              >
+                {t.gameModes}
+              </button>
+              <button
+                type="button"
                 onClick={() => openPanel('ROUTES')}
                 className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
               >
-                Routes
+                {t.routes}
               </button>
               <button
                 type="button"
                 onClick={() => openPanel('GARAGE')}
                 className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
               >
-                Garage
+                {t.garage}
               </button>
               <button
                 type="button"
                 onClick={() => openPanel('CHALLENGES')}
                 className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
               >
-                Rewards
+                {t.rewards}
               </button>
               <button
                 type="button"
                 onClick={() => openPanel('SHOP')}
-                className="hidden min-[400px]:inline-block min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
+                className="hidden min-[460px]:inline-block min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
               >
-                Shop
+                {t.shop}
               </button>
               <button
                 type="button"
                 onClick={() => openPanel('SETTINGS')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
+                className="relative min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#140e0a]/90 border border-[#f59e0b]/70 text-[#fde68a] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap shrink-0"
               >
-                Settings
+                <Settings className="w-3.5 h-3.5" />
+                <span>{t.settings}</span>
+                {!settingsSeen && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#f59e0b] animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             </nav>
           </header>
 
-          {/* Hero Bottom Anchor leaving 3D Adaidaita Sahu unobstructed */}
+          {/* Hero Bottom Anchor leaving live animated 3D Keke & Kano traffic unobstructed */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6 pointer-events-auto sm:px-4 sm:pb-2">
             <div className="max-w-lg">
-              <p className="text-[11px] sm:text-xs font-medium tracking-wide text-[#fde68a] mb-1.5 sm:mb-2">
-                Kofar Nassarawa · Kurmi Market · Sabon Gari
-              </p>
-              <h1 className="font-display text-4xl sm:text-6xl font-extrabold leading-[0.96] text-[#f7f2e8]">
-                Rule the streets in an Adaidaita Sahu.
+              <div className="inline-flex items-center gap-2 text-[11px] sm:text-xs font-medium tracking-wide text-[#fde68a] mb-1.5 sm:mb-2">
+                <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" aria-hidden="true" />
+                <span>Kofar Nassarawa · Kurmi Market · Sabon Gari</span>
+              </div>
+              <h1 className="font-display text-4xl sm:text-6xl font-extrabold leading-[0.96] text-[#f7f2e8] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+                {t.tagline}
               </h1>
-              <p className="text-xs sm:text-sm text-[#f7f2e8]/80 mt-2 sm:mt-3 max-w-md">
-                Hustle from Mai Shayi dawn to night rush, manage family upkeep, and own your Keke.
+              <p className="text-xs sm:text-sm text-[#f7f2e8]/85 mt-2 sm:mt-3 max-w-md drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
+                {t.subtitle}
               </p>
             </div>
 
@@ -339,11 +451,20 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!assetsReady}
+                  onClick={() => openPanel('MODES')}
+                  className="hud-card inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-4 rounded-xl text-[#f7f2e8] font-semibold text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                >
+                  <Gamepad2 className="w-4 h-4 text-[#f59e0b]" />
+                  {t.gameModes}
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
                   onClick={() => openPanel('ROUTES')}
-                  className="hud-card inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-4 rounded-xl text-[#f7f2e8] font-semibold text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  className="hud-card inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-4 rounded-xl text-[#f7f2e8] font-semibold text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
                 >
                   <MapPin className="w-4 h-4 text-[#f59e0b]" />
-                  Select Route
+                  {t.selectRoute}
                 </button>
                 <button
                   type="button"
@@ -352,7 +473,7 @@ export default function App() {
                   className="btn-cta inline-flex items-center justify-center gap-2.5 px-7 py-3.5 sm:px-8 sm:py-4 rounded-xl font-display text-xl sm:text-2xl font-extrabold tracking-wide disabled:opacity-75 whitespace-nowrap"
                 >
                   <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
-                  {assetsReady ? 'Start Driving' : `Loading City ${loadPct}%`}
+                  {assetsReady ? t.startDriving : `${t.loadingCity} ${loadPct}%`}
                 </button>
               </div>
               {!assetsReady && (
@@ -365,6 +486,17 @@ export default function App() {
               )}
               <div className="text-[11px] sm:text-xs text-[#f7f2e8]/80 font-mono-num text-center sm:text-right">
                 Day {save.dayNumber} · {formatNaira(save.cash)} · Lv {save.level} · {save.tripsCompleted} trips
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-[#fde68a]/90 text-center sm:text-right">
+                Developed by <span className="font-bold">Hassan Zakariya</span> ·{' '}
+                <a
+                  href="https://ruffneck-entertainment.vercel.app"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline decoration-[#f59e0b]/60 hover:text-[#f59e0b]"
+                >
+                  RuffNeck Entertainment
+                </a>
               </div>
             </div>
           </div>
@@ -420,25 +552,8 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     if (hud.activeMission?.done) {
-                      const m = NAIJA_CHALLENGES.find((c) => c.id === hud.activeMission?.id);
-                      if (m) {
-                        mutateSave((prev) => {
-                          let newXp = prev.xp + m.rewardXp;
-                          let newLevel = prev.level;
-                          while (newXp >= xpRequiredForLevel(newLevel)) {
-                            newXp -= xpRequiredForLevel(newLevel);
-                            newLevel++;
-                          }
-                          return {
-                            ...prev,
-                            cash: prev.cash + m.rewardCash,
-                            totalEarnings: prev.totalEarnings + m.rewardCash,
-                            xp: newXp,
-                            level: newLevel,
-                            completedNaijaChallenges: [...(prev.completedNaijaChallenges || []), m.id],
-                          };
-                        });
-                      }
+                      const id = hud.activeMission.id;
+                      mutateSave((prev) => claimNaijaChallenge(prev, id).save);
                     } else {
                       openPanel('CHALLENGES');
                     }
@@ -469,7 +584,20 @@ export default function App() {
                 </button>
               )}
 
-              {/* Compact Mobile Directional Arrow (visible below sm) */}
+              {/* Active Mode Timer / Score / Combo Strip */}
+              {(hud.modeTimeRemaining !== null || hud.runCombo > 1) && (
+                <div className="hud-card flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[10px] font-mono-num">
+                  {hud.modeTimeRemaining !== null && (
+                    <span className={hud.modeTimeRemaining < 20 ? 'text-[#f87171] font-bold' : 'text-[#fde68a] font-bold'}>
+                      {Math.ceil(hud.modeTimeRemaining)}s
+                    </span>
+                  )}
+                  <span className="text-[#f7f2e8]/85">{hud.runScorePoints} pts</span>
+                  {hud.runCombo > 1 && <span className="text-[#34d399] font-bold">{hud.runCombo}x</span>}
+                </div>
+              )}
+
+              {/* Compact Mobile Directional Arrow & Traffic Signal (visible below sm) */}
               {hud.distanceToTarget > 0 && (
                 <div className="flex sm:hidden items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#140e0a]/88 border border-[var(--border-hairline)]">
                   <span
@@ -481,62 +609,226 @@ export default function App() {
                   >
                     <Navigation className="w-4 h-4 fill-current" />
                   </span>
-                  <span className="text-[10px] font-mono-num text-[#f7f2e8]/90 truncate">
-                    {hud.activeJob ? 'Drop' : 'Hail'} · {hud.distanceToTarget}m
+                  <span className="text-[10px] font-mono-num text-[#fde68a] truncate">
+                    {hud.navHint || `${hud.activeJob ? 'Drop' : 'Hail'} · ${hud.distanceToTarget}m`}
+                  </span>
+                </div>
+              )}
+              {/* Bold Blinking Turn Signal & World Surface Indicator */}
+              {hud.turnSignal && hud.navHint && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#140e0a]/94 border border-[#f59e0b]/70 text-[11px] sm:text-xs font-extrabold text-[#fef08a] shadow-lg">
+                  <span
+                    className={`text-sm sm:text-base leading-none ${
+                      hud.turnSignal === 'LEFT' || hud.turnSignal === 'RIGHT' ? 'animate-pulse text-[#facc15]' : 'text-[#22c55e]'
+                    }`}
+                  >
+                    {hud.turnSignal === 'LEFT' ? '⬅' : hud.turnSignal === 'RIGHT' ? '➡' : '⬆'}
+                  </span>
+                  <span>{hud.navHint}</span>
+                </div>
+              )}
+
+              {hud.inLocalSandArea && (
+                <div className="px-2 py-0.5 rounded bg-[#78350f]/92 border border-[#fbbf24]/70 text-[10px] font-bold text-[#fef3c7]">
+                  Local Sand &amp; Bumps · 1.55x Fare
+                </div>
+              )}
+
+              {hud.trafficSignal && (
+                <div
+                  className="inline-flex sm:hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#140e0a]/92 border text-[10px] font-bold"
+                  style={{
+                    borderColor:
+                      hud.trafficSignal.color === 'RED'
+                        ? '#ef4444'
+                        : hud.trafficSignal.color === 'AMBER'
+                          ? '#facc15'
+                          : '#22c55e',
+                    color:
+                      hud.trafficSignal.color === 'RED'
+                        ? '#fca5a5'
+                        : hud.trafficSignal.color === 'AMBER'
+                          ? '#fde68a'
+                          : '#86efac',
+                  }}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{
+                      backgroundColor:
+                        hud.trafficSignal.color === 'RED'
+                          ? '#ef4444'
+                          : hud.trafficSignal.color === 'AMBER'
+                            ? '#facc15'
+                            : '#22c55e',
+                    }}
+                  />
+                  <span>
+                    {hud.trafficSignal.color === 'RED'
+                      ? `STOP ${hud.trafficSignal.distanceM}m`
+                      : `${hud.trafficSignal.color} ${hud.trafficSignal.distanceM}m`}
                   </span>
                 </div>
               )}
 
-              {/* Active Passenger Card */}
-              {hud.activeJob && (
+              {hud.noParkingAlert && (
+                <div className="sm:hidden px-2.5 py-1 rounded-lg bg-[#7f1d1d]/95 border border-[#ef4444] text-[10px] font-bold text-[#fef08a] animate-pulse">
+                  NO PARKING · {hud.noParkingAlert.secondsLeft}s (-₦{hud.noParkingAlert.fine})
+                </div>
+              )}
+
+              {hud.activeMarketTicket && (
+                <div className="sm:hidden px-2 py-0.5 rounded-lg bg-[#064e3b]/92 border border-[#facc15]/70 text-[10px] font-semibold text-[#fef08a]">
+                  Ticket · {Math.floor(hud.activeMarketTicket.secondsLeft / 60)}:
+                  {String(hud.activeMarketTicket.secondsLeft % 60).padStart(2, '0')}
+                </div>
+              )}
+
+              {/* Multi-Passenger Onboard Manifest Card (5 Standard: 2 Front, 3 Back · Up to 8 with Lapping!) */}
+              {hud.onboardJobs.length > 0 && (
                 <div
-                  className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#140e0a]/92 border"
-                  style={{ borderColor: activeColor }}
+                  className="px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl bg-[#140e0a]/94 border space-y-1.5 max-h-[42vh] overflow-y-auto"
+                  style={{
+                    borderColor: hud.onboardJobs.length > 5 ? '#f97316' : activeColor,
+                  }}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
-                    <span className="font-semibold truncate">{hud.activeJob.passengerName}</span>
-                    <span className="font-mono-num font-bold shrink-0" style={{ color: activeColor }}>
-                      {Math.ceil(hud.activeJob.timeRemaining)}s
+                  <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-bold">
+                    <span
+                      style={{
+                        color: hud.onboardJobs.length > 5 ? '#fb923c' : '#fde68a',
+                      }}
+                    >
+                      {hud.onboardJobs.length > 5
+                        ? `OVERLOAD ${hud.onboardJobs.length}/8 · LAPPING`
+                        : `Onboard ${hud.onboardJobs.length}/5 (2F · 3B)`}
+                    </span>
+                    <span className="font-mono-num text-[#34d399]">
+                      {formatNaira(hud.onboardJobs.reduce((acc, j) => acc + j.baseFare, 0))}
                     </span>
                   </div>
-                  <div className="text-[10px] sm:text-[11px] text-[#f7f2e8]/80 mt-0.5 truncate">
-                    {hud.activeJob.destinationName} · {hud.distanceToTarget}m
+                  <div className="space-y-1">
+                    {hud.onboardJobs.map((job) => {
+                      const d = Math.round(Math.hypot(job.destX - hud.playerX, job.destZ - hud.playerZ));
+                      return (
+                        <div
+                          key={job.id}
+                          className="rounded-lg bg-[#201610]/95 border border-[var(--border-hairline)] px-2 py-1 text-[10px]"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-semibold text-[#fdf8ef] truncate">
+                              {job.passengerName}
+                            </span>
+                            <span
+                              className="px-1 py-0.2 rounded text-[9px] font-bold shrink-0"
+                              style={{
+                                backgroundColor: job.isLapping ? '#0284c7' : '#f59e0b',
+                                color: '#0f0b08',
+                              }}
+                            >
+                              {job.seatLabel || 'Seat'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5 text-[#f7f2e8]/75 mt-0.5 font-mono-num">
+                            <span className="truncate">→ {job.destinationName}</span>
+                            <span className="shrink-0">
+                              {d}m · {Math.ceil(job.timeRemaining)}s
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[9px] mt-0.5">
+                            <span className="font-mono-num text-[#fde68a]">
+                              {formatNaira(job.baseFare)}{job.isLapping ? ' (-25%)' : ''}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => engineRef.current?.cancelJob(job.id)}
+                              className="text-[#fca5a5] hover:underline"
+                            >
+                              Drop
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-[#f7f2e8]/65 mt-1 font-mono-num">
-                    <span>{formatNaira(hud.activeJob.baseFare)}</span>
-                    <span>Ride {Math.round(hud.activeJob.rideQuality)}%</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.cancelJob()}
-                    className="mt-1 text-[10px] text-[#fca5a5] hover:underline"
-                  >
-                    Cancel fare
-                  </button>
                 </div>
               )}
             </div>
 
-            {/* Top-Center Directional Waypoint Compass (sm+) */}
-            {hud.distanceToTarget > 0 && (
-              <div className="hidden sm:flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[#140e0a]/88 border border-[var(--border-hairline)]">
-                <span
-                  className="inline-flex items-center justify-center w-6 h-6 transition-transform"
+            {/* Top-Center Seamless Navigation Guide & Live Traffic Signal Pill (sm+) */}
+            <div className="hidden sm:flex flex-col items-center gap-1.5">
+              {hud.distanceToTarget > 0 && (
+                <div className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[#140e0a]/88 border border-[var(--border-hairline)]">
+                  <span
+                    className="inline-flex items-center justify-center w-6 h-6 transition-transform"
+                    style={{
+                      transform: `rotate(${-hud.targetBearingRad}rad)`,
+                      color: activeColor,
+                    }}
+                  >
+                    <Navigation className="w-5 h-5 fill-current" />
+                  </span>
+                  <div className="text-xs leading-tight">
+                    <div className="font-semibold text-[#f7f2e8]">
+                      {hud.activeJob ? 'Drop-off' : `${hud.availablePickups} Waiting`}
+                    </div>
+                    <div className="font-mono-num text-[#fde68a]">
+                      {hud.navHint || `${hud.distanceToTarget} m`}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {hud.trafficSignal && (
+                <div
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#140e0a]/92 border text-[11px] font-bold tracking-wide"
                   style={{
-                    transform: `rotate(${-hud.targetBearingRad}rad)`,
-                    color: activeColor,
+                    borderColor:
+                      hud.trafficSignal.color === 'RED'
+                        ? '#ef4444'
+                        : hud.trafficSignal.color === 'AMBER'
+                          ? '#facc15'
+                          : '#22c55e',
+                    color:
+                      hud.trafficSignal.color === 'RED'
+                        ? '#fca5a5'
+                        : hud.trafficSignal.color === 'AMBER'
+                          ? '#fde68a'
+                          : '#86efac',
                   }}
                 >
-                  <Navigation className="w-5 h-5 fill-current" />
-                </span>
-                <div className="text-xs leading-tight">
-                  <div className="font-semibold text-[#f7f2e8]">
-                    {hud.activeJob ? 'Drop-off' : `${hud.availablePickups} Waiting`}
-                  </div>
-                  <div className="font-mono-num text-[#f7f2e8]/75">{hud.distanceToTarget} m</div>
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{
+                      backgroundColor:
+                        hud.trafficSignal.color === 'RED'
+                          ? '#ef4444'
+                          : hud.trafficSignal.color === 'AMBER'
+                            ? '#facc15'
+                            : '#22c55e',
+                    }}
+                  />
+                  <span>
+                    {hud.trafficSignal.color === 'RED'
+                      ? `RED · STOP (${hud.trafficSignal.distanceM}m)`
+                      : hud.trafficSignal.color === 'AMBER'
+                        ? `AMBER · SLOW (${hud.trafficSignal.distanceM}m)`
+                        : `GREEN · GO (${hud.trafficSignal.distanceM}m)`}
+                  </span>
                 </div>
-              </div>
-            )}
+              )}
+
+              {hud.noParkingAlert && (
+                <div className="px-3 py-1.5 rounded-lg bg-[#7f1d1d]/95 border border-[#ef4444] text-[11px] font-bold text-[#fef08a] tracking-wide shadow-lg animate-pulse">
+                  NO PARKING · Move in {hud.noParkingAlert.secondsLeft}s (Fine ₦{hud.noParkingAlert.fine})
+                </div>
+              )}
+
+              {hud.activeMarketTicket && (
+                <div className="px-2.5 py-1 rounded-lg bg-[#064e3b]/92 border border-[#facc15]/70 text-[10px] font-semibold text-[#fef08a]">
+                  {hud.activeMarketTicket.marketName} Ticket · {Math.floor(hud.activeMarketTicket.secondsLeft / 60)}:
+                  {String(hud.activeMarketTicket.secondsLeft % 60).padStart(2, '0')}
+                </div>
+              )}
+            </div>
 
             {/* Top-Right Compact Controls & Minimap */}
             <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
@@ -584,9 +876,16 @@ export default function App() {
                   title="Settings & Accessibility"
                   aria-label="Open Settings"
                   onClick={() => openPanel('SETTINGS')}
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
+                  className="relative h-8 sm:h-9 px-2.5 flex items-center gap-1.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/75 text-[#fde68a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
                 >
-                  <Settings className="w-4 h-4" />
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>{t.settings}</span>
+                  {!settingsSeen && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-[#f59e0b] animate-pulse"
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -652,36 +951,18 @@ export default function App() {
             </div>
           )}
 
-          {/* Roadside Passenger Holler / On-Ride Keke Gist / FM Bulletin Bubble */}
-          {hud.streetChatter && !hud.notification && !hud.lastTripSummary && hud.screen === 'PLAYING' && (
+          {/* Roadside Passenger Holler / On-Ride Keke Gist Bubble (no radio text write-ups) */}
+          {hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && !hud.notification && !hud.lastTripSummary && hud.screen === 'PLAYING' && (
             <div
               key={hud.streetChatter.id}
               className="fixed top-28 sm:top-20 left-1/2 -translate-x-1/2 z-20 max-w-[88vw] sm:max-w-[420px] px-3.5 py-2 rounded-xl hud-card border pointer-events-none shadow-lg"
               style={{
-                borderColor:
-                  hud.streetChatter.kind === 'HOLLER'
-                    ? '#f59e0b'
-                    : hud.streetChatter.kind === 'GIST'
-                      ? '#10b981'
-                      : '#38bdf8',
+                borderColor: hud.streetChatter.kind === 'HOLLER' ? '#f59e0b' : '#10b981',
               }}
             >
               <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide">
-                <span
-                  style={{
-                    color:
-                      hud.streetChatter.kind === 'HOLLER'
-                        ? '#fbbf24'
-                        : hud.streetChatter.kind === 'GIST'
-                          ? '#34d399'
-                          : '#7dd3fc',
-                  }}
-                >
-                  {hud.streetChatter.kind === 'HOLLER'
-                    ? 'Roadside Hail'
-                    : hud.streetChatter.kind === 'GIST'
-                      ? 'Keke Gist'
-                      : 'Kano FM'}
+                <span style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399' }}>
+                  {hud.streetChatter.kind === 'HOLLER' ? 'Roadside Hail' : 'Keke Gist'}
                 </span>
                 <span className="text-[#f7f2e8]/65 truncate normal-case font-medium">
                   {hud.streetChatter.speaker}
@@ -786,7 +1067,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Compact Kano FM Radio Tuner (stacks above speedometer on mobile, bottom-center on desktop) */}
+          {/* Compact Kano FM Audio Player (no text write-ups — live equalizer + load your own audio files) */}
           <div
             className={`fixed z-20 pointer-events-auto sm:left-1/2 sm:-translate-x-1/2 sm:bottom-4 max-sm:left-[max(0.75rem,env(safe-area-inset-left))] ${
               save.settings.touchControls
@@ -796,7 +1077,7 @@ export default function App() {
           >
             <div
               className={`hud-card flex items-center gap-2 px-2.5 py-1.5 rounded-xl border ${
-                save.settings.touchControls ? 'max-w-[192px] sm:max-w-[380px]' : 'max-w-[215px] sm:max-w-[390px]'
+                save.settings.touchControls ? 'max-w-[216px] sm:max-w-[360px]' : 'max-w-[235px] sm:max-w-[360px]'
               }`}
               style={{ borderColor: hud.radio.enabled ? `${hud.radio.accentHex}88` : undefined }}
             >
@@ -809,30 +1090,42 @@ export default function App() {
               >
                 <Radio className="w-3.5 h-3.5" />
               </button>
-              <div className="min-w-0 flex-1 leading-tight">
-                <div className="flex items-center gap-1.5 text-[10px]">
-                  <span
-                    className="font-mono-num font-bold shrink-0"
+              <div className="min-w-0 flex-1 flex items-center gap-2">
+                {hud.radio.enabled && (
+                  <div className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                    <span className="w-[2.5px] h-full rounded-sm eq-bar" style={{ backgroundColor: hud.radio.accentHex }} />
+                    <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-2" style={{ backgroundColor: hud.radio.accentHex }} />
+                    <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-3" style={{ backgroundColor: hud.radio.accentHex }} />
+                  </div>
+                )}
+                <div className="min-w-0 leading-tight">
+                  <div
+                    className="font-mono-num text-[10px] font-bold truncate"
                     style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
                   >
-                    {hud.radio.frequency}
-                  </span>
-                  <span className="text-[#f7f2e8]/80 truncate hidden sm:inline">
-                    {hud.radio.stationName}
-                  </span>
-                  {hud.inMarketNoise && (
-                    <span className="ml-auto text-[9px] font-semibold text-[#fbbf24] shrink-0">
-                      Market
-                    </span>
-                  )}
-                </div>
-                <div className="text-[9.5px] sm:text-[10.5px] text-[#f7f2e8]/75 truncate">
-                  {hud.radio.enabled ? hud.radio.ticker : `${hud.radio.stationName} · Muted`}
+                    {hud.radio.customTrackName ? hud.radio.customTrackName : hud.radio.frequency}
+                  </div>
+                  <div className="text-[9px] text-[#f7f2e8]/75 truncate">
+                    {hud.radio.customTrackCount > 0
+                      ? `MP3 · ${hud.radio.customTrackCount} track${hud.radio.customTrackCount > 1 ? 's' : ''}`
+                      : hud.radio.enabled
+                        ? `ON AIR · ${hud.radio.stationName}`
+                        : 'Muted'}
+                  </div>
                 </div>
               </div>
               <button
                 type="button"
-                aria-label="Next Kano FM Radio station"
+                title="Load MP3 / M4A / WAV radio files"
+                aria-label="Load local audio files for radio"
+                onClick={() => audioFileInputRef.current?.click()}
+                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] text-[#f7f2e8]/80 hover:text-[#f59e0b] hover:bg-[#2a1d15] transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={hud.radio.customTrackCount > 0 ? 'Next audio track' : 'Next Kano FM station'}
                 onClick={() => engineRef.current?.nextRadioStation()}
                 className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] text-[#f7f2e8]/85 hover:text-[#f59e0b] hover:bg-[#2a1d15] transition-colors"
               >
@@ -917,58 +1210,75 @@ export default function App() {
           aria-label="Game Paused"
         >
           <div className="w-full max-w-xs rounded-2xl bg-[#160f0b] border border-[var(--border-hairline)] p-6 text-center space-y-3 shadow-2xl">
-            <h2 className="font-display text-3xl font-extrabold">Paused</h2>
+            <h2 className="font-display text-3xl font-extrabold">{t.paused}</h2>
             <p className="text-xs text-[#f7f2e8]/68 font-mono-num">
               {hud.districtName} · {formatNaira(hud.dailyEarnings)} today
             </p>
             <button
               type="button"
               onClick={() => engineRef.current?.setScreen('PLAYING')}
-              className="w-full py-3 rounded-xl bg-[#f59e0b] text-[#120d0a] font-semibold text-sm hover:bg-[#fbbf24]"
+              className="w-full min-h-[44px] py-3 rounded-xl bg-[#f59e0b] text-[#120d0a] font-semibold text-sm hover:bg-[#fbbf24]"
             >
-              Resume Driving
+              {t.resume}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPanel(null);
+                engineRef.current?.restartRun();
+              }}
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> {t.restart}
+            </button>
+            <button
+              type="button"
+              onClick={() => openPanel('MODES')}
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+            >
+              {t.gameModes}
             </button>
             <button
               type="button"
               onClick={() => openPanel('ROUTES')}
-              className="w-full py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
             >
-              Routes &amp; Challenges
+              {t.routes} &amp; {t.rewards}
             </button>
             <button
               type="button"
               onClick={() => openPanel('LIFE')}
-              className="w-full py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
             >
-              Life Mode (Day {hud.dayNumber})
+              {t.lifeMode} ({t.day} {hud.dayNumber})
             </button>
             <button
               type="button"
               onClick={() => openPanel('GARAGE')}
-              className="w-full py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
             >
-              Garage &amp; Fleet
-            </button>
-            <button
-              type="button"
-              onClick={() => openPanel('SHOP')}
-              className="w-full py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
-            >
-              Paint Shop
+              {t.garage}
             </button>
             <button
               type="button"
               onClick={() => openPanel('SETTINGS')}
-              className="w-full py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-sm font-medium hover:bg-[#2a1d15]"
             >
-              Settings &amp; Accessibility
+              {t.settings}
+            </button>
+            <button
+              type="button"
+              onClick={() => openPanel('DIAGNOSTICS')}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#201610] border border-[var(--border-hairline)] text-xs font-medium text-[#fde68a] hover:border-[#f59e0b]"
+            >
+              <Activity className="w-3.5 h-3.5" /> {t.diagnostics}
             </button>
             <button
               type="button"
               onClick={() => engineRef.current?.setScreen('TITLE')}
               className="w-full py-2 text-xs text-[#f7f2e8]/65 hover:text-[#f7f2e8]"
             >
-              Back to Title
+              {t.backToTitle}
             </button>
           </div>
         </div>
@@ -990,11 +1300,33 @@ export default function App() {
           panel={panel}
           save={save}
           activeRouteId={hud.activeRouteId}
+          activeModeId={hud.activeModeId}
           onStartRoute={handleStartRoute}
+          onStartMode={handleStartMode}
+          onOpenDiagnostics={() => setPanel('DIAGNOSTICS')}
+          onLoadAudioFiles={() => audioFileInputRef.current?.click()}
           onClose={closePanel}
           onMutate={mutateSave}
           onResetCareer={handleResetCareer}
         />
+
+        {panel === 'DIAGNOSTICS' && (
+          <DiagnosticsModal
+            save={save}
+            getEngineSnapshot={() => engineRef.current?.getDiagnosticsSnapshot() ?? null}
+            onClose={closePanel}
+          />
+        )}
+
+        {hud.screen === 'GAME_OVER' && hud.gameOver && !panel && (
+          <GameOverModal
+            summary={hud.gameOver}
+            save={save}
+            onRestart={() => engineRef.current?.restartRun()}
+            onRecover={() => engineRef.current?.recoverAndResume()}
+            onTitle={() => engineRef.current?.setScreen('TITLE')}
+          />
+        )}
 
         {hud.pendingScenario && (
           <ScenarioModal

@@ -16,12 +16,23 @@ export interface ColliderBox {
   maxX: number;
   minZ: number;
   maxZ: number;
+  /** Optional vertical ceiling for under-bridge piers so elevated vehicles clear them cleanly. */
+  maxY?: number;
 }
 
 export interface SpawnPoint {
   x: number;
   z: number;
   label: string;
+}
+
+export interface SignalMaterials {
+  nsRed: THREE.MeshBasicMaterial;
+  nsAmber: THREE.MeshBasicMaterial;
+  nsGreen: THREE.MeshBasicMaterial;
+  ewRed: THREE.MeshBasicMaterial;
+  ewAmber: THREE.MeshBasicMaterial;
+  ewGreen: THREE.MeshBasicMaterial;
 }
 
 export interface KanoWorld {
@@ -31,6 +42,8 @@ export interface KanoWorld {
   lampBulbMat: THREE.MeshStandardMaterial;
   roadMat: THREE.MeshStandardMaterial;
   pickupPoints: SpawnPoint[];
+  signalIntersections: Array<{ x: number; z: number }>;
+  signalMats: SignalMaterials;
   dispose: () => void;
 }
 
@@ -45,7 +58,121 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+// Single source of truth for the extended 200m Zoo Road Flyover & wide flanking service roads.
+// Cross-section along X (for Z in [20..220]):
+//   West Service Road: [-19.0 .. -6.2]  (12.8m wide, flat ground y=0.02)
+//   Solid Wall / Gap:  [-6.2  .. -5.4]  (concrete retaining wall & Jersey parapet)
+//   Flyover Deck:      [-5.4  .. +5.4]  (10.8m wide, y=0.02..5.8m, 5.25m clear headroom)
+//   Solid Wall / Gap:  [+5.4  .. +6.2]  (concrete retaining wall & Jersey parapet)
+//   East Service Road: [+6.2  .. +19.0] (12.8m wide, flat ground y=0.02)
+export const FLYOVER_Z_START = 20;
+export const FLYOVER_Z_RAMP_SOUTH_END = 54; // 34m smooth south ramp
+export const FLYOVER_Z_RAMP_NORTH_START = 186; // 132m flat elevated viaduct over Z=60, 120, 180
+export const FLYOVER_Z_END = 220; // 34m smooth north ramp — total length 200m
+export const FLYOVER_DECK_HALF_W = 5.4;
+export const FLYOVER_WALL_OUTER_X = 5.95;
+export const FLYOVER_LANE_CLAMP_X = 4.45;
+export const FLYOVER_MAX_Y = 5.8;
+export const FLYOVER_SLAB_THICKNESS = 0.55;
+export const SERVICE_ROAD_INNER_X = 6.2;
+export const SERVICE_ROAD_OUTER_X = 19.0;
+export const FLYOVER_CORRIDOR_HALF_W = 19.5;
+export const FLYOVER_BOULEVARD_Z_MIN = 12;
+export const FLYOVER_BOULEVARD_Z_MAX = 228;
+
+export function getFlyoverDeckY(z: number): number {
+  const base = 0.02;
+  if (z <= FLYOVER_Z_START || z >= FLYOVER_Z_END) return base;
+  if (z < FLYOVER_Z_RAMP_SOUTH_END) {
+    const u = (z - FLYOVER_Z_START) / (FLYOVER_Z_RAMP_SOUTH_END - FLYOVER_Z_START);
+    return base + (FLYOVER_MAX_Y - base) * (u * u * (3 - 2 * u));
+  }
+  if (z <= FLYOVER_Z_RAMP_NORTH_START) {
+    return FLYOVER_MAX_Y;
+  }
+  const u = (FLYOVER_Z_END - z) / (FLYOVER_Z_END - FLYOVER_Z_RAMP_NORTH_START);
+  return base + (FLYOVER_MAX_Y - base) * (u * u * (3 - 2 * u));
+}
+
+export function getFlyoverSlopeRad(z: number): number {
+  const h = 0.5;
+  return Math.atan2(getFlyoverDeckY(z + h) - getFlyoverDeckY(z - h), h * 2);
+}
+
+/**
+ * Strict ramp-mouth entrance gate: players can ONLY enter the flyover at the
+ * South (Z≈20 heading North) or North (Z≈220 heading South) mouths — NEVER from the side service roads!
+ */
+export function isFlyoverRampEntrance(x: number, z: number, heading: number): boolean {
+  if (Math.abs(x) > FLYOVER_DECK_HALF_W - 0.55) return false;
+  const cosH = Math.cos(heading);
+  const atSouth = z >= FLYOVER_Z_START - 2.0 && z <= FLYOVER_Z_START + 6.0 && cosH > 0.4;
+  const atNorth = z >= FLYOVER_Z_END - 6.0 && z <= FLYOVER_Z_END + 2.0 && cosH < -0.4;
+  return atSouth || atNorth;
+}
+
+/**
+ * Resolves a circle (vehicle) vs AABB ColliderBox collision without trapping
+ * the vehicle inside the box when center penetration produces dist === 0.
+ * Returns null when no collision occurs (including elevated vehicles clearing box.maxY).
+ */
+export function resolveCircleColliderPush(
+  px: number,
+  pz: number,
+  py: number,
+  r: number,
+  box: ColliderBox,
+): { x: number; z: number; nx: number; nz: number } | null {
+  if (box.maxY !== undefined && py > box.maxY - 0.1) return null;
+  const closestX = Math.max(box.minX, Math.min(px, box.maxX));
+  const closestZ = Math.max(box.minZ, Math.min(pz, box.maxZ));
+  const dx = px - closestX;
+  const dz = pz - closestZ;
+  const distSq = dx * dx + dz * dz;
+  if (distSq >= r * r) return null;
+
+  if (distSq < 1e-6) {
+    // Center is strictly inside the box — push cleanly out through the nearest face
+    const dLeft = px - box.minX;
+    const dRight = box.maxX - px;
+    const dBack = pz - box.minZ;
+    const dFront = box.maxZ - pz;
+    const minD = Math.min(dLeft, dRight, dBack, dFront);
+    if (minD === dLeft) return { x: box.minX - r, z: pz, nx: -1, nz: 0 };
+    if (minD === dRight) return { x: box.maxX + r, z: pz, nx: 1, nz: 0 };
+    if (minD === dBack) return { x: px, z: box.minZ - r, nx: 0, nz: -1 };
+    return { x: px, z: box.maxZ + r, nx: 0, nz: 1 };
+  }
+
+  const dist = Math.sqrt(distSq);
+  const nx = dx / dist;
+  const nz = dz / dist;
+  return {
+    x: px + nx * (r - dist),
+    z: pz + nz * (r - dist),
+    nx,
+    nz,
+  };
+}
+
+export function isInServiceRoad(x: number, z: number): boolean {
+  const ax = Math.abs(x);
+  return (
+    ax >= SERVICE_ROAD_INNER_X - 0.3 &&
+    ax <= SERVICE_ROAD_OUTER_X + 0.5 &&
+    z >= FLYOVER_BOULEVARD_Z_MIN &&
+    z <= FLYOVER_BOULEVARD_Z_MAX
+  );
+}
+
+export function isFlyoverCorridorBlock(bx: number, bz: number): boolean {
+  return Math.abs(bx) === 30 && (bz === 30 || bz === 90 || bz === 150 || bz === 210);
+}
+
 export function isPointOnRoad(x: number, z: number): boolean {
+  if (Math.abs(x) <= FLYOVER_CORRIDOR_HALF_W && z >= FLYOVER_BOULEVARD_Z_MIN && z <= FLYOVER_BOULEVARD_Z_MAX) {
+    return true;
+  }
   const half = ROAD_WIDTH * 0.5 + 0.6;
   for (const c of ROAD_CENTERS) {
     if (Math.abs(x - c) <= half || Math.abs(z - c) <= half) return true;
@@ -64,20 +191,31 @@ export function buildKanoWorld(
   const flyoverObjects: THREE.Object3D[] = [];
   const pickupPoints: SpawnPoint[] = [];
 
-  // Load real road asphalt photo texture from Kano Run assets
-  const texLoader = new THREE.TextureLoader();
-  const realAsphalt = texLoader.load('/assets/models/world/asphalt.jpg');
-  realAsphalt.colorSpace = THREE.SRGBColorSpace;
-  realAsphalt.wrapS = THREE.RepeatWrapping;
-  realAsphalt.wrapT = THREE.RepeatWrapping;
-  realAsphalt.repeat.set(1, 140);
-  realAsphalt.anisotropy = maxAnisotropy;
+  // Seamless crisp Kano asphalt texture (replaces non-seamless stretched photo)
+  const asphaltV = textures.asphaltMap.clone();
+  asphaltV.needsUpdate = true;
+  asphaltV.wrapS = THREE.RepeatWrapping;
+  asphaltV.wrapT = THREE.RepeatWrapping;
+  asphaltV.repeat.set(1, 3.6);
+  asphaltV.anisotropy = maxAnisotropy;
 
-  const realAsphaltH = realAsphalt.clone();
-  realAsphaltH.needsUpdate = true;
-  realAsphaltH.repeat.set(140, 1);
+  const asphaltH = textures.asphaltMap.clone();
+  asphaltH.needsUpdate = true;
+  asphaltH.wrapS = THREE.RepeatWrapping;
+  asphaltH.wrapT = THREE.RepeatWrapping;
+  asphaltH.center.set(0.5, 0.5);
+  asphaltH.rotation = Math.PI / 2;
+  asphaltH.repeat.set(1, 3.6);
+  asphaltH.anisotropy = maxAnisotropy;
 
-  // 1. Vast Sahel ground plane extending far beyond the horizon haze
+  const asphaltPad = textures.asphaltMap.clone();
+  asphaltPad.needsUpdate = true;
+  asphaltPad.wrapS = THREE.RepeatWrapping;
+  asphaltPad.wrapT = THREE.RepeatWrapping;
+  asphaltPad.repeat.set(1, 1);
+  asphaltPad.anisotropy = maxAnisotropy;
+
+  // 1. Vast Sahel ground plane cleanly below road level (zero Z-fighting)
   const groundGeo = new THREE.PlaneGeometry(3600, 3600);
   const groundMat = new THREE.MeshStandardMaterial({
     map: textures.lateriteGround,
@@ -86,7 +224,7 @@ export function buildKanoWorld(
   });
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.05;
+  ground.position.y = -0.06;
   ground.receiveShadow = true;
   group.add(ground);
 
@@ -104,76 +242,195 @@ export function buildKanoWorld(
     group.add(mesa);
   });
 
-  // 3. Endless-look Road Grid extending 1400m in every direction into Harmattan fog
-  const roadLen = 2800;
+  // 3. NON-OVERLAPPING Instanced Road Grid (exact Y = 0.02, zero intersection Z-fighting!)
   const roadMat = new THREE.MeshStandardMaterial({
-    map: realAsphalt,
-    roughnessMap: textures.asphaltRoughness,
-    roughness: 0.84,
-    metalness: 0.08,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    map: asphaltV,
+    roughness: 0.88,
+    metalness: 0.04,
   });
-  const roadMatH = roadMat.clone();
-  roadMatH.map = realAsphaltH;
-
-  const horizGeo = new THREE.PlaneGeometry(roadLen, ROAD_WIDTH);
-  const vertGeo = new THREE.PlaneGeometry(ROAD_WIDTH, roadLen);
-
-  ROAD_CENTERS.forEach((rc) => {
-    const rh = new THREE.Mesh(horizGeo, roadMatH);
-    rh.rotation.x = -Math.PI / 2;
-    rh.position.set(0, 0.012, rc);
-    rh.receiveShadow = true;
-    group.add(rh);
-
-    const rv = new THREE.Mesh(vertGeo, roadMat);
-    rv.rotation.x = -Math.PI / 2;
-    rv.position.set(rc, 0.018, 0);
-    rv.receiveShadow = true;
-    group.add(rv);
+  const roadMatH = new THREE.MeshStandardMaterial({
+    map: asphaltH,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  const padMat = new THREE.MeshStandardMaterial({
+    map: asphaltPad,
+    color: 0xd6d3d1,
+    roughness: 0.86,
+    metalness: 0.04,
   });
 
-  // 4. Instanced center dashed lane lines & crosswalk zebra stripes
-  const dashGeo = new THREE.PlaneGeometry(0.28, 3.8);
-  const dashMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, polygonOffset: true, polygonOffsetFactor: -2 });
-  const zebraMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9, polygonOffset: true, polygonOffsetFactor: -2 });
-  const dashMatrices: THREE.Matrix4[] = [];
-  const zebraMatrices: THREE.Matrix4[] = [];
+  const segLen = BLOCK_SIZE - ROAD_WIDTH; // 47m exact gap between 13m intersection pads
+  const segVGeo = new THREE.PlaneGeometry(ROAD_WIDTH, segLen);
+  const segHGeo = new THREE.PlaneGeometry(segLen, ROAD_WIDTH);
+  const padGeo = new THREE.PlaneGeometry(ROAD_WIDTH, ROAD_WIDTH);
+
+  const vMatrices: THREE.Matrix4[] = [];
+  const hMatrices: THREE.Matrix4[] = [];
+  const padMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
-  ROAD_CENTERS.forEach((rc) => {
-    for (let pos = -900; pos <= 900; pos += 14) {
-      if (ROAD_CENTERS.some((cross) => Math.abs(pos - cross) < ROAD_WIDTH * 0.62)) continue;
-      dummy.position.set(rc, 0.036, pos);
+  // Inner grid segments (edge-to-edge with pads!)
+  for (let i = 0; i < ROAD_CENTERS.length; i++) {
+    const rc = ROAD_CENTERS[i];
+    for (let j = 0; j < ROAD_CENTERS.length; j++) {
+      const c2 = ROAD_CENTERS[j];
+      // Intersection pad at (rc, c2)
+      dummy.position.set(rc, 0.02, c2);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      dashMatrices.push(dummy.matrix.clone());
+      padMatrices.push(dummy.matrix.clone());
 
-      dummy.position.set(pos, 0.036, rc);
-      dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
-      dummy.updateMatrix();
-      dashMatrices.push(dummy.matrix.clone());
+      // Segment between consecutive centers
+      if (j < ROAD_CENTERS.length - 1) {
+        const mid = (c2 + ROAD_CENTERS[j + 1]) * 0.5;
+        dummy.position.set(rc, 0.02, mid);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        vMatrices.push(dummy.matrix.clone());
+
+        dummy.position.set(mid, 0.02, rc);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hMatrices.push(dummy.matrix.clone());
+      }
     }
+  }
+
+  const vInst = new THREE.InstancedMesh(segVGeo, roadMat, vMatrices.length);
+  vMatrices.forEach((m, i) => vInst.setMatrixAt(i, m));
+  vInst.receiveShadow = true;
+  vInst.instanceMatrix.needsUpdate = true;
+  vInst.computeBoundingSphere();
+
+  const hInst = new THREE.InstancedMesh(segHGeo, roadMatH, hMatrices.length);
+  hMatrices.forEach((m, i) => hInst.setMatrixAt(i, m));
+  hInst.receiveShadow = true;
+  hInst.instanceMatrix.needsUpdate = true;
+  hInst.computeBoundingSphere();
+
+  const pInst = new THREE.InstancedMesh(padGeo, padMat, padMatrices.length);
+  padMatrices.forEach((m, i) => pInst.setMatrixAt(i, m));
+  pInst.receiveShadow = true;
+  pInst.instanceMatrix.needsUpdate = true;
+  pInst.computeBoundingSphere();
+
+  group.add(vInst, hInst, pInst);
+
+  // Far horizon road apron extensions beyond ±360 so roads disappear seamlessly into haze
+  const extLen = 840;
+  const extVGeo = new THREE.PlaneGeometry(ROAD_WIDTH, extLen);
+  const extHGeo = new THREE.PlaneGeometry(extLen, ROAD_WIDTH);
+  const extMat = new THREE.MeshStandardMaterial({ color: 0x524f4a, roughness: 0.9 });
+  ROAD_CENTERS.forEach((rc) => {
+    const north = new THREE.Mesh(extVGeo, extMat);
+    north.rotation.x = -Math.PI / 2;
+    north.position.set(rc, 0.02, 360 + ROAD_WIDTH * 0.5 + extLen * 0.5);
+    const south = new THREE.Mesh(extVGeo, extMat);
+    south.rotation.x = -Math.PI / 2;
+    south.position.set(rc, 0.02, -(360 + ROAD_WIDTH * 0.5 + extLen * 0.5));
+    const east = new THREE.Mesh(extHGeo, extMat);
+    east.rotation.x = -Math.PI / 2;
+    east.position.set(360 + ROAD_WIDTH * 0.5 + extLen * 0.5, 0.02, rc);
+    const west = new THREE.Mesh(extHGeo, extMat);
+    west.rotation.x = -Math.PI / 2;
+    west.position.set(-(360 + ROAD_WIDTH * 0.5 + extLen * 0.5), 0.02, rc);
+    group.add(north, south, east, west);
   });
 
-  // Zebra stripes near central intersections
-  [-120, -60, 0, 60, 120].forEach((ix) => {
-    [-120, -60, 0, 60, 120].forEach((iz) => {
-      for (let s = -4.2; s <= 4.2; s += 1.65) {
-        dummy.position.set(ix + s, 0.038, iz + ROAD_WIDTH * 0.52 + 1.0);
+  // 4. Crisp Yellow Center Dashed Lane Lines, Solid White Shoulder Lines & Stop Bars / Zebra Crossings
+  const dashGeo = new THREE.PlaneGeometry(0.26, 3.6);
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const dashMatrices: THREE.Matrix4[] = [];
+  const edgeMatrices: THREE.Matrix4[] = [];
+  const zebraMatrices: THREE.Matrix4[] = [];
+
+  for (let i = 0; i < ROAD_CENTERS.length; i++) {
+    const rc = ROAD_CENTERS[i];
+    for (let j = 0; j < ROAD_CENTERS.length - 1; j++) {
+      const a = ROAD_CENTERS[j] + ROAD_WIDTH * 0.5 + 3.5;
+      const b = ROAD_CENTERS[j + 1] - ROAD_WIDTH * 0.5 - 3.5;
+      const mid = (ROAD_CENTERS[j] + ROAD_CENTERS[j + 1]) * 0.5;
+
+      // Center yellow dashes along segment
+      for (let pos = a; pos <= b; pos += 7.5) {
+        dummy.position.set(rc, 0.036, pos);
         dummy.rotation.set(-Math.PI / 2, 0, 0);
-        dummy.scale.set(2.4, 0.52, 1);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        dashMatrices.push(dummy.matrix.clone());
+
+        dummy.position.set(pos, 0.036, rc);
+        dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+        dummy.updateMatrix();
+        dashMatrices.push(dummy.matrix.clone());
+      }
+
+      // Crisp white edge shoulder lines on both sides of segment
+      [-ROAD_WIDTH * 0.45, ROAD_WIDTH * 0.45].forEach((off) => {
+        dummy.position.set(rc + off, 0.034, mid);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(0.75, (segLen - 1.5) / 3.6, 1);
+        dummy.updateMatrix();
+        edgeMatrices.push(dummy.matrix.clone());
+
+        dummy.position.set(mid, 0.034, rc + off);
+        dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+        dummy.scale.set(0.75, (segLen - 1.5) / 3.6, 1);
+        dummy.updateMatrix();
+        edgeMatrices.push(dummy.matrix.clone());
+      });
+    }
+  }
+
+  // Zebra stripes + white stop bars at central intersections
+  [-120, -60, 0, 60, 120, 180].forEach((ix) => {
+    [-120, -60, 0, 60, 120, 180].forEach((iz) => {
+      if (Math.abs(ix) > 120 && Math.abs(iz) > 120) return;
+      for (let s = -4.2; s <= 4.2; s += 1.68) {
+        dummy.position.set(ix + s, 0.038, iz + ROAD_WIDTH * 0.5 + 1.4);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(2.3, 0.58, 1);
         dummy.updateMatrix();
         zebraMatrices.push(dummy.matrix.clone());
 
-        dummy.position.set(ix + ROAD_WIDTH * 0.52 + 1.0, 0.038, iz + s);
+        dummy.position.set(ix + s, 0.038, iz - ROAD_WIDTH * 0.5 - 1.4);
+        dummy.updateMatrix();
+        zebraMatrices.push(dummy.matrix.clone());
+
+        dummy.position.set(ix + ROAD_WIDTH * 0.5 + 1.4, 0.038, iz + s);
         dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
         dummy.updateMatrix();
         zebraMatrices.push(dummy.matrix.clone());
+
+        dummy.position.set(ix - ROAD_WIDTH * 0.5 - 1.4, 0.038, iz + s);
+        dummy.updateMatrix();
+        zebraMatrices.push(dummy.matrix.clone());
       }
+      // Thick white stop lines before the zebra stripes
+      dummy.position.set(ix, 0.039, iz + ROAD_WIDTH * 0.5 + 3.1);
+      dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+      dummy.scale.set(1.6, 3.2, 1);
+      dummy.updateMatrix();
+      zebraMatrices.push(dummy.matrix.clone());
+
+      dummy.position.set(ix, 0.039, iz - ROAD_WIDTH * 0.5 - 3.1);
+      dummy.updateMatrix();
+      zebraMatrices.push(dummy.matrix.clone());
+
+      dummy.position.set(ix + ROAD_WIDTH * 0.5 + 3.1, 0.039, iz);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.set(1.6, 3.2, 1);
+      dummy.updateMatrix();
+      zebraMatrices.push(dummy.matrix.clone());
+
+      dummy.position.set(ix - ROAD_WIDTH * 0.5 - 3.1, 0.039, iz);
+      dummy.updateMatrix();
+      zebraMatrices.push(dummy.matrix.clone());
     });
   });
 
@@ -183,8 +440,14 @@ export function buildKanoWorld(
   dashMesh.computeBoundingSphere();
   group.add(dashMesh);
 
+  const edgeMesh = new THREE.InstancedMesh(dashGeo, whiteMat, edgeMatrices.length);
+  edgeMatrices.forEach((m, i) => edgeMesh.setMatrixAt(i, m));
+  edgeMesh.instanceMatrix.needsUpdate = true;
+  edgeMesh.computeBoundingSphere();
+  group.add(edgeMesh);
+
   if (zebraMatrices.length > 0) {
-    const zebraMesh = new THREE.InstancedMesh(dashGeo, zebraMat, zebraMatrices.length);
+    const zebraMesh = new THREE.InstancedMesh(dashGeo, whiteMat, zebraMatrices.length);
     zebraMatrices.forEach((m, i) => zebraMesh.setMatrixAt(i, m));
     zebraMesh.instanceMatrix.needsUpdate = true;
     zebraMesh.computeBoundingSphere();
@@ -250,6 +513,57 @@ export function buildKanoWorld(
 
   for (const bx of blockCenters) {
     for (const bz of blockCenters) {
+      const corridorAdj = isFlyoverCorridorBlock(bx, bz);
+      if (corridorAdj) {
+        // Pull sidewalk block back to ±19.5 so BOTH flanking service roads are a wide 12.8m!
+        const outerEdge = bx > 0 ? bx + blockSpan * 0.5 : bx - blockSpan * 0.5;
+        const innerEdge = bx > 0 ? FLYOVER_CORRIDOR_HALF_W : -FLYOVER_CORRIDOR_HALF_W;
+        const narrowW = Math.abs(outerEdge - innerEdge);
+        const narrowCx = (outerEdge + innerEdge) * 0.5;
+        dummy.position.set(narrowCx, 0.08, bz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(narrowW / blockSpan, 1, 1);
+        dummy.updateMatrix();
+        sidewalkInst.setMatrixAt(swIdx++, dummy.matrix);
+
+        const label = bz > 60 ? 'Zoo Road' : 'Kofar Nassarawa';
+        const curbX = bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 1.15 : -FLYOVER_CORRIDOR_HALF_W - 1.15;
+        pickupPoints.push({ x: curbX, z: bz + (rand() - 0.5) * 18, label });
+        pickupPoints.push({ x: narrowCx + (rand() - 0.5) * 8, z: bz + blockSpan * 0.48 + 1.2, label });
+
+        // Streetlamps along pulled-back outer sidewalk curb
+        [bz - blockSpan * 0.4, bz + blockSpan * 0.4].forEach((lz) => {
+          dummy.position.set(bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 0.9 : -FLYOVER_CORRIDOR_HALF_W - 0.9, 0.16, lz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          lampMatrices.push(dummy.matrix.clone());
+        });
+
+        // Place buildings safely inside the narrower pulled-back block (|x| ∈ [28..45])
+        const bldgX = bx > 0 ? 37.5 : -37.5;
+        [bz - 10.5, bz + 10.5].forEach((bzz, sIdx) => {
+          if (bz === 150 && bx > 0 && sIdx === 0) {
+            placeGlb('tree', bldgX, bzz, rand() * Math.PI * 2, 0.18, 0.95);
+            return;
+          }
+          const key = buildingKeys[Math.floor(rand() * buildingKeys.length)];
+          placeGlb(key, bldgX, bzz, bx > 0 ? Math.PI / 2 : -Math.PI / 2, 0.18, 0.95 + rand() * 0.18, true);
+        });
+        if (rand() > 0.35) {
+          const standers = ['hijab-woman', 'hijab-woman-2', 'muslim-girl', 'hausa-flagging'];
+          placeGlb(
+            standers[Math.floor(rand() * standers.length)],
+            bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 1.4 : -FLYOVER_CORRIDOR_HALF_W - 1.4,
+            bz + (rand() - 0.5) * 14,
+            bx > 0 ? -Math.PI / 2 : Math.PI / 2,
+            0.18,
+            1.0,
+          );
+        }
+        continue;
+      }
+
       dummy.position.set(bx, 0.08, bz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
@@ -487,47 +801,357 @@ export function buildKanoWorld(
   colliders.push({ minX: -12.6, maxX: -7.0, minZ: -27.2, maxZ: -20.8 });
   colliders.push({ minX: 7.0, maxX: 12.6, minZ: -27.2, maxZ: -20.8 });
 
-  // 8. Real Kano Urban Flyover spanning Zoo Road (Z ∈ [74..166], X ∈ [-5.4..5.4])
-  // Deck mesh (`Flyover_01`) starts at raw scaled Y=0.91m; scaling Y by 1.45 & sinking by -1.30m
-  // anchors the ramp ends flush onto the road asphalt (0.02m) with zero cliff/burying!
+  // 8. EXTENDED 200m Kano Urban Flyover (Z ∈ [20..220]) + WIDE 12.8m Flanking Service Roads!
+  // Built directly from getFlyoverDeckY(z) so 3D geometry & driving physics match to the millimeter.
   {
-    const fly = assets.clone('flyover');
-    if (fly) {
-      // Local X = 92m length (becomes world Z after PI/2), Y = height, Z = width (7.47m -> 10.8m)
-      fly.group.scale.set(1.0, 1.45, 1.45);
-      fly.group.position.set(0, -1.30, 120);
-      fly.group.rotation.y = Math.PI / 2;
-      fly.group.traverse((obj) => {
-        if (!(obj as THREE.Mesh).isMesh) return;
-        obj.castShadow = false;
-        obj.receiveShadow = true;
-        if (/Flyover_01/i.test(obj.name) || /Flyover_01/i.test(obj.parent?.name || '')) {
-          flyoverObjects.push(obj);
-        }
-      });
-      fly.group.updateMatrixWorld(true);
-      // Fallback: if mesh names differed, expose whole group
-      if (flyoverObjects.length === 0) flyoverObjects.push(fly.group);
-      group.add(fly.group);
+    const flyGroup = new THREE.Group();
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0xcbc4b8,
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+    const concreteDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x9c9487,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.65,
+      metalness: 0.08,
+    });
+    const parapetMat = new THREE.MeshStandardMaterial({
+      color: 0xdad3c7,
+      roughness: 0.78,
+      metalness: 0.05,
+    });
+    const railMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.42,
+      metalness: 0.65,
+    });
 
-      // Smooth flush asphalt entry/exit apron strips at Z=74 and Z=166 so there is zero seam
-      const apronGeo = new THREE.BoxGeometry(10.8, 0.14, 10.5);
-      const apronMat = new THREE.MeshStandardMaterial({
-        map: realAsphalt,
-        roughness: 0.88,
-        metalness: 0.05,
+    // 8a. WIDE 12.8m East & West Flanking Service Roads (Z ∈ [12..228], flat at Y = 0.028)
+    const serviceW = SERVICE_ROAD_OUTER_X - SERVICE_ROAD_INNER_X; // 12.8m each side!
+    const serviceLen = FLYOVER_BOULEVARD_Z_MAX - FLYOVER_BOULEVARD_Z_MIN;
+    const serviceMidZ = (FLYOVER_BOULEVARD_Z_MIN + FLYOVER_BOULEVARD_Z_MAX) * 0.5;
+    const serviceAsphalt = textures.asphaltMap.clone();
+    serviceAsphalt.needsUpdate = true;
+    serviceAsphalt.wrapS = THREE.RepeatWrapping;
+    serviceAsphalt.wrapT = THREE.RepeatWrapping;
+    serviceAsphalt.repeat.set(1, 14);
+    serviceAsphalt.anisotropy = maxAnisotropy;
+    const serviceMat = new THREE.MeshStandardMaterial({
+      map: serviceAsphalt,
+      roughness: 0.86,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    [-1, 1].forEach((side) => {
+      const cx = side * ((SERVICE_ROAD_INNER_X + SERVICE_ROAD_OUTER_X) * 0.5);
+      const sRoad = new THREE.Mesh(new THREE.PlaneGeometry(serviceW, serviceLen), serviceMat);
+      sRoad.rotation.x = -Math.PI / 2;
+      sRoad.position.set(cx, 0.026, serviceMidZ);
+      sRoad.receiveShadow = true;
+      flyGroup.add(sRoad);
+
+      // Raised light-concrete outer curb along ±19.25 separating road from sidewalk
+      const outerCurb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.22, serviceLen), parapetMat);
+      outerCurb.position.set(side * (SERVICE_ROAD_OUTER_X + 0.25), 0.11, serviceMidZ);
+      outerCurb.receiveShadow = true;
+      flyGroup.add(outerCurb);
+
+      // Inner curb / hazard divider strip beside flyover wall (skip cross-road openings at Z=60, 120, 180)
+      [
+        [FLYOVER_Z_START, FLYOVER_Z_RAMP_SOUTH_END],
+        [FLYOVER_Z_RAMP_NORTH_START, FLYOVER_Z_END],
+      ].forEach(([z0, z1]) => {
+        const segL = z1 - z0;
+        const innerCurb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, segL), hazardMat);
+        innerCurb.position.set(side * (SERVICE_ROAD_INNER_X - 0.15), 0.14, (z0 + z1) * 0.5);
+        flyGroup.add(innerCurb);
       });
-      const southApron = new THREE.Mesh(apronGeo, apronMat);
-      southApron.position.set(0, -0.02, 70.5);
-      southApron.rotation.x = -0.015;
-      southApron.receiveShadow = true;
-      group.add(southApron);
-      const northApron = new THREE.Mesh(apronGeo, apronMat);
-      northApron.position.set(0, -0.02, 169.5);
-      northApron.rotation.x = 0.015;
-      northApron.receiveShadow = true;
-      group.add(northApron);
+
+      // Crisp yellow dashed lane divider down the center of EACH wide 12.8m service road
+      const sDashGeo = new THREE.PlaneGeometry(0.24, 3.6);
+      const sDashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+      const sEdgeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      for (let z = FLYOVER_BOULEVARD_Z_MIN + 4; z <= FLYOVER_BOULEVARD_Z_MAX - 4; z += 8) {
+        if (Math.abs(z - 60) < 8 || Math.abs(z - 120) < 8 || Math.abs(z - 180) < 8) continue;
+        const dLine = new THREE.Mesh(sDashGeo, sDashMat);
+        dLine.rotation.x = -Math.PI / 2;
+        dLine.position.set(cx, 0.04, z);
+        flyGroup.add(dLine);
+      }
+      // Solid white outer & inner shoulder lines on service road
+      [side * (SERVICE_ROAD_INNER_X + 0.55), side * (SERVICE_ROAD_OUTER_X - 0.55)].forEach((lx) => {
+        const eLine = new THREE.Mesh(new THREE.PlaneGeometry(0.18, serviceLen - 4), sEdgeMat);
+        eLine.rotation.x = -Math.PI / 2;
+        eLine.position.set(lx, 0.039, serviceMidZ);
+        flyGroup.add(eLine);
+      });
+    });
+
+    // 8b. Exact 200m Elevated Bridge Deck Ribbon (Z ∈ [20..220], 100 smooth segments)
+    const segCount = 100;
+    const totalLen = FLYOVER_Z_END - FLYOVER_Z_START;
+    const dz = totalLen / segCount;
+    const hw = FLYOVER_DECK_HALF_W;
+
+    const deckPositions: number[] = [];
+    const deckUvs: number[] = [];
+    const deckIndices: number[] = [];
+    const soffitPositions: number[] = [];
+    const soffitIndices: number[] = [];
+
+    for (let i = 0; i <= segCount; i++) {
+      const z = FLYOVER_Z_START + i * dz;
+      const yTop = getFlyoverDeckY(z);
+      const yBot = Math.max(0.0, yTop - FLYOVER_SLAB_THICKNESS);
+      const v = (i / segCount) * 14;
+      deckPositions.push(-hw, yTop, z, hw, yTop, z);
+      deckUvs.push(0, v, 1, v);
+
+      soffitPositions.push(-hw - 0.25, yBot, z, hw + 0.25, yBot, z);
+      if (i < segCount) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        // Top faces (+Y normal)
+        deckIndices.push(a, c, b, b, c, d);
+        // Bottom soffit faces (-Y normal)
+        soffitIndices.push(a, b, c, b, d, c);
+      }
     }
+
+    const deckGeo = new THREE.BufferGeometry();
+    deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckPositions, 3));
+    deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deckUvs, 2));
+    deckGeo.setIndex(deckIndices);
+    deckGeo.computeVertexNormals();
+
+    const deckAsphalt = textures.asphaltMap.clone();
+    deckAsphalt.needsUpdate = true;
+    deckAsphalt.wrapS = THREE.RepeatWrapping;
+    deckAsphalt.wrapT = THREE.RepeatWrapping;
+    deckAsphalt.anisotropy = maxAnisotropy;
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: deckAsphalt,
+      roughness: 0.85,
+      metalness: 0.04,
+    });
+    const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+    deckMesh.receiveShadow = true;
+    deckMesh.castShadow = false;
+    flyGroup.add(deckMesh);
+    flyoverObjects.push(deckMesh);
+
+    const soffitGeo = new THREE.BufferGeometry();
+    soffitGeo.setAttribute('position', new THREE.Float32BufferAttribute(soffitPositions, 3));
+    soffitGeo.setIndex(soffitIndices);
+    soffitGeo.computeVertexNormals();
+    const soffitMesh = new THREE.Mesh(soffitGeo, concreteDarkMat);
+    flyGroup.add(soffitMesh);
+
+    // 8c. Side Fascia Beams, Solid Ramp Retaining Walls & Concrete Jersey Parapets
+    const makeWallStrip = (
+      side: -1 | 1,
+      zStart: number,
+      zEnd: number,
+      steps: number,
+      yBottomFn: (z: number) => number,
+      yTopFn: (z: number) => number,
+      xOffset: number,
+      thickness: number,
+      mat: THREE.Material,
+    ) => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      const xIn = side * (xOffset - thickness * 0.5);
+      const xOut = side * (xOffset + thickness * 0.5);
+      for (let i = 0; i <= steps; i++) {
+        const z = zStart + ((zEnd - zStart) * i) / steps;
+        const yb = yBottomFn(z);
+        const yt = yTopFn(z);
+        pos.push(
+          xOut, yb, z, xOut, yt, z, // outer face
+          xIn, yb, z, xIn, yt, z,   // inner face
+        );
+        if (i < steps) {
+          const k = i * 4;
+          const kn = k + 4;
+          if (side === 1) {
+            idx.push(k, k + 1, kn, kn, k + 1, kn + 1); // outer (+X)
+            idx.push(k + 2, kn + 2, k + 3, kn + 2, kn + 3, k + 3); // inner (-X)
+            idx.push(k + 1, k + 3, kn + 1, kn + 1, k + 3, kn + 3); // top (+Y)
+          } else {
+            idx.push(k, kn, k + 1, kn, kn + 1, k + 1); // outer (-X)
+            idx.push(k + 2, k + 3, kn + 2, kn + 2, k + 3, kn + 3); // inner (+X)
+            idx.push(k + 1, kn + 1, k + 3, kn + 1, kn + 3, kn + 3); // top (+Y)
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.receiveShadow = true;
+      flyGroup.add(mesh);
+    };
+
+    ([-1, 1] as const).forEach((side) => {
+      // Concrete deck fascia girder running entire 200m
+      makeWallStrip(
+        side,
+        FLYOVER_Z_START,
+        FLYOVER_Z_END,
+        segCount,
+        (z) => Math.max(0, getFlyoverDeckY(z) - FLYOVER_SLAB_THICKNESS),
+        (z) => getFlyoverDeckY(z) + 0.08,
+        hw + 0.25,
+        0.52,
+        concreteMat,
+      );
+      // Continuous 1.05m Concrete Jersey Parapet Guardrail along ENTIRE 200m flyover!
+      makeWallStrip(
+        side,
+        FLYOVER_Z_START,
+        FLYOVER_Z_END,
+        segCount,
+        (z) => getFlyoverDeckY(z) + 0.04,
+        (z) => getFlyoverDeckY(z) + 1.08,
+        hw + 0.16,
+        0.48,
+        parapetMat,
+      );
+      // Top steel handrail pipe running along parapet
+      makeWallStrip(
+        side,
+        FLYOVER_Z_START,
+        FLYOVER_Z_END,
+        50,
+        (z) => getFlyoverDeckY(z) + 1.24,
+        (z) => getFlyoverDeckY(z) + 1.36,
+        hw + 0.16,
+        0.14,
+        railMetalMat,
+      );
+      // Solid Concrete Embankment Retaining Walls on South & North Ramps (y=0 up to deck!)
+      makeWallStrip(
+        side,
+        FLYOVER_Z_START,
+        FLYOVER_Z_RAMP_SOUTH_END,
+        24,
+        () => 0,
+        (z) => getFlyoverDeckY(z),
+        hw + 0.26,
+        0.54,
+        concreteMat,
+      );
+      makeWallStrip(
+        side,
+        FLYOVER_Z_RAMP_NORTH_START,
+        FLYOVER_Z_END,
+        24,
+        () => 0,
+        (z) => getFlyoverDeckY(z),
+        hw + 0.26,
+        0.54,
+        concreteMat,
+      );
+    });
+
+    // End abutment walls sealing the ramp embankments at Z=54 and Z=186 cleanly above ground
+    [FLYOVER_Z_RAMP_SOUTH_END, FLYOVER_Z_RAMP_NORTH_START].forEach((az) => {
+      const ab = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 1.0, FLYOVER_MAX_Y - 0.5, 0.9), concreteDarkMat);
+      ab.position.set(0, (FLYOVER_MAX_Y - 0.5) * 0.5, az);
+      flyGroup.add(ab);
+    });
+
+    // Amber hazard reflector beacons + raised bridge streetlamps along parapet every 12m
+    const refGeo = new THREE.BoxGeometry(0.18, 0.18, 0.45);
+    const refMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const bridgeLampPoleGeo = new THREE.CylinderGeometry(0.06, 0.08, 3.6, 6);
+    for (let z = FLYOVER_Z_START + 4; z <= FLYOVER_Z_END - 4; z += 12) {
+      const dy = getFlyoverDeckY(z);
+      [-1, 1].forEach((side) => {
+        const ref = new THREE.Mesh(refGeo, refMat);
+        ref.position.set(side * (hw + 0.45), dy + 0.85, z);
+        flyGroup.add(ref);
+      });
+      if ((z - FLYOVER_Z_START) % 24 === 4) {
+        [-1, 1].forEach((side) => {
+          const pole = new THREE.Mesh(bridgeLampPoleGeo, railMetalMat);
+          pole.position.set(side * (hw + 0.2), dy + 2.8, z);
+          const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 0.28), lampBulbMat);
+          bulb.position.set(side * (hw - 0.3), dy + 4.6, z);
+          flyGroup.add(pole, bulb);
+        });
+      }
+    }
+
+    // Crisp yellow center dashes & white edge lines hugging the exact 200m deck elevation
+    const deckDashGeo = new THREE.PlaneGeometry(0.24, 3.2);
+    const deckDashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const deckEdgeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+    for (let z = FLYOVER_Z_START + 2.5; z <= FLYOVER_Z_END - 2.5; z += 6.8) {
+      const slope = getFlyoverSlopeRad(z);
+      const y = getFlyoverDeckY(z) + 0.045;
+      const d = new THREE.Mesh(deckDashGeo, deckDashMat);
+      d.position.set(0, y, z);
+      d.rotation.x = -Math.PI / 2 - slope;
+      flyGroup.add(d);
+
+      [-hw + 0.6, hw - 0.6].forEach((ex) => {
+        const e = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 6.4), deckEdgeMat);
+        e.position.set(ex, y, z);
+        e.rotation.x = -Math.PI / 2 - slope;
+        flyGroup.add(e);
+      });
+    }
+
+    // Flared Twin Concrete Viaduct Piers (skip Z=60, 120, 180 so ALL cross roads stay 100% open!)
+    const pierZList = [76, 102, 138, 164];
+    const pierShaftGeo = new THREE.CylinderGeometry(0.68, 0.78, FLYOVER_MAX_Y - FLYOVER_SLAB_THICKNESS, 10);
+    const pierCapGeo = new THREE.BoxGeometry(hw * 2 + 1.1, 0.65, 1.5);
+    pierZList.forEach((pz) => {
+      const cap = new THREE.Mesh(pierCapGeo, concreteDarkMat);
+      cap.position.set(0, FLYOVER_MAX_Y - FLYOVER_SLAB_THICKNESS - 0.32, pz);
+      flyGroup.add(cap);
+      [-3.8, 3.8].forEach((px) => {
+        const shaft = new THREE.Mesh(pierShaftGeo, concreteMat);
+        shaft.position.set(px, (FLYOVER_MAX_Y - FLYOVER_SLAB_THICKNESS) * 0.5, pz);
+        shaft.receiveShadow = true;
+        flyGroup.add(shaft);
+        colliders.push({
+          minX: px - 0.9,
+          maxX: px + 0.9,
+          minZ: pz - 0.9,
+          maxZ: pz + 0.9,
+          maxY: FLYOVER_MAX_Y - FLYOVER_SLAB_THICKNESS,
+        });
+      });
+    });
+
+    // Note: Solid retaining-wall colliders for South & North ramp embankments!
+    // Ground-level drivers on the flanking service roads CANNOT drive into or climb the ramps!
+    // (When player is ON the flyover, engine.ts uses deck guardrail bounds instead.)
+    // Concrete abutment boxes are handled separately inside engine.ts via wall constants
+    // so they block ground vehicles at X=±5.95 without blocking vehicles climbing ON the deck!
+
+    // High-visibility ramp-mouth yellow chevron curbs marking exact entry to the flyover
+    [FLYOVER_Z_START, FLYOVER_Z_END].forEach((mz) => {
+      [-hw - 0.15, hw + 0.15].forEach((bx) => {
+        const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.35, 1.1), hazardMat);
+        bollard.position.set(bx, 0.68, mz);
+        flyGroup.add(bollard);
+      });
+    });
+
+    group.add(flyGroup);
   }
 
   // 8b. Vibrant Nigerian Overhead Market & Cultural Banners across key avenues
@@ -572,44 +1196,195 @@ export function buildKanoWorld(
     bGroup.rotation.y = rotY;
     group.add(bGroup);
   };
-  makeOverheadBanner('KANO RUN · BARKA DA ZUWA', 'HAUSA · YORUBA · IGBO CHALLENGE', '#064e3b', '#facc15', 0, 4, 0);
-  makeOverheadBanner('ZOO ROAD FLYOVER', 'CLIMB OVER BRIDGE · DRIVE SAFE', '#7c2d12', '#fbbf24', 0, 64, 0);
-  makeOverheadBanner('SABON GARI · NNỌỌ', 'COMMERCIAL HUSTLE DISTRICT', '#0c4a6e', '#38bdf8', 120, -24, 0);
+  makeOverheadBanner('KANO RUN · BARKA DA ZUWA', 'BY HASSAN ZAKARIYA · RUFFNECK ENTERTAINMENT', '#064e3b', '#facc15', 0, 4, 0);
+  makeOverheadBanner('ZOO ROAD FLYOVER (200m)', 'CENTER LANE: BRIDGE  ·  SIDES: WIDE SERVICE ROADS', '#7c2d12', '#fbbf24', 0, 18.5, 0);
+  makeOverheadBanner('ZOO ROAD FLYOVER (200m)', 'CENTER LANE: BRIDGE  ·  SIDES: WIDE SERVICE ROADS', '#7c2d12', '#fbbf24', 0, 221.5, Math.PI);
+  makeOverheadBanner('SABON GARI · NNỌỌ', 'RUFFNECK-ENTERTAINMENT.VERCEL.APP', '#0c4a6e', '#38bdf8', 120, -24, 0);
   makeOverheadBanner('KURMI MARKET · KASUWA', 'SLOW DOWN · PICK UP PASSENGERS', '#78350f', '#f59e0b', -120, -24, 0);
 
-  // 9. Traffic Lights & Construction Cones near central junctions
-  [
-    [-8.5, -8.5], [8.5, 8.5], [-8.5, 68.5], [68.5, -8.5],
-  ].forEach(([tx, tz]) => {
-    placeGlb('traffic-light', tx, tz, 0, 0.02, 1.0);
+  // 9. REAL Working Dual-Axis 3D Traffic Light Stop Signals at Central Kano Intersections
+  const signalMats: SignalMaterials = {
+    nsRed: new THREE.MeshBasicMaterial({ color: 0x3b0d0d }),
+    nsAmber: new THREE.MeshBasicMaterial({ color: 0x3b2806 }),
+    nsGreen: new THREE.MeshBasicMaterial({ color: 0x22c55e }),
+    ewRed: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+    ewAmber: new THREE.MeshBasicMaterial({ color: 0x3b2806 }),
+    ewGreen: new THREE.MeshBasicMaterial({ color: 0x0b3b20 }),
+  };
+
+  const signalIntersections: Array<{ x: number; z: number }> = [
+    { x: -120, z: -60 },
+    { x: -60, z: -60 },
+    { x: 0, z: -60 },
+    { x: 60, z: -60 },
+    { x: 120, z: -60 },
+    { x: -120, z: 0 },
+    { x: -60, z: 0 },
+    { x: 0, z: 0 },
+    { x: 60, z: 0 },
+    { x: 120, z: 0 },
+    { x: -60, z: 60 },
+    { x: 0, z: 60 },
+    { x: 60, z: 60 },
+    { x: 0, z: 180 },
+  ];
+
+  const sigPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+  const sigBoxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+  const sigPoleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.4, 6);
+  const sigArmGeo = new THREE.BoxGeometry(2.8, 0.16, 0.16);
+  const sigHeadGeo = new THREE.BoxGeometry(0.46, 1.25, 0.36);
+  const sigLampGeo = new THREE.CircleGeometry(0.145, 10);
+
+  const buildSignalPole = (px: number, pz: number, rotY: number, axis: 'ns' | 'ew') => {
+    const sg = new THREE.Group();
+    const pole = new THREE.Mesh(sigPoleGeo, sigPoleMat);
+    pole.position.y = 2.7;
+    const arm = new THREE.Mesh(sigArmGeo, sigPoleMat);
+    arm.position.set(1.25, 5.15, 0);
+    const box = new THREE.Mesh(sigHeadGeo, sigBoxMat);
+    box.position.set(2.35, 4.95, 0);
+    sg.add(pole, arm, box);
+
+    const redMat = axis === 'ns' ? signalMats.nsRed : signalMats.ewRed;
+    const ambMat = axis === 'ns' ? signalMats.nsAmber : signalMats.ewAmber;
+    const grnMat = axis === 'ns' ? signalMats.nsGreen : signalMats.ewGreen;
+
+    [0.36, 0, -0.36].forEach((ly, idx) => {
+      const m = idx === 0 ? redMat : idx === 1 ? ambMat : grnMat;
+      const front = new THREE.Mesh(sigLampGeo, m);
+      front.position.set(2.35, 4.95 + ly, 0.19);
+      const back = new THREE.Mesh(sigLampGeo, m);
+      back.position.set(2.35, 4.95 + ly, -0.19);
+      back.rotation.y = Math.PI;
+      sg.add(front, back);
+    });
+
+    sg.position.set(px, 0.02, pz);
+    sg.rotation.y = rotY;
+    group.add(sg);
+  };
+
+  signalIntersections.forEach(({ x, z }) => {
+    const xOff = x === 0 && z >= FLYOVER_BOULEVARD_Z_MIN && z <= FLYOVER_BOULEVARD_Z_MAX ? 19.6 : 7.8;
+    // NS mast on SW corner facing North/South drivers; EW mast on SE corner facing East/West drivers
+    buildSignalPole(x - xOff, z + 7.8, 0, 'ns');
+    buildSignalPole(x + xOff, z - 7.8, Math.PI, 'ns');
+    buildSignalPole(x + xOff, z + 7.8, Math.PI / 2, 'ew');
+    buildSignalPole(x - xOff, z - 7.8, -Math.PI / 2, 'ew');
   });
+
   [
     [-16, -34], [-14.2, -34], [14.2, -34],
   ].forEach(([cx, cz]) => {
     placeGlb('cone', cx, cz, 0, 0.02, 1.0);
   });
 
-  // 10. Welcome / Local Sponsor Billboards
+  // 10. RuffNeck Entertainment High-Resolution Roadside Billboards (Services, Products & Contact)
+  const makeRuffNeckBillboardTex = (variant: number): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const isAlt = variant % 2 === 1;
+      const grad = ctx.createLinearGradient(0, 0, 1024, 512);
+      if (isAlt) {
+        grad.addColorStop(0, '#042f2e');
+        grad.addColorStop(1, '#111827');
+      } else {
+        grad.addColorStop(0, '#140e0a');
+        grad.addColorStop(1, '#26180f');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      // Gold & emerald border frame
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = isAlt ? '#10b981' : '#f59e0b';
+      ctx.strokeRect(14, 14, 996, 484);
+
+      // Top brand strip
+      ctx.fillStyle = isAlt ? '#10b981' : '#f59e0b';
+      ctx.fillRect(28, 28, 968, 76);
+      ctx.fillStyle = '#0f0b08';
+      ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RUFFNECK ENTERTAINMENT', 512, 68);
+
+      // Subtitle credit
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+      ctx.fillText('BY HASSAN ZAKARIYA  •  CAC & SMEDAN CERTIFIED  •  KANO, NIGERIA', 512, 134);
+
+      // Service rows
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f8fafc';
+      const lines = isAlt
+        ? [
+            '• RuffNeck Learn  &  RuffNeck Exchange Platforms',
+            '• AI Training & Practical Office Automation',
+            '• Digital Marketing, IT Support & Virtual Assistance',
+            '• ATS-Certified CV / Resume  •  Excel Templates',
+          ]
+        : [
+            '• ATS-Certified CV / Resume Writing',
+            '• Microsoft Excel Templates for Office Work',
+            '• Graphics Design & Brand Identity',
+            '• AI Training  •  IT Support  •  RuffNeck Learn',
+          ];
+      lines.forEach((line, idx) => {
+        ctx.font = '800 32px system-ui, -apple-system, sans-serif';
+        ctx.fillText(line, 64, 200 + idx * 54);
+      });
+
+      // Contact footer bar
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(28, 400, 968, 84);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '800 27px system-ui, -apple-system, sans-serif';
+      ctx.fillText('https://ruffneck-entertainment.vercel.app', 512, 426);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 25px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Call / WhatsApp: +234 803 380 7856   •   ruffneckhassan@gmail.com', 512, 462);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+
+  const bbTexA = makeRuffNeckBillboardTex(0);
+  const bbTexB = makeRuffNeckBillboardTex(1);
   const bbPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+  const bbFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
   [
-    { x: 10.5, z: 32, rotY: 0 },
-    { x: -72, z: -26, rotY: Math.PI / 2 },
-    { x: 70, z: -32, rotY: -Math.PI / 2 },
-  ].forEach((loc, i) => {
+    { x: 21.8, z: 34, rotY: 0, tex: bbTexA },
+    { x: -21.8, z: 54, rotY: 0, tex: bbTexB },
+    { x: 11.8, z: -26, rotY: Math.PI, tex: bbTexA },
+    { x: -108, z: -16, rotY: Math.PI / 2, tex: bbTexB },
+    { x: 132, z: -18, rotY: -Math.PI / 2, tex: bbTexA },
+  ].forEach((loc) => {
     const bbGroup = new THREE.Group();
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 7.2, 8), bbPostMat);
-    post.position.y = 3.6;
-    bbGroup.add(post);
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(7.2, 3.6, 0.35),
-      new THREE.MeshStandardMaterial({
-        map: textures.billboardMaps[i % textures.billboardMaps.length],
-        roughness: 0.45,
-      }),
-    );
-    board.position.y = 7.4;
-    board.castShadow = true;
-    bbGroup.add(board);
+    [-2.8, 2.8].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8), bbPostMat);
+      post.position.set(px, 3.4, 0);
+      bbGroup.add(post);
+    });
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.9, 0.36), bbFrameMat);
+    backing.position.y = 6.9;
+    backing.castShadow = true;
+    bbGroup.add(backing);
+    // Double-sided readable billboard face so approaching traffic from either side reads it sharply
+    const faceMat = new THREE.MeshBasicMaterial({ map: loc.tex });
+    const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 4.6), faceMat);
+    frontFace.position.set(0, 6.9, 0.2);
+    const backFace = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 4.6), faceMat);
+    backFace.position.set(0, 6.9, -0.2);
+    backFace.rotation.y = Math.PI;
+    bbGroup.add(frontFace, backFace);
     bbGroup.position.set(loc.x, 0, loc.z);
     bbGroup.rotation.y = loc.rotY;
     group.add(bbGroup);
@@ -667,9 +1442,13 @@ export function buildKanoWorld(
     lampBulbMat,
     roadMat,
     pickupPoints,
+    signalIntersections,
+    signalMats,
     dispose: () => {
-      realAsphalt.dispose();
-      realAsphaltH.dispose();
+      asphaltV.dispose();
+      asphaltH.dispose();
+      asphaltPad.dispose();
+      Object.values(signalMats).forEach((m) => m.dispose());
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;

@@ -10,7 +10,7 @@ export function TouchControls({ large, onInput, onHorn }: TouchControlsProps) {
   const steerSize = large ? 'w-[60px] h-[60px] sm:w-16 sm:h-16' : 'w-[52px] h-[52px] sm:w-14 sm:h-14';
   const pedalSize = large ? 'w-[56px] h-[56px] sm:w-16 sm:h-16' : 'w-[48px] h-[48px] sm:w-14 sm:h-14';
   const gasSize = large ? 'w-[64px] h-[72px] sm:w-18 sm:h-20' : 'w-[58px] h-[66px] sm:w-16 sm:h-[72px]';
-  const utilBtn = large ? 'h-10 px-3' : 'h-9 px-2.5';
+  const utilBtn = large ? 'h-12 px-3.5' : 'h-11 px-3';
   const baseBtn =
     'flex items-center justify-center rounded-xl border border-[#f7f2e8]/25 bg-[#140e0a]/88 text-[#f7f2e8] active:bg-[#f59e0b] active:text-[#120d0a] transition-colors select-none touch-none shadow-lg';
 
