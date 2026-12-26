@@ -14,6 +14,7 @@ import {
   NAIJA_CHALLENGES,
   NO_PARKING_ZONES,
   POWERTRAINS,
+  VEHICLES,
   WEEKLY_CHALLENGES,
 } from './data';
 import { runDiagnostics } from './diagnostics';
@@ -21,9 +22,13 @@ import {
   applyEnforcementCharge,
   applyScenarioOutcome,
   applyTripCompletion,
+  ARREST_PENALTY_FINE,
   buyKarotaPermit,
   buyStreetFood,
   buyUpgrade,
+  evaluateKarotaTicket,
+  KAROTA_TICKET_LIMIT,
+  settleKarotaArrest,
   claimAchievement,
   claimDailyReward,
   claimNaijaChallenge,
@@ -452,6 +457,57 @@ test('City Good Roads vs Local Sand & Bumps worlds and Kano shops/plazas/Rufaida
   for (const required of ['plaza', 'rufaidah', 'provision', 'pepper-table', 'fruit-table', 'meat-table'] as const) {
     assert.ok(shopKinds.has(required), `Missing Kano commerce type: ${required}`);
   }
+});
+
+test('lightweight Stage 1 core GLB boot (<=8 GLBs with hijab/goat/karota) and boosted Keke speeds', () => {
+  assert.ok(CORE_ASSET_KEYS.length <= 8, `Expected <=8 core GLBs for fast boot, got ${CORE_ASSET_KEYS.length}`);
+  for (const reqKey of ['keke-4', 'hijab-woman', 'muslim-girl', 'goat', 'karota-officer']) {
+    assert.ok(CORE_ASSET_KEYS.includes(reqKey), `Missing core GLB key: ${reqKey}`);
+  }
+  assert.ok(VEHICLES[0].maxSpeed >= 28, `Expected boosted starter Keke speed >=28, got ${VEHICLES[0].maxSpeed}`);
+  assert.ok(VEHICLES[3].maxSpeed >= 40, `Expected boosted royal Keke speed >=40, got ${VEHICLES[3].maxSpeed}`);
+});
+
+test('KAROTA capture & police arrest triggers strictly after >3 tickets with cumulative fines and safe settlement', () => {
+  assert.equal(KAROTA_TICKET_LIMIT, 3);
+  let tickets: Array<{ id: string; reason: string; fine: number; issuedAt: string }> = [];
+  for (let i = 1; i <= 3; i++) {
+    const r = evaluateKarotaTicket(tickets, {
+      id: `TKT-${i}`,
+      reason: `Violation ${i}`,
+      fine: 800,
+      issuedAt: '09:00',
+    });
+    assert.equal(r.triggeredArrest, false);
+    assert.equal(r.ticketCount, i);
+    tickets = r.nextTickets;
+  }
+
+  // Ticket #4 (>3) must trigger KAROTA capture & police arrest with penalty fine
+  const r4 = evaluateKarotaTicket(tickets, {
+    id: 'TKT-4',
+    reason: 'Overload (>5 pax)',
+    fine: 1500,
+    issuedAt: '09:05',
+  });
+  assert.equal(r4.triggeredArrest, true);
+  assert.equal(r4.ticketCount, 4);
+  assert.equal(r4.totalTicketFines, 3900);
+  assert.equal(r4.arrestPenalty, ARREST_PENALTY_FINE);
+  assert.equal(r4.totalOwed, 3900 + ARREST_PENALTY_FINE);
+
+  // Rich driver pays full arrest penalty; broke driver settles safely at ₦0 with impound service
+  const rich = { ...createDefaultSave(), cash: 10000 };
+  const sRich = settleKarotaArrest(rich, ARREST_PENALTY_FINE);
+  assert.equal(sRich.charged, ARREST_PENALTY_FINE);
+  assert.equal(sRich.settledByService, false);
+  assert.equal(sRich.save.cash, 10000 - ARREST_PENALTY_FINE);
+
+  const broke = { ...createDefaultSave(), cash: 400 };
+  const sBroke = settleKarotaArrest(broke, ARREST_PENALTY_FINE);
+  assert.equal(sBroke.charged, 400);
+  assert.equal(sBroke.settledByService, true);
+  assert.equal(sBroke.save.cash, 0);
 });
 
 

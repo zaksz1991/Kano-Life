@@ -85,19 +85,13 @@ const NON_BODY_NAME =
 
 export const CORE_ASSET_KEYS = [
   'keke-4',
-  'keke-5',
-  'keke-3',
   'okada',
   'car-1190',
   'hausa-flagging',
   'hijab-woman',
-  'hijab-woman-2',
   'muslim-girl',
-  'keke-female',
-  'man-suit',
-  'flyover',
-  'ind-a',
-  'sub-d',
+  'goat',
+  'karota-officer',
 ];
 
 export class KanoAssetLibrary {
@@ -150,7 +144,7 @@ export class KanoAssetLibrary {
     const total = allEntries.length;
     let done = this.cache.size;
 
-    const batchSize = 6;
+    const batchSize = 4;
     for (let i = 0; i < remaining.length; i += batchSize) {
       const slice = remaining.slice(i, i + batchSize);
       await Promise.all(
@@ -160,6 +154,8 @@ export class KanoAssetLibrary {
           onProgress?.(Math.min(100, Math.round((done / total) * 100)), key);
         }),
       );
+      // Yield to the main thread so driving stays smooth on low-end Android phones
+      await new Promise((r) => setTimeout(r, 40));
     }
   }
 

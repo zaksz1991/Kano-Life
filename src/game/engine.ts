@@ -31,16 +31,22 @@ import {
   applyEnforcementCharge,
   applyScenarioOutcome,
   applyTripCompletion,
+  ARREST_PENALTY_FINE,
+  evaluateKarotaTicket,
   getChallengeMetricValue,
+  KAROTA_TICKET_LIMIT,
   refuelVehicle,
   repairVehicle,
+  settleKarotaArrest,
   towAndRecoverVehicle,
 } from './economy';
 import { formatPaxHoller, getTranslations } from './i18n';
 import { resolveEffectiveGraphicsPreset } from './storage';
 import {
+  ArrestState,
   CameraMode,
   CareerSave,
+  EnforcementTicket,
   EngineDiagnosticsSnapshot,
   GameEngineHandle,
   GameModeId,
@@ -66,7 +72,6 @@ import { AtmosphericSky, createAtmosphericSky } from './sky';
 import { createProceduralTextures, ProceduralTexturePack } from './textures';
 import {
   buildBicycleWithRider,
-  buildKanoAnimal,
   buildKanoCharacter,
   buildKanoShopComplex,
   buildKarotaOfficer,
@@ -183,7 +188,11 @@ interface MuhiyiPatrolUnit {
 }
 
 interface AnimalAgent {
-  rig: KanoAnimalRig;
+  group: THREE.Group;
+  kind: KanoAnimalKind;
+  rig?: KanoAnimalRig;
+  isGlb?: boolean;
+  mixer?: THREE.AnimationMixer;
   x: number;
   z: number;
   homeX: number;
@@ -292,6 +301,9 @@ export class KanoRunEngine implements GameEngineHandle {
   private noParkingCooldown = 0;
   private noParkingAlert: HudSnapshot['noParkingAlert'] = null;
   private activeMarketTicketHud: HudSnapshot['activeMarketTicket'] = null;
+  private activeTickets: EnforcementTicket[] = [];
+  private arrestState: ArrestState | null = null;
+  private nextTicketSeq = 1;
   private dropoffSign: THREE.Sprite | null = null;
   private cullTrafficDist = 230;
   private cullPedDist = 155;
@@ -567,7 +579,9 @@ export class KanoRunEngine implements GameEngineHandle {
     this.emitHud();
 
     // Stage 2: Non-blocking background streaming of remaining secondary GLBs
-    void this.assets.preloadRemaining();
+    void this.assets.preloadRemaining().then(() => {
+      if (!this.disposed) this.mountSecondaryGlbShowcase();
+    });
   }
 
   /**
@@ -608,42 +622,48 @@ export class KanoRunEngine implements GameEngineHandle {
     bgHex = '#140e0a',
   ): THREE.Sprite {
     const canvas = document.createElement('canvas');
-    canvas.width = 420;
-    canvas.height = 152;
+    canvas.width = 840;
+    canvas.height = 280;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = bgHex;
+      ctx.fillStyle = '#090d16';
       ctx.beginPath();
-      ctx.roundRect(8, 8, 404, 136, 20);
+      ctx.roundRect(12, 12, 816, 256, 30);
       ctx.fill();
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 12;
       ctx.strokeStyle = accentHex;
       ctx.stroke();
 
       ctx.fillStyle = accentHex;
       ctx.beginPath();
-      ctx.roundRect(22, 18, 224, 34, 8);
+      ctx.roundRect(38, 30, 410, 56, 14);
       ctx.fill();
-      ctx.fillStyle = '#120d0a';
-      ctx.font = '900 20px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#090d16';
+      ctx.font = '900 34px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(badge.slice(0, 22), 134, 36);
+      ctx.fillText(badge.slice(0, 24), 243, 59);
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+      ctx.font = '900 58px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(title.slice(0, 22), 24, 80);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title.slice(0, 22), 40, 140);
 
-      ctx.fillStyle = '#fde68a';
-      ctx.font = '700 23px system-ui, -apple-system, sans-serif';
-      ctx.fillText(sub.slice(0, 30), 24, 118);
+      ctx.fillStyle = '#fde047';
+      ctx.font = '800 42px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sub.slice(0, 32), 40, 214);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(5.4, 1.96, 1);
+    // Compact crisp sidewalk nameplate — legible without blocking the road sightline
+    sprite.scale.set(3.4, 1.13, 1);
     return sprite;
   }
 
@@ -1115,6 +1135,8 @@ export class KanoRunEngine implements GameEngineHandle {
     this.runCombo = 0;
     this.potholesHit = 0;
     this.gameOver = null;
+    this.arrestState = null;
+    this.activeTickets = [];
     this.pendingScenario = null;
     this.onboardJobs = [];
     this.activeJob = null;
@@ -1174,6 +1196,8 @@ export class KanoRunEngine implements GameEngineHandle {
     this.energyLocal = recovered.save.energy;
     this.callbacks.onSaveMutate((prev) => towAndRecoverVehicle(prev).save);
     this.gameOver = null;
+    this.arrestState = null;
+    this.activeTickets = [];
     this.speed = 0;
     this.px = 0;
     this.pz = 12;
@@ -1392,6 +1416,74 @@ export class KanoRunEngine implements GameEngineHandle {
     if (this.onboardJobs.length === 0 && this.streetChatter?.kind === 'GIST') this.streetChatter = null;
     this.syncOnboardVisuals();
     this.pushNotification('Fare Cancelled', `${removed.passengerName} stepped down.`, 'warning');
+    this.emitHud();
+  }
+
+  private issueKarotaTicket(reason: string, fine: number, officerTitle = 'KAROTA Taskforce'): number {
+    const res = applyEnforcementCharge(this.save, fine);
+    if (res.charged > 0) {
+      this.callbacks.onSaveMutate((prev) => applyEnforcementCharge(prev, fine).save);
+    }
+    const ticket: EnforcementTicket = {
+      id: `TKT-${this.nextTicketSeq++}`,
+      reason,
+      fine,
+      issuedAt: this.getSunClock().label,
+    };
+    const ev = evaluateKarotaTicket(this.activeTickets, ticket, KAROTA_TICKET_LIMIT, ARREST_PENALTY_FINE);
+    this.activeTickets = ev.nextTickets;
+    this.audio.playCollision(0.32);
+
+    if (ev.triggeredArrest) {
+      this.speed = 0;
+      this.lateralVel = 0;
+      this.keys.clear();
+      this.touchInput = { throttle: 0, steer: 0, brake: 0, drift: false };
+      this.arrestState = {
+        tickets: [...ev.nextTickets],
+        penaltyFine: ev.arrestPenalty,
+        totalOwed: ev.totalOwed,
+        officerTitle,
+      };
+      this.audio.playHorn();
+      this.pushNotification(
+        'KAROTA CAPTURE & POLICE ARREST!',
+        `Exceeded ${KAROTA_TICKET_LIMIT} tickets! Penalty fine: ₦${ev.arrestPenalty}.`,
+        'warning',
+      );
+      this.emitHud();
+    } else {
+      const remain = KAROTA_TICKET_LIMIT - ev.ticketCount;
+      this.pushNotification(
+        `Ticket ${ev.ticketCount}/${KAROTA_TICKET_LIMIT} · -₦${res.charged}`,
+        remain === 0
+          ? `${reason} — WARNING: Next violation triggers arrest!`
+          : `${reason} (${remain} left before arrest).`,
+        'warning',
+      );
+    }
+    return res.charged;
+  }
+
+  public settleArrest(): void {
+    if (!this.arrestState) return;
+    const penalty = this.arrestState.penaltyFine;
+    const settled = settleKarotaArrest(this.save, penalty);
+    if (settled.charged > 0) {
+      this.callbacks.onSaveMutate((prev) => settleKarotaArrest(prev, penalty).save);
+    }
+    this.arrestState = null;
+    this.activeTickets = [];
+    this.redLightCooldown = 8;
+    this.noParkingCooldown = 12;
+    this.marketOverloadCooldown.clear();
+    this.pushNotification(
+      'Keke Released',
+      settled.settledByService
+        ? `Impound cleared (paid ₦${settled.charged} + community service). Drive safe!`
+        : `Penalty paid (-₦${settled.charged}). Tickets reset to 0/${KAROTA_TICKET_LIMIT}.`,
+      'positive',
+    );
     this.emitHud();
   }
 
@@ -1639,11 +1731,49 @@ export class KanoRunEngine implements GameEngineHandle {
     }
   }
 
+  private spawnGlbPed(
+    key: string,
+    axis: 'x' | 'z',
+    dir: 1 | -1,
+    fixedCoord: number,
+    pos: number,
+    speed: number,
+    role?: KanoCharacterRole,
+  ): boolean {
+    const cloned = this.assets.clone(key);
+    if (!cloned) return false;
+    cloned.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+    });
+    let mixer: THREE.AnimationMixer | undefined;
+    if (cloned.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(cloned.group);
+      const walkClip =
+        cloned.animations.find((c) => /walk|run|move/i.test(c.name)) || cloned.animations[0];
+      const action = mixer.clipAction(walkClip);
+      action.timeScale = Math.max(0.6, speed * 0.72);
+      action.play();
+    }
+    this.scene.add(cloned.group);
+    this.peds.push({
+      group: cloned.group,
+      axis,
+      dir,
+      fixedCoord,
+      pos,
+      speed,
+      phase: Math.random() * Math.PI * 2,
+      mixer,
+      bobOffset: 0.04,
+      role,
+    });
+    return true;
+  }
+
   private spawnPedestrians(count: number): void {
-    // Authentic Kano street crowd:
-    // ~28% Hausa men (Babban Riga + Hula), ~26% Hijab/Gyale women,
-    // ~22% female hawkers (head tray of pure water & fruit), ~16% Almajiris (holding kwano bowl),
-    // ~8% commuter GLB figures.
+    // Authentic Kano street crowd using real .glb models wherever available:
+    // hijab-woman.glb, muslim-girl-lite.glb, hausa-man-flagging.glb, plus procedural
+    // Almajiris (holding shiny kwano bowls) and Mai Amalanke wheelbarrow pushers.
     const hausaRobePairs: Array<[number, number]> = [
       [0xf5f0e6, 0x065f46],
       [0x1e3a8a, 0xd97706],
@@ -1670,6 +1800,96 @@ export class KanoRunEngine implements GameEngineHandle {
       [0x57534e, 0xa8a29e],
     ];
 
+    // Guaranteed opening showcase right along Kofar Nassarawa / Zoo Road near spawn (0, 12)
+    const openingHijabSpots: Array<{ key: string; x: number; z: number; dir: 1 | -1; speed: number }> = [
+      { key: 'hijab-woman', x: -7.6, z: 20, dir: 1, speed: 1.35 },
+      { key: 'muslim-girl', x: 7.6, z: 18, dir: -1, speed: 1.4 },
+      { key: 'hijab-woman', x: 20.6, z: 26, dir: -1, speed: 1.3 },
+      { key: 'hijab-woman', x: -20.6, z: 44, dir: 1, speed: 1.35 },
+      { key: 'muslim-girl', x: 20.6, z: 52, dir: -1, speed: 1.45 },
+      { key: 'hausa-flagging', x: 20.6, z: 22, dir: -1, speed: 1.3 },
+    ];
+    for (const s of openingHijabSpots) {
+      if (!this.spawnGlbPed(s.key, 'z', s.dir, s.x, s.z, s.speed, s.key === 'hausa-flagging' ? 'hausa-man' : 'hijab-woman')) {
+        const pair = s.key === 'hausa-flagging' ? hausaRobePairs[0] : hijabPairs[0];
+        const built = buildKanoCharacter(s.key === 'hausa-flagging' ? 'hausa-man' : 'hijab-woman', pair[0], pair[1]);
+        this.scene.add(built.group);
+        this.peds.push({
+          group: built.group,
+          axis: 'z',
+          dir: s.dir,
+          fixedCoord: s.x,
+          pos: s.z,
+          speed: s.speed,
+          phase: 0,
+          bobOffset: 0.02,
+          role: s.key === 'hausa-flagging' ? 'hausa-man' : 'hijab-woman',
+          leftLeg: built.leftLeg,
+          rightLeg: built.rightLeg,
+          leftArm: built.leftArm,
+          rightArm: built.rightArm,
+        });
+      }
+    }
+
+    // Guaranteed wheelbarrow pushers (Mai Amalanke) visible immediately near spawn
+    const openingPushers: Array<{ x: number; z: number; dir: 1 | -1; idx: number }> = [
+      { x: -20.6, z: 28, dir: 1, idx: 0 },
+      { x: 20.6, z: 36, dir: -1, idx: 1 },
+      { x: -20.6, z: 56, dir: 1, idx: 2 },
+    ];
+    for (const op of openingPushers) {
+      const pp = hausaRobePairs[op.idx % hausaRobePairs.length];
+      const pusher = buildWheelbarrowPusher(pp[0], pp[1]);
+      this.scene.add(pusher.group);
+      this.peds.push({
+        group: pusher.group,
+        axis: 'z',
+        dir: op.dir,
+        fixedCoord: op.x,
+        pos: op.z,
+        speed: 1.05,
+        phase: op.idx * 1.1,
+        bobOffset: 0.02,
+        role: 'hausa-man',
+        isPusher: true,
+        leftLeg: pusher.leftLeg,
+        rightLeg: pusher.rightLeg,
+        leftArm: pusher.leftArm,
+        rightArm: pusher.rightArm,
+      });
+    }
+
+    // Guaranteed Almajiri boys holding shiny kwano bowls right along opening sidewalks
+    const openingAlmajiris: Array<{ x: number; z: number; dir: 1 | -1; idx: number }> = [
+      { x: 7.6, z: 24, dir: -1, idx: 0 },
+      { x: -7.6, z: 34, dir: 1, idx: 1 },
+      { x: 20.6, z: 48, dir: -1, idx: 2 },
+    ];
+    for (const oa of openingAlmajiris) {
+      const ap = almajiriPairs[oa.idx % almajiriPairs.length];
+      const built = buildKanoCharacter('almajiri', ap[0], ap[1]);
+      this.scene.add(built.group);
+      this.peds.push({
+        group: built.group,
+        axis: 'z',
+        dir: oa.dir,
+        fixedCoord: oa.x,
+        pos: oa.z,
+        speed: 1.02,
+        phase: oa.idx * 0.9,
+        bobOffset: 0.02,
+        role: 'almajiri',
+        leftLeg: built.leftLeg,
+        rightLeg: built.rightLeg,
+        leftArm: built.leftArm,
+        rightArm: built.rightArm,
+      });
+    }
+
+    const hijabGlbPool = ['hijab-woman', 'muslim-girl', 'hijab-woman-2', 'keke-female'];
+    const manGlbPool = ['hausa-flagging', 'man-suit'];
+
     for (let i = 0; i < count; i++) {
       const axis: 'x' | 'z' = i % 2 === 0 ? 'z' : 'x';
       const dir: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
@@ -1678,57 +1898,11 @@ export class KanoRunEngine implements GameEngineHandle {
       const sideMag = axis === 'z' && roadC === 0 ? 20.8 : 7.8;
       const sideOffset = (Math.random() > 0.5 ? 1 : -1) * sideMag;
       const speed = 1.25 + Math.random() * 0.85;
+      const pos = (Math.random() * 2 - 1) * (i < 28 ? 140 : 260);
       const roll = (i * 37) % 100;
 
-      if (roll >= 92) {
-        const cloned = this.assets.clone('man-suit');
-        if (cloned) {
-          cloned.group.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
-          });
-          let mixer: THREE.AnimationMixer | undefined;
-          if (cloned.animations.length > 0) {
-            mixer = new THREE.AnimationMixer(cloned.group);
-            const walkClip =
-              cloned.animations.find((c) => /man_walk|walk/i.test(c.name)) || cloned.animations[0];
-            const action = mixer.clipAction(walkClip);
-            action.timeScale = speed * 0.72;
-            action.play();
-          }
-          this.scene.add(cloned.group);
-          this.peds.push({
-            group: cloned.group,
-            axis,
-            dir,
-            fixedCoord: roadC + sideOffset,
-            pos: (Math.random() * 2 - 1) * (i < 28 ? 140 : 260),
-            speed,
-            phase: Math.random() * Math.PI * 2,
-            mixer,
-            bobOffset: 0.14,
-          });
-          continue;
-        }
-      }
-
-      let role: KanoCharacterRole = 'hausa-man';
-      let pair: [number, number] = hausaRobePairs[i % hausaRobePairs.length];
-      if (roll < 28) {
-        role = 'hausa-man';
-        pair = hausaRobePairs[i % hausaRobePairs.length];
-      } else if (roll < 54) {
-        role = 'hijab-woman';
-        pair = hijabPairs[i % hijabPairs.length];
-      } else if (roll < 76) {
-        role = 'hawker-female';
-        pair = hawkerPairs[i % hawkerPairs.length];
-      } else {
-        role = 'almajiri';
-        pair = almajiriPairs[i % almajiriPairs.length];
-      }
-
-      // Include authentic Kano wheelbarrow pushers (Mai Amalanke) along sidewalks
-      if (i % 6 === 3) {
+      // Wheelbarrow pushers (Mai Amalanke) ~18% of sidewalk crowd
+      if (i % 6 === 2) {
         const pusherPair = hausaRobePairs[i % hausaRobePairs.length];
         const pusher = buildWheelbarrowPusher(pusherPair[0], pusherPair[1]);
         this.scene.add(pusher.group);
@@ -1737,7 +1911,7 @@ export class KanoRunEngine implements GameEngineHandle {
           axis,
           dir,
           fixedCoord: roadC + sideOffset,
-          pos: (Math.random() * 2 - 1) * (i < 28 ? 140 : 260),
+          pos,
           speed: 0.95 + Math.random() * 0.35,
           phase: Math.random() * Math.PI * 2,
           bobOffset: 0.02,
@@ -1751,6 +1925,42 @@ export class KanoRunEngine implements GameEngineHandle {
         continue;
       }
 
+      // Real GLB hijab/scarf women (~32%)
+      if (roll < 32) {
+        const glbKey = hijabGlbPool[i % hijabGlbPool.length];
+        if (this.spawnGlbPed(glbKey, axis, dir, roadC + sideOffset, pos, speed, 'hijab-woman')) {
+          continue;
+        }
+        // Fallback if secondary key hasn't streamed yet — try core hijab GLBs
+        if (this.spawnGlbPed(i % 2 === 0 ? 'hijab-woman' : 'muslim-girl', axis, dir, roadC + sideOffset, pos, speed, 'hijab-woman')) {
+          continue;
+        }
+      }
+
+      // Real GLB Hausa/commuter men (~22%)
+      if (roll >= 32 && roll < 54) {
+        const glbKey = i % 4 === 0 && this.assets.has('man-suit') ? manGlbPool[1] : manGlbPool[0];
+        if (this.spawnGlbPed(glbKey, axis, dir, roadC + sideOffset, pos, speed, 'hausa-man')) {
+          continue;
+        }
+      }
+
+      let role: KanoCharacterRole = 'hausa-man';
+      let pair: [number, number] = hausaRobePairs[i % hausaRobePairs.length];
+      if (roll < 32) {
+        role = 'hijab-woman';
+        pair = hijabPairs[i % hijabPairs.length];
+      } else if (roll < 54) {
+        role = 'hausa-man';
+        pair = hausaRobePairs[i % hausaRobePairs.length];
+      } else if (roll < 74) {
+        role = 'hawker-female';
+        pair = hawkerPairs[i % hawkerPairs.length];
+      } else {
+        role = 'almajiri';
+        pair = almajiriPairs[i % almajiriPairs.length];
+      }
+
       const built = buildKanoCharacter(role, pair[0], pair[1]);
       this.scene.add(built.group);
       this.peds.push({
@@ -1758,7 +1968,7 @@ export class KanoRunEngine implements GameEngineHandle {
         axis,
         dir,
         fixedCoord: roadC + sideOffset,
-        pos: (Math.random() * 2 - 1) * (i < 28 ? 140 : 260),
+        pos,
         speed: role === 'hawker-female' ? speed * 0.85 : role === 'almajiri' ? speed * 0.78 : speed,
         phase: Math.random() * Math.PI * 2,
         bobOffset: 0.02,
@@ -1841,11 +2051,21 @@ export class KanoRunEngine implements GameEngineHandle {
       prop.rotation.y = mp.rotY;
       this.scene.add(prop);
 
-      // Market ticket collector standing right beside the booth
-      const collector = buildKanoCharacter('hausa-man', 0x065f46, 0xfacc15);
-      collector.group.position.set(mp.x + 7.2, 0.06, mp.z + 1.4);
-      collector.group.rotation.y = -Math.PI / 2;
-      this.scene.add(collector.group);
+      // Market ticket collector standing right beside the booth (real GLB KAROTA officer where available)
+      const officerGlb = this.assets.clone('karota-officer');
+      if (officerGlb) {
+        officerGlb.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+        });
+        officerGlb.group.position.set(mp.x + 8.6, 0.06, mp.z + 1.4);
+        officerGlb.group.rotation.y = -Math.PI / 2;
+        this.scene.add(officerGlb.group);
+      } else {
+        const collector = buildKanoCharacter('hausa-man', 0x065f46, 0xfacc15);
+        collector.group.position.set(mp.x + 7.2, 0.06, mp.z + 1.4);
+        collector.group.rotation.y = -Math.PI / 2;
+        this.scene.add(collector.group);
+      }
 
       // KAROTA officer checking Keke NAPEP passenger count (> 5 overload check!)
       const rig = buildKarotaOfficer();
@@ -2062,15 +2282,10 @@ export class KanoRunEngine implements GameEngineHandle {
       const paxCount = this.onboardJobs.length;
       if (paxCount > mp.maxAllowedPassengers && !this.marketOverloadCooldown.has(mp.id)) {
         this.marketOverloadCooldown.set(mp.id, 30);
-        const res = applyEnforcementCharge(this.save, mp.overloadFine);
-        if (res.charged > 0) {
-          this.callbacks.onSaveMutate((prev) => applyEnforcementCharge(prev, mp.overloadFine).save);
-        }
-        this.audio.playCollision(0.32);
-        this.pushNotification(
-          'KAROTA Overload Fine!',
-          `${paxCount}/${mp.maxAllowedPassengers} passengers at ${mp.name} · -₦${res.charged} fine.`,
-          'warning',
+        this.issueKarotaTicket(
+          `Overload (${paxCount}/${mp.maxAllowedPassengers} pax) at ${mp.name}`,
+          mp.overloadFine,
+          'KAROTA Market Patrol & Police',
         );
       }
     }
@@ -2102,15 +2317,10 @@ export class KanoRunEngine implements GameEngineHandle {
         this.noParkingTimer = 0;
         this.noParkingCooldown = 20;
         this.noParkingAlert = null;
-        const res = applyEnforcementCharge(this.save, matchedZone.fine);
-        if (res.charged > 0) {
-          this.callbacks.onSaveMutate((prev) => applyEnforcementCharge(prev, matchedZone!.fine).save);
-        }
-        this.audio.playCollision(0.28);
-        this.pushNotification(
-          'KAROTA Wrong Parking!',
-          `Parked at NO PARKING sign (${matchedZone.label}) · -₦${res.charged} fine.`,
-          'warning',
+        this.issueKarotaTicket(
+          `Illegal Parking at ${matchedZone.label}`,
+          matchedZone.fine,
+          'KAROTA Enforcement & Police',
         );
       }
     } else {
@@ -2176,14 +2386,52 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   /**
-   * Spawns animated low-poly goats, dogs, and chickens roaming sidewalks,
-   * markets, and heavily inside the sandy Local Village Area.
+   * Spawns ONLY real .glb livestock models (`goat.glb` here; `cow.glb` after Stage 2 streams).
+   * Procedural / AI-generated dogs and goats have been completely removed.
    */
   private spawnAnimals(count: number): void {
-    const kinds: KanoAnimalKind[] = ['goat', 'chicken', 'dog', 'goat', 'chicken'];
-    const goatCoats = [0xf5f5f4, 0x78350f, 0x292524, 0xd6d3d1];
-    const dogCoats = [0xb45309, 0x92400e, 0xd97706, 0x44403c];
-    const chickCoats = [0xfef9c3, 0x9a3412, 0xfafaf9, 0x1c1917];
+    const addGlbAnimal = (key: string, x: number, z: number, speed: number): boolean => {
+      const cloned = this.assets.clone(key);
+      if (!cloned) return false;
+      cloned.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+      });
+      let mixer: THREE.AnimationMixer | undefined;
+      if (cloned.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(cloned.group);
+        const clip = cloned.animations.find((c) => /walk|idle|graze/i.test(c.name)) || cloned.animations[0];
+        const action = mixer.clipAction(clip);
+        action.timeScale = 0.85;
+        action.play();
+      }
+      cloned.group.position.set(x, 0.04 + getLocalAreaBumpY(x, z), z);
+      this.scene.add(cloned.group);
+      this.animals.push({
+        group: cloned.group,
+        kind: 'goat',
+        isGlb: true,
+        mixer,
+        x,
+        z,
+        homeX: x,
+        homeZ: z,
+        heading: Math.random() * Math.PI * 2,
+        speed,
+        phase: Math.random() * Math.PI * 2,
+        turnTimer: 1.5 + Math.random() * 3.0,
+      });
+      return true;
+    };
+
+    // Guarantee real goat.glb models right beside the opening spawn corridor
+    const openingGoats: Array<[number, number]> = [
+      [-7.6, 22],
+      [21.2, 34],
+      [-21.2, 42],
+    ];
+    for (const [gx, gz] of openingGoats) {
+      addGlbAnimal('goat', gx, gz, 1.05);
+    }
 
     const anchors: Array<[number, number]> = [
       [-232, 114], [-248, 128], [-220, 138], [-264, 114], [-240, 146], [-210, 118],
@@ -2192,39 +2440,72 @@ export class KanoRunEngine implements GameEngineHandle {
       [-10, 12], [12, -16], [-52, 8], [52, -10],
     ];
 
-    for (let i = 0; i < count; i++) {
-      const kind = kinds[i % kinds.length];
-      const coat =
-        kind === 'goat'
-          ? goatCoats[i % goatCoats.length]
-          : kind === 'dog'
-            ? dogCoats[i % dogCoats.length]
-            : chickCoats[i % chickCoats.length];
+    const goatCount = Math.min(count, 16);
+    for (let i = 0; i < goatCount; i++) {
       const [ax, az] = anchors[i % anchors.length];
       const x = ax + (Math.random() - 0.5) * 8;
       const z = az + (Math.random() - 0.5) * 8;
-      const rig = buildKanoAnimal(kind, coat);
-      rig.group.position.set(x, 0.04 + getLocalAreaBumpY(x, z), z);
-      this.scene.add(rig.group);
-      this.animals.push({
-        rig,
-        x,
-        z,
-        homeX: x,
-        homeZ: z,
-        heading: Math.random() * Math.PI * 2,
-        speed: kind === 'dog' ? 1.8 : kind === 'goat' ? 1.15 : 0.9,
-        phase: Math.random() * Math.PI * 2,
-        turnTimer: 1.5 + Math.random() * 3.0,
-      });
+      addGlbAnimal('goat', x, z, 1.05 + Math.random() * 0.25);
+    }
+  }
+
+  /**
+   * Called after Stage 2 background streaming completes to populate secondary real GLBs
+   * (cow.glb cattle grazing along Local Village & roadside, plus hijab-woman-2 / keke-female walkers).
+   */
+  private mountSecondaryGlbShowcase(): void {
+    const cowSpots: Array<[number, number]> = [
+      [-234, 124],
+      [-252, 134],
+      [-21.8, 66],
+      [22.4, 96],
+    ];
+    if (this.assets.has('cow')) {
+      for (const [cx, cz] of cowSpots) {
+        const cloned = this.assets.clone('cow');
+        if (!cloned) continue;
+        cloned.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+        });
+        let mixer: THREE.AnimationMixer | undefined;
+        if (cloned.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(cloned.group);
+          const action = mixer.clipAction(cloned.animations[0]);
+          action.timeScale = 0.75;
+          action.play();
+        }
+        cloned.group.position.set(cx, 0.04 + getLocalAreaBumpY(cx, cz), cz);
+        this.scene.add(cloned.group);
+        this.animals.push({
+          group: cloned.group,
+          kind: 'goat',
+          isGlb: true,
+          mixer,
+          x: cx,
+          z: cz,
+          homeX: cx,
+          homeZ: cz,
+          heading: Math.random() * Math.PI * 2,
+          speed: 0.75,
+          phase: Math.random() * Math.PI * 2,
+          turnTimer: 2.5 + Math.random() * 2.5,
+        });
+      }
+    }
+
+    if (this.assets.has('hijab-woman-2')) {
+      this.spawnGlbPed('hijab-woman-2', 'z', 1, -20.6, 38, 1.32, 'hijab-woman');
+    }
+    if (this.assets.has('keke-female')) {
+      this.spawnGlbPed('keke-female', 'z', -1, 20.6, 42, 1.36, 'hijab-woman');
     }
   }
 
   private updateAnimals(dt: number, elapsed: number): void {
     for (const a of this.animals) {
       const dist = Math.hypot(a.x - this.px, a.z - this.pz);
-      a.rig.group.visible = dist < this.cullPedDist;
-      if (!a.rig.group.visible) continue;
+      a.group.visible = dist < this.cullPedDist;
+      if (!a.group.visible) continue;
 
       a.turnTimer -= dt;
       if (a.turnTimer <= 0) {
@@ -2239,22 +2520,26 @@ export class KanoRunEngine implements GameEngineHandle {
 
       a.x += Math.sin(a.heading) * a.speed * dt;
       a.z += Math.cos(a.heading) * a.speed * dt;
-      a.rig.group.position.set(a.x, 0.04 + getLocalAreaBumpY(a.x, a.z), a.z);
-      a.rig.group.rotation.y = a.heading;
+      a.group.position.set(a.x, 0.04 + getLocalAreaBumpY(a.x, a.z), a.z);
+      a.group.rotation.y = a.heading;
 
       if (dist < this.animPedDist) {
-        a.phase += dt * (a.rig.kind === 'chicken' ? 9 : 6.5);
-        const swing = Math.sin(a.phase);
-        if (a.rig.kind === 'chicken') {
-          a.rig.head.rotation.x = Math.max(0, swing) * 0.45;
-          a.rig.legs[0].rotation.x = swing * 0.35;
-          a.rig.legs[1].rotation.x = -swing * 0.35;
-        } else {
-          a.rig.legs.forEach((leg, li) => {
-            leg.rotation.x = (li % 2 === 0 ? swing : -swing) * 0.42;
-          });
-          if (a.rig.tail) {
-            a.rig.tail.rotation.z = Math.sin(elapsed * 8 + a.phase) * 0.3;
+        if (a.mixer) {
+          a.mixer.update(dt);
+        } else if (!a.isGlb && a.rig) {
+          a.phase += dt * (a.kind === 'chicken' ? 9 : 6.5);
+          const swing = Math.sin(a.phase);
+          if (a.kind === 'chicken') {
+            a.rig.head.rotation.x = Math.max(0, swing) * 0.45;
+            a.rig.legs[0].rotation.x = swing * 0.35;
+            a.rig.legs[1].rotation.x = -swing * 0.35;
+          } else {
+            a.rig.legs.forEach((leg, li) => {
+              leg.rotation.x = (li % 2 === 0 ? swing : -swing) * 0.42;
+            });
+            if (a.rig.tail) {
+              a.rig.tail.rotation.z = Math.sin(elapsed * 8 + a.phase) * 0.3;
+            }
           }
         }
       }
@@ -2347,7 +2632,7 @@ export class KanoRunEngine implements GameEngineHandle {
         `To ${dest.label} (${origin.label})`,
         '#f59e0b',
       );
-      sign.position.set(0, 4.45, 0);
+      sign.position.set(0, 4.95, 0);
       marker.add(sign);
       marker.position.set(origin.x, 0, origin.z);
       this.scene.add(marker);
@@ -3010,11 +3295,11 @@ export class KanoRunEngine implements GameEngineHandle {
       this.speed > 5.0
     ) {
       this.redLightCooldown = 12;
-      this.callbacks.onSaveMutate((prev) => ({
-        ...prev,
-        cash: Math.max(0, prev.cash - 200),
-      }));
-      this.pushNotification('KAROTA Red Light', 'Crossed stop line on RED · -₦200 fine.', 'warning');
+      this.issueKarotaTicket(
+        'Red Light Violation at KAROTA Stop',
+        800,
+        'KAROTA Traffic & Police Patrol',
+      );
     }
   }
 
@@ -3569,6 +3854,9 @@ export class KanoRunEngine implements GameEngineHandle {
       minimapEntities,
       noParkingAlert: this.noParkingAlert,
       activeMarketTicket: this.activeMarketTicketHud,
+      ticketCount: this.activeTickets.length,
+      activeTickets: this.activeTickets,
+      arrestState: this.arrestState,
       turnSignal: this.screen === 'PLAYING' ? this.turnSignal : null,
       inLocalSandArea: isPointInLocalSandArea(this.px, this.pz),
       lastTripSummary: this.lastTripSummary,
@@ -3679,12 +3967,12 @@ export class KanoRunEngine implements GameEngineHandle {
     }
 
     if (this.assetsReady) {
-      if (this.screen === 'PLAYING' && !this.pendingScenario) {
+      if (this.screen === 'PLAYING' && !this.pendingScenario && !this.arrestState) {
         this.updatePhysics(dt);
       } else {
         this.audio.update(0, 0, false, this.getSunClock().phase === 'Night', dt, this.inMarketNoise);
       }
-      if (this.screen !== 'PAUSED' && !this.pendingScenario) {
+      if (this.screen !== 'PAUSED' && !this.pendingScenario && !this.arrestState) {
         this.updateTrafficAndPeds(dt, now * 0.001);
         this.updateDayNight(dt, now * 0.001);
         this.checkPlayerRedLight(dt);

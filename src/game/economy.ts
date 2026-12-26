@@ -13,6 +13,7 @@ import { emptyDailyExpenses, getTodayIso } from './storage';
 import {
   CareerSave,
   DaySettlement,
+  EnforcementTicket,
   PowertrainType,
   ScenarioChoice,
   UpgradeLevels,
@@ -445,6 +446,56 @@ export function applyEnforcementCharge(
         fines: prev.todayExpenses.fines + charged,
       },
     },
+  };
+}
+
+export const KAROTA_TICKET_LIMIT = 3;
+export const ARREST_PENALTY_FINE = 2500;
+
+/**
+ * Records a new KAROTA violation ticket and triggers a Police / KAROTA capture & arrest
+ * whenever active tickets exceed the 3-ticket limit (ticket #4+).
+ */
+export function evaluateKarotaTicket(
+  existingTickets: EnforcementTicket[],
+  newTicket: EnforcementTicket,
+  limit = KAROTA_TICKET_LIMIT,
+  arrestPenalty = ARREST_PENALTY_FINE,
+): {
+  nextTickets: EnforcementTicket[];
+  triggeredArrest: boolean;
+  ticketCount: number;
+  totalTicketFines: number;
+  arrestPenalty: number;
+  totalOwed: number;
+} {
+  const nextTickets = [...existingTickets, newTicket];
+  const totalTicketFines = nextTickets.reduce((sum, t) => sum + Math.max(0, Math.round(t.fine)), 0);
+  const triggeredArrest = nextTickets.length > limit;
+  return {
+    nextTickets,
+    triggeredArrest,
+    ticketCount: nextTickets.length,
+    totalTicketFines,
+    arrestPenalty: triggeredArrest ? arrestPenalty : 0,
+    totalOwed: totalTicketFines + (triggeredArrest ? arrestPenalty : 0),
+  };
+}
+
+/**
+ * Settles a KAROTA capture / police arrest impound penalty safely without ever driving
+ * wallet cash negative or soft-locking a broke driver.
+ */
+export function settleKarotaArrest(
+  prev: CareerSave,
+  penaltyFine: number,
+): { save: CareerSave; charged: number; settledByService: boolean } {
+  const safePenalty = Math.max(0, Math.round(penaltyFine));
+  const res = applyEnforcementCharge(prev, safePenalty);
+  return {
+    save: res.save,
+    charged: res.charged,
+    settledByService: res.charged < safePenalty,
   };
 }
 

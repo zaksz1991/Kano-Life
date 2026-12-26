@@ -351,6 +351,9 @@ export interface HudSnapshot {
   minimapEntities: MinimapEntity[];
   noParkingAlert?: null | { label: string; secondsLeft: number; fine: number };
   activeMarketTicket?: null | { marketName: string; secondsLeft: number };
+  ticketCount: number;
+  activeTickets: EnforcementTicket[];
+  arrestState: ArrestState | null;
   turnSignal?: 'LEFT' | 'RIGHT' | 'STRAIGHT' | null;
   inLocalSandArea?: boolean;
   lastTripSummary: null | {
@@ -436,10 +439,25 @@ export interface GameEngineHandle {
   resolveScenarioChoice(choice: ScenarioChoice): void;
   startNewMorning(): void;
   cancelJob(jobId?: number): void;
+  settleArrest(): void;
   toggleRadio(): void;
   nextRadioStation(): void;
   loadUserAudioFiles(files: FileList | File[]): number;
   cycleCamera(): CameraMode;
   getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot;
   dispose(): void;
+}
+
+export interface EnforcementTicket {
+  id: string;
+  reason: string;
+  fine: number;
+  issuedAt: string;
+}
+
+export interface ArrestState {
+  tickets: EnforcementTicket[];
+  penaltyFine: number;
+  totalOwed: number;
+  officerTitle: string;
 }

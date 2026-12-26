@@ -21,9 +21,9 @@ import {
   Radio,
   RotateCcw,
   Settings,
+  ShieldAlert,
   SkipForward,
   Trophy,
-  Upload,
   Volume2,
   VolumeX,
   Wrench,
@@ -66,7 +66,6 @@ const GameOverModal = lazy(() =>
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngineHandle | null>(null);
-  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const [save, setSave] = useState<CareerSave>(() => loadCareerSave());
@@ -107,6 +106,9 @@ export default function App() {
     playerHeading: 0,
     worldRadius: 420,
     minimapEntities: [],
+    ticketCount: 0,
+    activeTickets: [],
+    arrestState: null,
     lastTripSummary: null,
     notification: null,
     energy: save.energy,
@@ -302,21 +304,6 @@ export default function App() {
     <div className="relative w-full h-full overflow-hidden bg-[#120d0a]">
       {/* Dedicated Full-Viewport WebGL Mount */}
       <div ref={mountRef} className="w-full h-full" />
-
-      {/* Hidden multi-file audio picker for real Kano radio tracks (MP3/M4A/WAV/OGG) */}
-      <input
-        ref={audioFileInputRef}
-        type="file"
-        accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            engineRef.current?.loadUserAudioFiles(e.target.files);
-          }
-          e.target.value = '';
-        }}
-      />
 
       {/* WebGL Hardware Acceleration Notice (No 2D fallback) */}
       {webglError && (
@@ -684,12 +671,28 @@ export default function App() {
                 </div>
               )}
 
-              {/* Multi-Passenger Onboard Manifest Card (5 Standard: 2 Front, 3 Back · Up to 8 with Lapping!) */}
+              {hud.ticketCount > 0 && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border-2 text-[11px] font-extrabold font-mono-num ${
+                    hud.ticketCount >= 3
+                      ? 'bg-[#7f1d1d] border-[#f87171] text-[#fef08a] animate-pulse'
+                      : 'bg-[#451a03] border-[#fbbf24] text-[#fef08a]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    KAROTA TICKETS
+                  </span>
+                  <span>{hud.ticketCount}/3</span>
+                </div>
+              )}
+
+              {/* Compact High-Contrast Onboard Passenger Manifest (5 Standard: 2F · 3B, up to 8 lapping) */}
               {hud.onboardJobs.length > 0 && (
                 <div
-                  className="px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl bg-[#140e0a]/94 border space-y-1.5 max-h-[42vh] overflow-y-auto"
+                  className="px-2.5 py-2 rounded-xl bg-[#090d16]/96 border-2 space-y-1 max-h-[26vh] overflow-y-auto shadow-xl"
                   style={{
-                    borderColor: hud.onboardJobs.length > 5 ? '#f97316' : activeColor,
+                    borderColor: hud.onboardJobs.length > 5 ? '#fb923c' : activeColor,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-bold">
@@ -712,30 +715,30 @@ export default function App() {
                       return (
                         <div
                           key={job.id}
-                          className="rounded-lg bg-[#201610]/95 border border-[var(--border-hairline)] px-2 py-1 text-[10px]"
+                          className="rounded-lg bg-[#111827] border border-slate-500/70 px-2 py-1 text-[11px]"
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="font-semibold text-[#fdf8ef] truncate">
+                            <span className="font-bold text-white truncate">
                               {job.passengerName}
                             </span>
                             <span
-                              className="px-1 py-0.2 rounded text-[9px] font-bold shrink-0"
+                              className="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0"
                               style={{
-                                backgroundColor: job.isLapping ? '#0284c7' : '#f59e0b',
-                                color: '#0f0b08',
+                                backgroundColor: job.isLapping ? '#38bdf8' : '#fbbf24',
+                                color: '#090d16',
                               }}
                             >
                               {job.seatLabel || 'Seat'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 text-[#f7f2e8]/75 mt-0.5 font-mono-num">
+                          <div className="flex items-center justify-between gap-1.5 text-[#fde047] font-semibold mt-0.5 font-mono-num text-[10px]">
                             <span className="truncate">→ {job.destinationName}</span>
-                            <span className="shrink-0">
+                            <span className="shrink-0 text-white">
                               {d}m · {Math.ceil(job.timeRemaining)}s
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-[9px] mt-0.5">
-                            <span className="font-mono-num text-[#fde68a]">
+                          <div className="flex items-center justify-between text-[10px] mt-0.5">
+                            <span className="font-mono-num font-bold text-[#34d399]">
                               {formatNaira(job.baseFare)}{job.isLapping ? ' (-25%)' : ''}
                             </span>
                             <button
@@ -928,63 +931,59 @@ export default function App() {
             </div>
           )}
 
-          {/* Subtle First-Ride Hint for Brand-New Drivers */}
+          {/* Non-blocking Top-Edge Slim Strip (keeps road windshield 100% clear!) */}
           {hud.screen === 'PLAYING' && save.tripsCompleted === 0 && !hud.activeJob && !hud.notification && (
-            <div className="fixed top-28 sm:top-20 left-1/2 -translate-x-1/2 z-20 max-w-[88vw] px-3.5 py-2 rounded-xl bg-[#140e0a]/90 border border-[#f59e0b]/45 text-center pointer-events-none">
-              <div className="text-[11px] sm:text-xs font-semibold text-[#fde68a]">
-                First Ride: Follow the amber arrow to a waving passenger
-              </div>
-              <div className="text-[10px] text-[#f7f2e8]/75">
-                Slow down inside the golden ring to pick them up.
+            <div className="fixed top-2 left-1/2 -translate-x-1/2 z-20 max-w-[66vw] px-3 py-1 rounded-lg bg-[#090d16]/95 border border-[#fbbf24] text-center pointer-events-none shadow-lg">
+              <div className="text-[11px] font-bold text-[#fde047] truncate">
+                Follow amber arrow → slow near waving passenger
               </div>
             </div>
           )}
 
-          {/* Toast Notification */}
+          {/* Crisp High-Contrast Toast Notification pinned above sky horizon */}
           {hud.notification && (
             <div
               key={hud.notification.id}
-              className="fixed top-28 sm:top-20 left-1/2 -translate-x-1/2 z-20 max-w-[90vw] px-3.5 py-2 rounded-xl bg-[#140e0a]/92 border border-[var(--border-hairline)] text-center pointer-events-none"
+              className="fixed top-2 left-1/2 -translate-x-1/2 z-30 max-w-[78vw] sm:max-w-[440px] px-3.5 py-1.5 rounded-lg bg-[#090d16]/97 border-2 border-[#fbbf24] text-center pointer-events-none shadow-xl"
             >
-              <div className="text-xs font-semibold text-[#fde68a]">{hud.notification.title}</div>
-              <div className="text-[11px] text-[#f7f2e8]/80">{hud.notification.detail}</div>
+              <div className="text-[11px] font-extrabold text-[#fde047] leading-tight">
+                {hud.notification.title}
+              </div>
+              <div className="text-[10px] font-medium text-white leading-tight mt-0.5">
+                {hud.notification.detail}
+              </div>
             </div>
           )}
 
-          {/* Roadside Passenger Holler / On-Ride Keke Gist Bubble (no radio text write-ups) */}
+          {/* Non-blocking Passenger Holler / Keke Gist Slim Ticker (never blocks road!) */}
           {hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && !hud.notification && !hud.lastTripSummary && hud.screen === 'PLAYING' && (
             <div
               key={hud.streetChatter.id}
-              className="fixed top-28 sm:top-20 left-1/2 -translate-x-1/2 z-20 max-w-[88vw] sm:max-w-[420px] px-3.5 py-2 rounded-xl hud-card border pointer-events-none shadow-lg"
+              className="fixed top-2 left-1/2 -translate-x-1/2 z-20 max-w-[68vw] sm:max-w-[420px] px-3 py-1 rounded-lg bg-[#090d16]/95 border-2 pointer-events-none shadow-lg flex items-center gap-2"
               style={{
-                borderColor: hud.streetChatter.kind === 'HOLLER' ? '#f59e0b' : '#10b981',
+                borderColor: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399',
               }}
             >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide">
-                <span style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399' }}>
-                  {hud.streetChatter.kind === 'HOLLER' ? 'Roadside Hail' : 'Keke Gist'}
-                </span>
-                <span className="text-[#f7f2e8]/65 truncate normal-case font-medium">
-                  {hud.streetChatter.speaker}
-                </span>
-              </div>
-              <div className="text-[11px] sm:text-xs text-[#fdf8ef] leading-snug mt-0.5">
-                “{hud.streetChatter.line}”
-              </div>
+              <span
+                className="text-[10px] font-black uppercase shrink-0"
+                style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fde047' : '#34d399' }}
+              >
+                {hud.streetChatter.kind === 'HOLLER' ? 'Hail' : 'Gist'}:
+              </span>
+              <span className="text-[11px] font-semibold text-white truncate">
+                {hud.streetChatter.speaker} — “{hud.streetChatter.line}”
+              </span>
             </div>
           )}
 
-          {/* Completed Trip Payout Toast */}
+          {/* Completed Trip Payout Slim Banner */}
           {hud.lastTripSummary && (
-            <div className="fixed top-28 sm:top-24 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] px-5 py-3 rounded-xl bg-[#140e0a]/95 border border-[#10b981] text-center shadow-2xl pointer-events-none">
-              <div className="font-display text-2xl font-bold text-[#10b981]">
+            <div className="fixed top-2 left-1/2 -translate-x-1/2 z-30 max-w-[82vw] px-4 py-2 rounded-xl bg-[#090d16]/97 border-2 border-[#34d399] text-center shadow-2xl pointer-events-none">
+              <div className="font-display text-xl font-extrabold text-[#34d399] leading-none">
                 +{formatNaira(hud.lastTripSummary.fare + hud.lastTripSummary.tip)}
               </div>
-              <div className="text-xs text-[#f7f2e8]/85 mt-0.5">
-                {hud.lastTripSummary.passengerName} · {hud.lastTripSummary.rating.toFixed(1)}★ · +{hud.lastTripSummary.xpGain} XP
-              </div>
-              <div className="text-[11px] text-[#f7f2e8]/65 font-mono-num">
-                Fare {formatNaira(hud.lastTripSummary.fare)} + Tip {formatNaira(hud.lastTripSummary.tip)}
+              <div className="text-[11px] font-bold text-white mt-0.5">
+                {hud.lastTripSummary.passengerName} → {hud.lastTripSummary.destinationName} ({hud.lastTripSummary.rating.toFixed(1)}★)
               </div>
             </div>
           )}
@@ -1116,18 +1115,9 @@ export default function App() {
               </div>
               <button
                 type="button"
-                title="Load MP3 / M4A / WAV radio files"
-                aria-label="Load local audio files for radio"
-                onClick={() => audioFileInputRef.current?.click()}
-                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] text-[#f7f2e8]/80 hover:text-[#f59e0b] hover:bg-[#2a1d15] transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label={hud.radio.customTrackCount > 0 ? 'Next audio track' : 'Next Kano FM station'}
+                aria-label="Next Kano FM station"
                 onClick={() => engineRef.current?.nextRadioStation()}
-                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] text-[#f7f2e8]/85 hover:text-[#f59e0b] hover:bg-[#2a1d15] transition-colors"
+                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
               >
                 <SkipForward className="w-3.5 h-3.5" />
               </button>
@@ -1304,7 +1294,6 @@ export default function App() {
           onStartRoute={handleStartRoute}
           onStartMode={handleStartMode}
           onOpenDiagnostics={() => setPanel('DIAGNOSTICS')}
-          onLoadAudioFiles={() => audioFileInputRef.current?.click()}
           onClose={closePanel}
           onMutate={mutateSave}
           onResetCareer={handleResetCareer}
@@ -1336,6 +1325,68 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* KAROTA Capture & Police Arrest Modal (triggered when tickets exceed 3) */}
+      {hud.arrestState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#090d16] border-2 border-[#ef4444] p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-[#7f1d1d] border border-[#f87171] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-6 h-6 text-[#fef08a]" />
+              </div>
+              <div>
+                <h2 className="font-display text-2xl font-black text-[#f87171] leading-none">
+                  KAROTA CAPTURE &amp; ARREST
+                </h2>
+                <p className="text-xs font-semibold text-[#fef08a] mt-1">
+                  {hud.arrestState.officerTitle} · Exceeded 3 Tickets!
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+              {hud.arrestState.tickets.map((tk, i) => (
+                <div
+                  key={tk.id}
+                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-600 text-xs"
+                >
+                  <span className="text-white font-semibold truncate">
+                    #{i + 1} · {tk.reason}
+                  </span>
+                  <span className="font-mono-num font-bold text-[#fbbf24] shrink-0">
+                    -{formatNaira(tk.fine)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-[#450a0a] border border-[#f87171] px-3.5 py-2.5 space-y-1 text-xs">
+              <div className="flex justify-between text-white">
+                <span>Arrest &amp; Impound Penalty Fine</span>
+                <span className="font-mono-num font-black text-[#fef08a]">
+                  {formatNaira(hud.arrestState.penaltyFine)}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-200 text-[11px]">
+                <span>Total Tickets + Penalty Record</span>
+                <span className="font-mono-num font-bold">
+                  {formatNaira(hud.arrestState.totalOwed)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => engineRef.current?.settleArrest()}
+              className="w-full min-h-[46px] rounded-xl bg-[#fbbf24] hover:bg-[#fde047] text-[#090d16] font-black text-sm tracking-wide shadow-lg"
+            >
+              {hud.cash >= hud.arrestState.penaltyFine
+                ? `Pay ${formatNaira(hud.arrestState.penaltyFine)} Penalty & Release Keke`
+                : `Pay ${formatNaira(hud.cash)} + Impound Service & Release`}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

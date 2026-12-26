@@ -883,29 +883,6 @@ export function GamePanels({
                 </label>
               </div>
 
-              {/* Radio Audio Files */}
-              {onLoadAudioFiles && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#201610] border border-[#f59e0b]/35">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[#fde68a]">
-                      <Radio className="w-4 h-4 text-[#f59e0b]" />
-                      <span>Radio Audio Files</span>
-                    </div>
-                    <p className="text-[11px] text-[#f7f2e8]/70 mt-1 leading-snug">
-                      Live built-in Kano FM beats play immediately when you drive. No external MP3 files are bundled in this build—load your own MP3, M4A, WAV, or OGG tracks anytime to replace the broadcast.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onLoadAudioFiles}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 rounded-lg text-xs font-bold bg-[#f59e0b] text-[#120d0a] hover:bg-[#fbbf24] whitespace-nowrap shrink-0"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Load Audio Files</span>
-                  </button>
-                </div>
-              )}
-
               {/* Accessibility Toggles */}
               <div>
                 <h3 className="text-sm font-semibold mb-2">Accessibility &amp; Input</h3>
