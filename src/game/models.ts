@@ -823,83 +823,920 @@ export function buildBicycleWithRider(frameHex = 0x0f766e, shirtHex = 0xf8fafc, 
   g.add(saddle);
 
   // Seated Rider firmly gripping handlebars!
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.34, 4, 8), shirtMat);
-  torso.position.set(0, 1.24, -0.12);
-  torso.rotation.x = 0.26;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.38, 4, 8), shirtMat);
+  torso.position.set(0, 1.28, -0.1);
+  torso.rotation.x = 0.28;
   g.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), skinMat);
-  head.position.set(0, 1.59, 0.02);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), skinMat);
+  head.position.set(0, 1.65, 0.04);
   g.add(head);
 
-  const hula = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.148, 0.1, 10), capMat);
-  hula.position.set(0, 1.69, 0.02);
+  const hula = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.168, 0.11, 10), capMat);
+  hula.position.set(0, 1.77, 0.04);
   g.add(hula);
 
-  [-0.18, 0.18].forEach((ax) => {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.56, 6), shirtMat);
-    arm.position.set(ax, 1.18, 0.18);
-    arm.rotation.x = -1.12;
+  [-0.21, 0.21].forEach((ax) => {
+    // Positive X rotation tilts +Y forward toward +Z handlebars
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.58, 6), shirtMat);
+    arm.position.set(ax, 1.21, 0.2);
+    arm.rotation.x = 1.08;
     g.add(arm);
 
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.052, 0.52, 6), pantsMat);
-    leg.position.set(ax * 0.72, 0.68, -0.12 + (ax > 0 ? 0.06 : -0.06));
-    leg.rotation.x = ax > 0 ? 0.32 : -0.18;
-    g.add(leg);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), skinMat);
+    hand.position.set(ax * 1.04, 1.02, 0.44);
+    g.add(hand);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.42, 6), pantsMat);
+    thigh.position.set(ax * 0.72, 0.84, -0.02);
+    thigh.rotation.x = 0.85;
+    g.add(thigh);
+
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.045, 0.44, 6), pantsMat);
+    calf.position.set(ax * 0.74, 0.56, ax > 0 ? 0.14 : -0.04);
+    calf.rotation.x = ax > 0 ? -0.18 : 0.24;
+    g.add(calf);
   });
 
   return g;
 }
 
 /**
- * Builds iconic Kano City Gate (Kofar Nassarawa inspired grand terracotta arch)
+ * Builds an unmistakable seated Kano Okada (motorcycle) rider gripping handlebars
+ * so no motorcycle ever rides empty — works instantaneously before Stage 2 GLBs load!
+ */
+export function buildOkadaRider(shirtHex = 0x1d4ed8, pantsHex = 0x1f2937, capHex = 0xf59e0b): THREE.Group {
+  const g = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x563420, roughness: 0.78 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.82 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.88 });
+  const capMat = new THREE.MeshStandardMaterial({ color: capHex, roughness: 0.78 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.42, 4, 8), shirtMat);
+  torso.position.set(0, 1.18, -0.08);
+  torso.rotation.x = 0.24;
+  g.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 10, 8), skinMat);
+  head.position.set(0, 1.6, 0.05);
+  g.add(head);
+
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.17, 0.11, 10), capMat);
+  cap.position.set(0, 1.72, 0.05);
+  g.add(cap);
+
+  [-0.25, 0.25].forEach((ax) => {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.56, 6), shirtMat);
+    arm.position.set(ax, 1.18, 0.22);
+    arm.rotation.x = 1.14;
+    g.add(arm);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.054, 6, 6), skinMat);
+    hand.position.set(ax * 1.08, 1.02, 0.45);
+    g.add(hand);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.068, 0.46, 6), pantsMat);
+    thigh.position.set(ax * 0.88, 0.78, 0.08);
+    thigh.rotation.x = 1.0;
+    g.add(thigh);
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.05, 0.44, 6), pantsMat);
+    shin.position.set(ax * 0.92, 0.48, 0.18);
+    shin.rotation.x = -0.18;
+    g.add(shin);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.22), shoeMat);
+    foot.position.set(ax * 0.94, 0.26, 0.22);
+    g.add(foot);
+  });
+
+  return g;
+}
+
+/**
+ * Builds iconic Kano City Gate (Kofar Nassarawa inspired cream-plaster crenellated arch with Kano red trim)
  */
 export function buildKanoCityGate(textures: ProceduralTexturePack): THREE.Group {
   const g = new THREE.Group();
-  const mudMat = new THREE.MeshStandardMaterial({
-    color: 0xc27b4b,
-    roughness: 0.92,
+  const plasterMat = new THREE.MeshStandardMaterial({
+    color: 0xf4ead8,
+    roughness: 0.86,
     metalness: 0.02,
     map: textures.buildingMaps[0],
   });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf1e3cc, roughness: 0.88 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.75 });
+  const redTrimMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.84 });
+  const blackCurbMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });
 
   // Two monumental gateway towers straddling the road
   [-9.8, 9.8].forEach((tx) => {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 13.5, 6.2), mudMat);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 13.5, 6.2), plasterMat);
     tower.position.set(tx, 6.75, 0);
     tower.castShadow = true;
     tower.receiveShadow = true;
     g.add(tower);
 
-    // Traditional Hausa stepped pinnacles (zanko) on corners
+    // Bold red Kofar Nassarawa side framing stripes
+    [-2.85, 2.85].forEach((sx) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 11.2, 6.35), redTrimMat);
+      strip.position.set(tx + sx, 5.6, 0);
+      g.add(strip);
+    });
+
+    // Black-and-white striped base plinth curb
+    for (let k = -2; k <= 2; k++) {
+      const curb = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.52, 6.6),
+        k % 2 === 0 ? blackCurbMat : trimMat,
+      );
+      curb.position.set(tx + k * 1.12, 0.26, 0);
+      g.add(curb);
+    }
+
+    // Traditional Hausa stepped pinnacles (zanko)
     [[-2.2, -2.5], [2.2, -2.5], [-2.2, 2.5], [2.2, 2.5]].forEach(([px, pz]) => {
-      const zanko = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.6, 4), trimMat);
+      const zanko = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.6, 4), redTrimMat);
       zanko.position.set(tx + px, 14.8, pz);
       zanko.rotation.y = Math.PI / 4;
       g.add(zanko);
     });
   });
 
-  // Grand spanning bridge / arch lintel over roadway (clear height ~ 9m)
-  const span = new THREE.Mesh(new THREE.BoxGeometry(20.5, 3.6, 4.8), mudMat);
+  // Grand spanning arch lintel over roadway (clear height ~ 9m)
+  const span = new THREE.Mesh(new THREE.BoxGeometry(20.5, 3.6, 4.8), plasterMat);
   span.position.set(0, 10.6, 0);
   span.castShadow = true;
   g.add(span);
 
-  const frieze = new THREE.Mesh(new THREE.BoxGeometry(21.2, 0.75, 5.2), trimMat);
-  frieze.position.set(0, 12.6, 0);
-  g.add(frieze);
+  const redBand = new THREE.Mesh(new THREE.BoxGeometry(20.9, 0.55, 5.05), redTrimMat);
+  redBand.position.set(0, 8.85, 0);
+  g.add(redBand);
 
-  const crest = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.35, 16), accentMat);
-  crest.rotation.x = Math.PI / 2;
-  crest.position.set(0, 10.6, 2.45);
-  g.add(crest);
+  // Cream crenellated parapet across the top (matching Kofar Nassarawa / Kofar Ruwa photos)
+  for (let cx = -9.6; cx <= 9.6; cx += 1.6) {
+    const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 4.6), trimMat);
+    merlon.position.set(cx, 12.9, 0);
+    g.add(merlon);
+  }
 
-  const crestBack = crest.clone();
-  crestBack.position.z = -2.45;
-  g.add(crestBack);
+  // Readable Kofar Nassarawa sign canvas on both faces
+  const sc = document.createElement('canvas');
+  sc.width = 768;
+  sc.height = 140;
+  const sctx = sc.getContext('2d');
+  if (sctx) {
+    sctx.fillStyle = '#f4ead8';
+    sctx.fillRect(0, 0, 768, 140);
+    sctx.fillStyle = '#b91c1c';
+    sctx.fillRect(0, 0, 768, 14);
+    sctx.fillRect(0, 126, 768, 14);
+    sctx.fillStyle = '#7f1d1d';
+    sctx.font = '800 54px system-ui, -apple-system, sans-serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('KOFAR NASSARAWA · KANO', 384, 72);
+  }
+  const stex = new THREE.CanvasTexture(sc);
+  stex.colorSpace = THREE.SRGBColorSpace;
+  const sMat = new THREE.MeshBasicMaterial({ map: stex });
+  [2.48, -2.48].forEach((sz, idx) => {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 2.5), sMat);
+    sign.position.set(0, 10.65, sz);
+    if (idx === 1) sign.rotation.y = Math.PI;
+    g.add(sign);
+  });
+
+  return g;
+}
+
+/**
+ * Builds the iconic Hotoro / NNPC "I ❤ KANO" Brick-Clad Clock Tower Flyover Gate
+ * modeled directly from the user's real Kano day & night reference photos.
+ */
+export function buildKanoClockTowerGate(): THREE.Group {
+  const g = new THREE.Group();
+  const brickMat = new THREE.MeshStandardMaterial({ color: 0x924024, roughness: 0.78, metalness: 0.08 });
+  const goldBandMat = new THREE.MeshStandardMaterial({
+    color: 0xd9a13b,
+    emissive: 0x925410,
+    emissiveIntensity: 0.25,
+    roughness: 0.42,
+    metalness: 0.45,
+  });
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x3b6e8c, roughness: 0.4, metalness: 0.72 });
+  const ledStripMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+  const makeTowerTex = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 768;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#8b3a22';
+      ctx.fillRect(0, 0, 256, 768);
+      // Brick courses
+      ctx.fillStyle = '#a3482b';
+      for (let y = 0; y < 768; y += 22) {
+        for (let x = (y % 44 === 0 ? 0 : -24); x < 256; x += 52) {
+          ctx.fillRect(x + 2, y + 2, 46, 17);
+        }
+      }
+      // Golden Hausa filigree middle band
+      ctx.fillStyle = '#d49a35';
+      ctx.fillRect(0, 240, 256, 108);
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 4;
+      for (let x = 24; x < 256; x += 48) {
+        ctx.strokeRect(x - 14, 256, 28, 76);
+      }
+      // Crisp white vertical I ❤ KANO lettering
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 54px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('I', 128, 128);
+      ctx.fillStyle = '#ef4444';
+      ctx.font = '800 66px system-ui, -apple-system, sans-serif';
+      ctx.fillText('♥', 128, 200);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 62px system-ui, -apple-system, sans-serif';
+      ['K', 'A', 'N', 'O'].forEach((ch, idx) => ctx.fillText(ch, 128, 425 + idx * 72));
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const faceMat = new THREE.MeshBasicMaterial({ map: makeTowerTex() });
+
+  const makeClockTex = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(128, 128, 108, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(128, 128, 96, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 7;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(128 + Math.cos(a) * 74, 128 + Math.sin(a) * 74);
+        ctx.lineTo(128 + Math.cos(a) * 88, 128 + Math.sin(a) * 88);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(128, 128);
+      ctx.lineTo(128, 66);
+      ctx.stroke();
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(128, 128);
+      ctx.lineTo(176, 146);
+      ctx.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const clockMat = new THREE.MeshBasicMaterial({ map: makeClockTex() });
+
+  // Two monumental brick towers placed cleanly OUTSIDE the wide 12.8m service roads (X = ±21.5)
+  [-21.5, 21.5].forEach((tx) => {
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 18.5, 4.2), brickMat);
+    tower.position.set(tx, 9.25, 0);
+    g.add(tower);
+
+    const band = new THREE.Mesh(new THREE.BoxGeometry(4.45, 2.2, 4.45), goldBandMat);
+    band.position.set(tx, 11.4, 0);
+    g.add(band);
+
+    // Front & back vertical I ♥ KANO faces
+    [2.14, -2.14].forEach((fz, idx) => {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 14.5), faceMat);
+      f.position.set(tx, 9.0, fz);
+      if (idx === 1) f.rotation.y = Math.PI;
+      g.add(f);
+    });
+
+    // Side glowing clock faces
+    const clk = new THREE.Mesh(new THREE.CircleGeometry(1.45, 16), clockMat);
+    clk.position.set(tx + (tx > 0 ? -2.15 : 2.15), 14.2, 0);
+    clk.rotation.y = tx > 0 ? -Math.PI / 2 : Math.PI / 2;
+    g.add(clk);
+
+    // Top illuminated cap rim
+    const topGlow = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.35, 4.5), ledStripMat);
+    topGlow.position.set(tx, 18.55, 0);
+    g.add(topGlow);
+  });
+
+  // Elevated overhead steel truss spanning the entire flyover corridor (height 15.6m — total clearance!)
+  const truss = new THREE.Mesh(new THREE.BoxGeometry(43.2, 2.2, 1.8), trussMat);
+  truss.position.set(0, 15.8, 0);
+  g.add(truss);
+
+  const signC = document.createElement('canvas');
+  signC.width = 768;
+  signC.height = 96;
+  const sctx = signC.getContext('2d');
+  if (sctx) {
+    sctx.fillStyle = '#0f3d4c';
+    sctx.fillRect(0, 0, 768, 96);
+    sctx.strokeStyle = '#67e8f9';
+    sctx.lineWidth = 6;
+    sctx.strokeRect(4, 4, 760, 88);
+    sctx.fillStyle = '#f8fafc';
+    sctx.font = '800 44px system-ui, -apple-system, sans-serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('WELCOME TO KANO STATE  ·  I ♥ KANO', 384, 50);
+  }
+  const sTex = new THREE.CanvasTexture(signC);
+  sTex.colorSpace = THREE.SRGBColorSpace;
+  const sMat = new THREE.MeshBasicMaterial({ map: sTex });
+  [0.95, -0.95].forEach((sz, idx) => {
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(24, 1.9), sMat);
+    banner.position.set(0, 15.8, sz);
+    if (idx === 1) banner.rotation.y = Math.PI;
+    g.add(banner);
+  });
+
+  return g;
+}
+
+/**
+ * Builds the iconic Red-and-White Hausa knot-patterned Kano Pedestrian Footbridge
+ * modeled directly from the user's real Kano footbridge photos.
+ */
+export function buildKanoFootbridge(): THREE.Group {
+  const g = new THREE.Group();
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.52 });
+
+  const makeFriezeTex = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 512, 96);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(0, 0, 512, 12);
+      ctx.fillRect(0, 84, 512, 12);
+      // Iconic Kano white-and-red Hausa knot frieze
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 4;
+      for (let x = 24; x < 512; x += 44) {
+        ctx.beginPath();
+        ctx.arc(x, 48, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 14, 62);
+        ctx.lineTo(x + 14, 34);
+        ctx.stroke();
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.repeat.set(3, 1);
+    return t;
+  };
+  const friezeMat = new THREE.MeshBasicMaterial({ map: makeFriezeTex() });
+
+  // Clear-span main walkway deck at Y = 6.9m (plenty of headroom for buses & trucks!)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.9, 3.0), whiteMat);
+  deck.position.set(0, 6.9, 0);
+  g.add(deck);
+
+  [1.54, -1.54].forEach((fz, idx) => {
+    const frieze = new THREE.Mesh(new THREE.PlaneGeometry(20.5, 0.9), friezeMat);
+    frieze.position.set(0, 6.9, fz);
+    if (idx === 1) frieze.rotation.y = Math.PI;
+    g.add(frieze);
+
+    // Top horizontal railing bars
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.14, 0.14), whiteMat);
+    rail.position.set(0, 8.2, fz * 0.94);
+    g.add(rail);
+
+    // Vertical white railing posts with bold red caps
+    for (let px = -9.6; px <= 9.6; px += 2.4) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 0.18), whiteMat);
+      post.position.set(px, 7.9, fz * 0.94);
+      g.add(post);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.24), redMat);
+      cap.position.set(px, 8.65, fz * 0.94);
+      g.add(cap);
+    }
+  });
+
+  // Side support piers cleanly outside roadway asphalt (X = ±10.4) with red base plinths
+  [-10.4, 10.4].forEach((px) => {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.6, 6.9, 2.4), whiteMat);
+    pier.position.set(px, 3.45, 0);
+    g.add(pier);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.8, 2.55), redMat);
+    base.position.set(px, 0.9, 0);
+    g.add(base);
+  });
+
+  return g;
+}
+
+/**
+ * Shared procedural Hausa wavy mud-wall plaster texture (Badalar Kano & Gidan Makama Museum)
+ */
+function makeMudWallTexture(baseHex: string, rippleHex: string, repeatX = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = rippleHex;
+    ctx.lineWidth = 2.5;
+    for (let y = 8; y < 136; y += 14) {
+      for (let x = -16; x < 272; x += 32) {
+        ctx.beginPath();
+        ctx.arc(x, y, 16, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX, 1);
+  return t;
+}
+
+/**
+ * Builds the remodeled iconic Kofar Dan Agundi Gate (Est. 1499 · Rebuilt 2026)
+ * modeled directly from the user's real Kano night photograph.
+ */
+export function buildKofarDanAgundiGate(): THREE.Group {
+  const g = new THREE.Group();
+  const terraMat = new THREE.MeshStandardMaterial({ color: 0xa33f24, roughness: 0.72 });
+  const creamTrim = new THREE.MeshStandardMaterial({ color: 0xfff5e4, roughness: 0.58 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd27d });
+
+  const makeBanner = (text: string, sub: string): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#7c2414';
+      ctx.fillRect(0, 0, 512, 96);
+      ctx.strokeStyle = '#fff5e4';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, 504, 88);
+      ctx.fillStyle = '#fff5e4';
+      ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 36);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sub, 256, 68);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+
+  // Clear center driving span X ∈ [-7.1, 7.1] (total 14.2m clearance for full road!)
+  [-8.6, 8.6].forEach((px) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8.8, 3.4), terraMat);
+    pillar.position.set(px, 4.4, 0);
+    g.add(pillar);
+    // White latticework trim frame on pillar faces
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.5, 3.58), creamTrim);
+    trim.position.set(px, 8.75, 0);
+    g.add(trim);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.9, 3.7), creamTrim);
+    base.position.set(px, 0.45, 0);
+    g.add(base);
+    // Side pedestrian arch wings
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(5.0, 5.8, 2.2), terraMat);
+    wing.position.set(px + Math.sign(px) * 4.0, 2.9, 0);
+    g.add(wing);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), creamTrim);
+    dome.position.set(px + Math.sign(px) * 6.0, 5.85, 0);
+    g.add(dome);
+    // Warm architectural uplight accents visible at dusk/night
+    [1.76, -1.76].forEach((lz) => {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.55, 0.14), glowMat);
+      lamp.position.set(px, 4.4, lz);
+      g.add(lamp);
+    });
+  });
+
+  // Main upper bridge lintel with double-sided signage
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(19.6, 2.9, 3.2), terraMat);
+  beam.position.set(0, 7.6, 0);
+  g.add(beam);
+  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.42, 3.45), creamTrim);
+  topTrim.position.set(0, 9.15, 0);
+  g.add(topTrim);
+
+  // Decorative white Hausa pinnacle horns (zanko) on top
+  [-8.6, -4.4, 0, 4.4, 8.6].forEach((zx) => {
+    const zanko = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.85, 4), creamTrim);
+    zanko.position.set(zx, 10.1, 0);
+    zanko.rotation.y = Math.PI / 4;
+    g.add(zanko);
+  });
+
+  const signMat = new THREE.MeshBasicMaterial({
+    map: makeBanner('KOFAR DAN AGUNDI', 'ESTABLISHED 1499 · REBUILT 2026 · KANO'),
+  });
+  [1.64, -1.64].forEach((sz, idx) => {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 2.3), signMat);
+    s.position.set(0, 7.6, sz);
+    if (idx === 1) s.rotation.y = Math.PI;
+    g.add(s);
+  });
+
+  return g;
+}
+
+/**
+ * Builds monumental ancient Badalar Kano mud city wall segment
+ * with wavy mud plaster, zanko pinnacles, and archer embrasures.
+ */
+export function buildBadalarKanoWall(length = 28): THREE.Group {
+  const g = new THREE.Group();
+  const mudTex = makeMudWallTexture('#7d5d3f', '#573e28', Math.max(2, Math.round(length / 7)));
+  const wallMat = new THREE.MeshStandardMaterial({ map: mudTex, roughness: 0.94 });
+  const darkHole = new THREE.MeshBasicMaterial({ color: 0x1a120b });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(length, 6.2, 2.8), wallMat);
+  body.position.y = 3.1;
+  g.add(body);
+
+  // Sloped earthen buttress skirt
+  const base = new THREE.Mesh(new THREE.BoxGeometry(length, 1.6, 3.6), wallMat);
+  base.position.y = 0.8;
+  g.add(base);
+
+  // Iconic square embrasure windows & triangular battlements
+  for (let x = -length * 0.44; x <= length * 0.44; x += 3.2) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.25, 2.9), darkHole);
+    win.position.set(x, 3.9, 0);
+    g.add(win);
+    const merlon = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.35, 4), wallMat);
+    merlon.position.set(x, 6.85, 0);
+    merlon.rotation.y = Math.PI / 4;
+    g.add(merlon);
+  }
+  return g;
+}
+
+/**
+ * Builds Gidan Makama Museum (National Monument) with dark-brown wavy mud facade
+ * and iconic white Hausa Dagi knot relief emblem.
+ */
+export function buildGidanMakamaMuseum(): THREE.Group {
+  const g = new THREE.Group();
+  const mudTex = makeMudWallTexture('#5d4131', '#3b271c', 3);
+  const mudMat = new THREE.MeshStandardMaterial({ map: mudTex, roughness: 0.92 });
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(20, 7.6, 12), mudMat);
+  hall.position.set(0, 3.8, 0);
+  g.add(hall);
+
+  const portal = new THREE.Mesh(new THREE.BoxGeometry(6.8, 9.2, 2.4), mudMat);
+  portal.position.set(0, 4.6, 6.2);
+  g.add(portal);
+
+  // White Hausa Dagi knot graphic & museum signage
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#4e3528';
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 32px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GIDAN MAKAMA', 256, 48);
+    ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+    ctx.fillText('MUSEUM · KANO', 256, 222);
+    // Dagi endless knot emblem
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(204, 84, 104, 104);
+    ctx.beginPath();
+    ctx.moveTo(188, 136);
+    ctx.lineTo(256, 68);
+    ctx.lineTo(324, 136);
+    ctx.lineTo(256, 204);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  const signTex = new THREE.CanvasTexture(c);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 3.1), new THREE.MeshBasicMaterial({ map: signTex }));
+  plaque.position.set(0, 6.9, 7.45);
+  g.add(plaque);
+
+  // Dark arched doorway
+  const door = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.2, 0.3), new THREE.MeshBasicMaterial({ color: 0x160e0a }));
+  door.position.set(0, 2.1, 7.38);
+  g.add(door);
+
+  // Nigerian flag pole beside entrance
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 10, 6), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+  pole.position.set(6.5, 5, 7.5);
+  g.add(pole);
+  const fGreen = new THREE.MeshBasicMaterial({ color: 0x008751, side: THREE.DoubleSide });
+  const fWhite = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const f1 = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.35), fGreen);
+  f1.position.set(6.9, 9.2, 7.5);
+  const f2 = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.35), fWhite);
+  f2.position.set(7.65, 9.2, 7.5);
+  const f3 = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.35), fGreen);
+  f3.position.set(8.4, 9.2, 7.5);
+  g.add(f1, f2, f3);
+
+  // Zanko rooftop battlements
+  for (let x = -8.8; x <= 8.8; x += 3.5) {
+    const zanko = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.7, 4), mudMat);
+    zanko.position.set(x, 8.35, 5.2);
+    zanko.rotation.y = Math.PI / 4;
+    g.add(zanko);
+  }
+  // Suppress unused variable notice while ensuring crisp material cache
+  void whiteMat;
+  return g;
+}
+
+/**
+ * Builds Kano's iconic Crimson Kakaki Royal Trumpet Monument Arch
+ * modeled from the user's real monument photograph.
+ */
+export function buildKakakiMonument(): THREE.Group {
+  const g = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.56 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.68 });
+  const plinthMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.85 });
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.6, 8.6), plinthMat);
+  plinth.position.y = 0.8;
+  g.add(plinth);
+
+  [-2.8, 2.8].forEach((lx) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(1.75, 8.4, 2.1), redMat);
+    leg.position.set(lx, 5.4, 0);
+    leg.rotation.z = lx < 0 ? -0.14 : 0.14;
+    g.add(leg);
+    // Decorative yellow Hausa geometric trim stripes
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 6.2, 2.2), goldMat);
+    stripe.position.set(lx, 5.2, 0);
+    stripe.rotation.z = lx < 0 ? -0.14 : 0.14;
+    g.add(stripe);
+  });
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.25, 1.9), redMat);
+  bridge.position.set(0, 8.2, 0);
+  g.add(bridge);
+
+  // Giant golden Kakaki royal trumpet spanning across the top of the monument
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 15.2, 10), goldMat);
+  shaft.rotation.z = Math.PI / 2 - 0.08;
+  shaft.position.set(0, 10.1, 0);
+  g.add(shaft);
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.8, 12, 1, true), goldMat);
+  bell.rotation.z = Math.PI / 2 - 0.08;
+  bell.position.set(7.1, 10.7, 0);
+  g.add(bell);
+
+  return g;
+}
+
+/**
+ * Builds Ado Bayero Mall — modern Northern Nigeria landmark shopping complex
+ * modeled directly from the user's photograph.
+ */
+export function buildAdoBayeroMall(): THREE.Group {
+  const g = new THREE.Group();
+  const slateMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.2 });
+  const lightWall = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85, emissive: 0x1e3a5f, emissiveIntensity: 0.35 });
+
+  const main = new THREE.Mesh(new THREE.BoxGeometry(34, 10.5, 18), lightWall);
+  main.position.y = 5.25;
+  g.add(main);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(16, 12.2, 18.8), slateMat);
+  wing.position.set(11, 6.1, 0);
+  g.add(wing);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(20, 6.2, 0.4), glassMat);
+  glass.position.set(-5, 4.1, 9.05);
+  g.add(glass);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ADO BAYERO', 256, 46);
+    ctx.font = '800 38px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText('M A L L', 256, 94);
+  }
+  const sTex = new THREE.CanvasTexture(c);
+  sTex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 4.2), new THREE.MeshBasicMaterial({ map: sTex }));
+  sign.position.set(-5, 8.6, 9.2);
+  g.add(sign);
+
+  // Palm trees lining the front plaza
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+  [-12, -4, 4, 12].forEach((px) => {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 5.2, 6), trunkMat);
+    tr.position.set(px, 2.6, 11.4);
+    g.add(tr);
+    const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 0), leafMat);
+    cr.scale.set(1.2, 0.65, 1.2);
+    cr.position.set(px, 5.6, 11.4);
+    g.add(cr);
+  });
+
+  return g;
+}
+
+/**
+ * Builds Sufi Mart Hypermarket — bright golden-lit glass storefront with red "SUFI MART"
+ * and green "HYPERMARKET" fascia signs modeled from the uploaded Kano photograph.
+ */
+export function buildSufiMartHypermarket(): THREE.Group {
+  const g = new THREE.Group();
+  const fasciaMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.58 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    roughness: 0.16,
+    metalness: 0.25,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.55,
+  });
+  const mullionMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+  const curbBlack = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+  const curbWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
+
+  const main = new THREE.Mesh(new THREE.BoxGeometry(28, 10.5, 16), bodyMat);
+  main.position.y = 5.25;
+  g.add(main);
+
+  // Upper bright white fascia canopy band
+  const fascia = new THREE.Mesh(new THREE.BoxGeometry(29.2, 3.6, 17.2), fasciaMat);
+  fascia.position.y = 8.9;
+  g.add(fascia);
+
+  // Warm illuminated glass storefront
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(25.2, 6.2, 0.45), glassMat);
+  glass.position.set(0, 3.5, 8.05);
+  g.add(glass);
+
+  // Vertical glass mullions
+  for (let mx = -12; mx <= 12; mx += 4) {
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.24, 6.3, 0.55), mullionMat);
+    mullion.position.set(mx, 3.5, 8.08);
+    g.add(mullion);
+  }
+
+  // Bold "SUFI MART HYPERMARKET" fascia signage
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#dc2626';
+    ctx.font = '900 48px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SUFI MART', 256, 44);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(76, 72, 360, 42);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 28px system-ui, -apple-system, sans-serif';
+    ctx.fillText('HYPERMARKET', 256, 94);
+  }
+  const sTex = new THREE.CanvasTexture(c);
+  sTex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(24, 3.4), new THREE.MeshBasicMaterial({ map: sTex }));
+  sign.position.set(0, 8.95, 8.66);
+  g.add(sign);
+
+  // Black-and-white striped storefront curb
+  for (let cx = -13; cx <= 13; cx += 2) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.24, 0.45), Math.abs(cx / 2) % 2 === 0 ? curbBlack : curbWhite);
+    curb.position.set(cx, 0.12, 9.6);
+    g.add(curb);
+  }
+
+  return g;
+}
+
+/**
+ * Builds Mallam Aminu Kano International Airport terminal facade — iconic angled blue
+ * glass curtain wall, white V-struts, and rooftop terminal signage.
+ */
+export function buildKanoAirportTerminal(): THREE.Group {
+  const g = new THREE.Group();
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.35 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0284c7,
+    roughness: 0.14,
+    metalness: 0.72,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.32,
+  });
+  const strutMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.25 });
+
+  // Main terminal hall
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 9.2, 16), concreteMat);
+  hall.position.y = 4.6;
+  g.add(hall);
+
+  // Sweeping overhanging dark roof canopy
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(37.5, 1.4, 21.5), roofMat);
+  roof.position.set(0, 9.8, 1.5);
+  g.add(roof);
+
+  // Angled blue glass curtain wall
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(30.5, 7.6, 0.4), glassMat);
+  glass.position.set(0, 4.4, 8.85);
+  glass.rotation.x = -0.14;
+  g.add(glass);
+
+  // Signature white exterior V-struts supporting the wide overhang
+  [-12, -4, 4, 12].forEach((sx) => {
+    [-0.18, 0.18].forEach((ang) => {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 9.8, 6), strutMat);
+      strut.position.set(sx + (ang > 0 ? 0.9 : -0.9), 4.7, 10.6);
+      strut.rotation.z = ang;
+      g.add(strut);
+    });
+  });
+
+  // Rooftop airport fascia signage
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 84, 512, 12);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 28px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('MALLAM AMINU KANO', 256, 32);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+    ctx.fillText("INT'L AIRPORT · KAN", 256, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(25, 3.6), new THREE.MeshBasicMaterial({ map: tex }));
+  sign.position.set(0, 12.1, 11.4);
+  g.add(sign);
+
+  // Rooftop signboard backing
+  const backing = new THREE.Mesh(new THREE.BoxGeometry(25.4, 3.8, 0.6), roofMat);
+  backing.position.set(0, 12.1, 11.0);
+  g.add(backing);
 
   return g;
 }

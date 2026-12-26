@@ -13,6 +13,8 @@ import {
   Fuel,
   Gamepad2,
   HelpCircle,
+  ListMusic,
+  Lock,
   MapPin,
   Navigation,
   Palette,
@@ -22,11 +24,14 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
+  SkipBack,
   SkipForward,
   Trophy,
+  Unlock,
   Volume2,
   VolumeX,
   Wrench,
+  X,
 } from 'lucide-react';
 import { Minimap } from './components/Minimap';
 import { TouchControls } from './components/TouchControls';
@@ -67,6 +72,7 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngineHandle | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [radioPickerOpen, setRadioPickerOpen] = useState(false);
 
   const [save, setSave] = useState<CareerSave>(() => loadCareerSave());
   const t = getTranslations(save.settings.language);
@@ -144,6 +150,7 @@ export default function App() {
 
   const [panel, setPanel] = useState<ActivePanel>(null);
   const [hudHidden, setHudHidden] = useState(false);
+  const [paxExpanded, setPaxExpanded] = useState(false);
   const [loadPct, setLoadPct] = useState(0);
   const [assetsReady, setAssetsReady] = useState(false);
   const [settingsSeen, setSettingsSeen] = useState<boolean>(() => {
@@ -493,18 +500,74 @@ export default function App() {
       {/* IN-GAME HUD */}
       {(hud.screen === 'PLAYING' || hud.screen === 'PAUSED') && !hudHidden && (
         <>
-          {/* Top Bar: Stats Left | Compass Center | Minimap & Icons Right */}
+          {/* Top HUD Container: dedicated slim ticker row + non-overlapping Stats | Compass | Minimap row */}
           <div
-            className="fixed left-0 right-0 top-0 z-20 flex items-start justify-between gap-2 sm:gap-3 pointer-events-none"
+            className="fixed left-0 right-0 top-0 z-20 flex flex-col gap-1 pointer-events-none"
             style={{
-              paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
-              paddingLeft: 'max(0.65rem, env(safe-area-inset-left))',
-              paddingRight: 'max(0.65rem, env(safe-area-inset-right))',
+              paddingTop: 'max(0.4rem, env(safe-area-inset-top))',
+              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
             }}
           >
+            {/* Dedicated Slim Top Ticker Row (never overlaps wallet, buttons, road, or Keke!) */}
+            {(hud.notification ||
+              hud.lastTripSummary ||
+              (hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && hud.screen === 'PLAYING') ||
+              (hud.screen === 'PLAYING' && save.tripsCompleted === 0 && !hud.activeJob)) && (
+              <div className="w-full flex justify-center pointer-events-none">
+                {hud.notification ? (
+                  <div
+                    key={hud.notification.id}
+                    className="max-w-full sm:max-w-[520px] px-3 py-1 rounded-lg bg-[#090d16]/96 border border-[#fbbf24] text-center shadow-lg truncate"
+                  >
+                    <span className="text-[11px] font-extrabold text-[#fde047] mr-1.5">
+                      {hud.notification.title}
+                    </span>
+                    <span className="text-[10px] font-medium text-white">
+                      {hud.notification.detail}
+                    </span>
+                  </div>
+                ) : hud.lastTripSummary ? (
+                  <div className="max-w-full sm:max-w-[520px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border border-[#34d399] text-center shadow-lg truncate">
+                    <span className="font-mono-num text-[11px] font-extrabold text-[#34d399] mr-1.5">
+                      +{formatNaira(hud.lastTripSummary.fare + hud.lastTripSummary.tip)}
+                    </span>
+                    <span className="text-[10px] font-semibold text-white">
+                      {hud.lastTripSummary.passengerName} → {hud.lastTripSummary.destinationName} ({hud.lastTripSummary.rating.toFixed(1)}★)
+                    </span>
+                  </div>
+                ) : hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && hud.screen === 'PLAYING' ? (
+                  <div
+                    key={hud.streetChatter.id}
+                    className="max-w-full sm:max-w-[520px] px-3 py-0.5 rounded-lg bg-[#090d16]/94 border shadow-lg truncate"
+                    style={{
+                      borderColor: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399',
+                    }}
+                  >
+                    <span
+                      className="text-[10px] font-black uppercase mr-1"
+                      style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fde047' : '#34d399' }}
+                    >
+                      {hud.streetChatter.kind === 'HOLLER' ? 'Hail:' : 'Gist:'}
+                    </span>
+                    <span className="text-[10px] font-medium text-white">
+                      {hud.streetChatter.speaker} — “{hud.streetChatter.line}”
+                    </span>
+                  </div>
+                ) : (
+                  <div className="max-w-full sm:max-w-[460px] px-3 py-0.5 rounded-lg bg-[#090d16]/92 border border-[#fbbf24]/80 text-center shadow truncate">
+                    <span className="text-[10px] font-bold text-[#fde047]">
+                      Follow amber arrow → slow near waving passenger
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-start justify-between gap-2 sm:gap-3 w-full">
             {/* Top-Left Wallet, Day, Surge & Active Fare */}
-            <div className="flex flex-col gap-1.5 sm:gap-2 max-w-[185px] sm:max-w-[265px] pointer-events-auto">
-              <div className="hud-card-gold px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl">
+            <div className="flex flex-col gap-1 sm:gap-2 max-w-[152px] sm:max-w-[265px] min-w-0 pointer-events-auto">
+              <div className="hud-card-gold px-2 py-1.5 sm:px-3.5 sm:py-2.5 rounded-xl">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-mono-num text-base sm:text-xl font-bold text-[#f59e0b]">
                     {formatNaira(hud.cash)}
@@ -584,34 +647,19 @@ export default function App() {
                 </div>
               )}
 
-              {/* Compact Mobile Directional Arrow & Traffic Signal (visible below sm) */}
-              {hud.distanceToTarget > 0 && (
-                <div className="flex sm:hidden items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#140e0a]/88 border border-[var(--border-hairline)]">
+              {/* Single Merged Turn Signal & Distance Pill (no duplicate arrows!) */}
+              {(hud.navHint || hud.distanceToTarget > 0) && (
+                <div className="flex items-center gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/70 text-[10px] sm:text-xs font-extrabold text-[#fef08a] shadow-md max-w-full">
                   <span
-                    className="inline-flex items-center justify-center w-4 h-4 shrink-0 transition-transform"
-                    style={{
-                      transform: `rotate(${-hud.targetBearingRad}rad)`,
-                      color: activeColor,
-                    }}
-                  >
-                    <Navigation className="w-4 h-4 fill-current" />
-                  </span>
-                  <span className="text-[10px] font-mono-num text-[#fde68a] truncate">
-                    {hud.navHint || `${hud.activeJob ? 'Drop' : 'Hail'} · ${hud.distanceToTarget}m`}
-                  </span>
-                </div>
-              )}
-              {/* Bold Blinking Turn Signal & World Surface Indicator */}
-              {hud.turnSignal && hud.navHint && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#140e0a]/94 border border-[#f59e0b]/70 text-[11px] sm:text-xs font-extrabold text-[#fef08a] shadow-lg">
-                  <span
-                    className={`text-sm sm:text-base leading-none ${
+                    className={`text-xs sm:text-base leading-none shrink-0 ${
                       hud.turnSignal === 'LEFT' || hud.turnSignal === 'RIGHT' ? 'animate-pulse text-[#facc15]' : 'text-[#22c55e]'
                     }`}
                   >
                     {hud.turnSignal === 'LEFT' ? '⬅' : hud.turnSignal === 'RIGHT' ? '➡' : '⬆'}
                   </span>
-                  <span>{hud.navHint}</span>
+                  <span className="truncate">
+                    {hud.navHint || `${hud.activeJob ? 'Drop' : 'Hail'} · ${hud.distanceToTarget}m`}
+                  </span>
                 </div>
               )}
 
@@ -687,42 +735,52 @@ export default function App() {
                 </div>
               )}
 
-              {/* Compact High-Contrast Onboard Passenger Manifest (5 Standard: 2F · 3B, up to 8 lapping) */}
+              {/* Compact Onboard Passenger Manifest — Collapsible chip on mobile so the road stays 100% clear! */}
               {hud.onboardJobs.length > 0 && (
                 <div
-                  className="px-2.5 py-2 rounded-xl bg-[#090d16]/96 border-2 space-y-1 max-h-[26vh] overflow-y-auto shadow-xl"
+                  className="rounded-xl bg-[#090d16]/94 border shadow-lg overflow-hidden"
                   style={{
                     borderColor: hud.onboardJobs.length > 5 ? '#fb923c' : activeColor,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPaxExpanded((v) => !v)}
+                    className="w-full flex items-center justify-between gap-1.5 px-2 py-1 text-[10px] sm:text-[11px] font-bold text-left sm:cursor-default"
+                  >
                     <span
+                      className="truncate"
                       style={{
                         color: hud.onboardJobs.length > 5 ? '#fb923c' : '#fde68a',
                       }}
                     >
                       {hud.onboardJobs.length > 5
-                        ? `OVERLOAD ${hud.onboardJobs.length}/8 · LAPPING`
-                        : `Onboard ${hud.onboardJobs.length}/5 (2F · 3B)`}
+                        ? `OVERLOAD ${hud.onboardJobs.length}/8`
+                        : `${hud.onboardJobs.length}/5 Onboard`}
                     </span>
-                    <span className="font-mono-num text-[#34d399]">
+                    <span className="font-mono-num text-[#34d399] shrink-0">
                       {formatNaira(hud.onboardJobs.reduce((acc, j) => acc + j.baseFare, 0))}
                     </span>
-                  </div>
-                  <div className="space-y-1">
+                    <span className="sm:hidden text-[#fde68a] shrink-0">{paxExpanded ? '▴' : '▾'}</span>
+                  </button>
+                  <div
+                    className={`${
+                      paxExpanded ? 'block' : 'hidden sm:block'
+                    } px-2 pb-1.5 space-y-1 max-h-[26vh] overflow-y-auto`}
+                  >
                     {hud.onboardJobs.map((job) => {
                       const d = Math.round(Math.hypot(job.destX - hud.playerX, job.destZ - hud.playerZ));
                       return (
                         <div
                           key={job.id}
-                          className="rounded-lg bg-[#111827] border border-slate-500/70 px-2 py-1 text-[11px]"
+                          className="rounded-lg bg-[#111827] border border-slate-500/70 px-2 py-1 text-[10px]"
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="font-bold text-white truncate">
                               {job.passengerName}
                             </span>
                             <span
-                              className="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0"
+                              className="px-1 py-0.5 rounded text-[9px] font-black shrink-0"
                               style={{
                                 backgroundColor: job.isLapping ? '#38bdf8' : '#fbbf24',
                                 color: '#090d16',
@@ -731,13 +789,13 @@ export default function App() {
                               {job.seatLabel || 'Seat'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-1.5 text-[#fde047] font-semibold mt-0.5 font-mono-num text-[10px]">
+                          <div className="flex items-center justify-between gap-1 text-[#fde047] font-semibold mt-0.5 font-mono-num text-[9px]">
                             <span className="truncate">→ {job.destinationName}</span>
                             <span className="shrink-0 text-white">
                               {d}m · {Math.ceil(job.timeRemaining)}s
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-[10px] mt-0.5">
+                          <div className="flex items-center justify-between text-[9px] mt-0.5">
                             <span className="font-mono-num font-bold text-[#34d399]">
                               {formatNaira(job.baseFare)}{job.isLapping ? ' (-25%)' : ''}
                             </span>
@@ -834,36 +892,36 @@ export default function App() {
             </div>
 
             {/* Top-Right Compact Controls & Minimap */}
-            <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+            <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0 pointer-events-auto">
               <div className="flex items-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
                   title="Life & Hustle"
                   aria-label="Open Life and Hustle"
                   onClick={() => openPanel('LIFE')}
-                  className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border hover:border-[#f59e0b] ${
+                  className={`w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border hover:border-[#f59e0b] ${
                     hud.energy < 25 ? 'border-[#ef4444] text-[#fca5a5]' : 'border-[var(--border-hairline)]'
                   }`}
                 >
-                  <Coffee className="w-4 h-4" />
+                  <Coffee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   type="button"
                   title="Garage & Fleet"
                   aria-label="Open Garage"
                   onClick={() => openPanel('GARAGE')}
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
+                  className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
                 >
-                  <Wrench className="w-4 h-4" />
+                  <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   type="button"
                   title="Challenges & Daily Streak"
                   aria-label="Open Rewards and Challenges"
                   onClick={() => openPanel('CHALLENGES')}
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
+                  className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
                 >
-                  <Trophy className="w-4 h-4" />
+                  <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   type="button"
@@ -879,10 +937,10 @@ export default function App() {
                   title="Settings & Accessibility"
                   aria-label="Open Settings"
                   onClick={() => openPanel('SETTINGS')}
-                  className="relative h-8 sm:h-9 px-2.5 flex items-center gap-1.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/75 text-[#fde68a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
+                  className="relative w-7 h-7 sm:w-auto sm:h-9 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/75 text-[#fde68a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
                 >
                   <Settings className="w-3.5 h-3.5" />
-                  <span>{t.settings}</span>
+                  <span className="hidden sm:inline">{t.settings}</span>
                   {!settingsSeen && (
                     <span
                       className="w-1.5 h-1.5 rounded-full bg-[#f59e0b] animate-pulse"
@@ -897,12 +955,65 @@ export default function App() {
                   onClick={() =>
                     engineRef.current?.setScreen(hud.screen === 'PAUSED' ? 'PLAYING' : 'PAUSED')
                   }
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
+                  className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
                 >
-                  {hud.screen === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                  {hud.screen === 'PAUSED' ? <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
                 </button>
               </div>
               <Minimap hud={hud} colorblind={colorblind} />
+              {/* Compact Mobile Radio Pill tucked under Minimap — tap frequency to pick any of 21 stations! */}
+              <div
+                className="flex sm:hidden flex-col gap-0.5 px-1.5 py-1 rounded-lg bg-[#090d16]/94 border max-w-[134px]"
+                style={{ borderColor: hud.radio.enabled ? `${hud.radio.accentHex}99` : '#334155' }}
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={hud.radio.enabled ? 'Mute Radio' : 'Turn on Radio'}
+                    onClick={() => engineRef.current?.toggleRadio()}
+                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded bg-[#201610]"
+                    style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
+                  >
+                    <Radio className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Choose radio station"
+                    onClick={() => setRadioPickerOpen((v) => !v)}
+                    className="min-w-0 flex-1 leading-tight text-left"
+                  >
+                    <div
+                      className="font-mono-num text-[9px] font-bold truncate"
+                      style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
+                    >
+                      {hud.radio.frequency}
+                    </div>
+                    <div className="text-[8px] text-white/85 truncate">
+                      {hud.radio.enabled ? hud.radio.stationName : 'Off'}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next radio station"
+                    onClick={() => engineRef.current?.nextRadioStation()}
+                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded bg-[#1e293b] text-white"
+                  >
+                    <SkipForward className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+                {hud.radio.enabled && (
+                  <div className="h-[2px] w-full rounded bg-white/15 overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${Math.round((hud.radio.progress ?? 0) * 100)}%`,
+                        backgroundColor: hud.radio.accentHex,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
             </div>
           </div>
 
@@ -931,81 +1042,24 @@ export default function App() {
             </div>
           )}
 
-          {/* Non-blocking Top-Edge Slim Strip (keeps road windshield 100% clear!) */}
-          {hud.screen === 'PLAYING' && save.tripsCompleted === 0 && !hud.activeJob && !hud.notification && (
-            <div className="fixed top-2 left-1/2 -translate-x-1/2 z-20 max-w-[66vw] px-3 py-1 rounded-lg bg-[#090d16]/95 border border-[#fbbf24] text-center pointer-events-none shadow-lg">
-              <div className="text-[11px] font-bold text-[#fde047] truncate">
-                Follow amber arrow → slow near waving passenger
-              </div>
-            </div>
-          )}
-
-          {/* Crisp High-Contrast Toast Notification pinned above sky horizon */}
-          {hud.notification && (
-            <div
-              key={hud.notification.id}
-              className="fixed top-2 left-1/2 -translate-x-1/2 z-30 max-w-[78vw] sm:max-w-[440px] px-3.5 py-1.5 rounded-lg bg-[#090d16]/97 border-2 border-[#fbbf24] text-center pointer-events-none shadow-xl"
-            >
-              <div className="text-[11px] font-extrabold text-[#fde047] leading-tight">
-                {hud.notification.title}
-              </div>
-              <div className="text-[10px] font-medium text-white leading-tight mt-0.5">
-                {hud.notification.detail}
-              </div>
-            </div>
-          )}
-
-          {/* Non-blocking Passenger Holler / Keke Gist Slim Ticker (never blocks road!) */}
-          {hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && !hud.notification && !hud.lastTripSummary && hud.screen === 'PLAYING' && (
-            <div
-              key={hud.streetChatter.id}
-              className="fixed top-2 left-1/2 -translate-x-1/2 z-20 max-w-[68vw] sm:max-w-[420px] px-3 py-1 rounded-lg bg-[#090d16]/95 border-2 pointer-events-none shadow-lg flex items-center gap-2"
-              style={{
-                borderColor: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399',
-              }}
-            >
-              <span
-                className="text-[10px] font-black uppercase shrink-0"
-                style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fde047' : '#34d399' }}
-              >
-                {hud.streetChatter.kind === 'HOLLER' ? 'Hail' : 'Gist'}:
-              </span>
-              <span className="text-[11px] font-semibold text-white truncate">
-                {hud.streetChatter.speaker} — “{hud.streetChatter.line}”
-              </span>
-            </div>
-          )}
-
-          {/* Completed Trip Payout Slim Banner */}
-          {hud.lastTripSummary && (
-            <div className="fixed top-2 left-1/2 -translate-x-1/2 z-30 max-w-[82vw] px-4 py-2 rounded-xl bg-[#090d16]/97 border-2 border-[#34d399] text-center shadow-2xl pointer-events-none">
-              <div className="font-display text-xl font-extrabold text-[#34d399] leading-none">
-                +{formatNaira(hud.lastTripSummary.fare + hud.lastTripSummary.tip)}
-              </div>
-              <div className="text-[11px] font-bold text-white mt-0.5">
-                {hud.lastTripSummary.passengerName} → {hud.lastTripSummary.destinationName} ({hud.lastTripSummary.rating.toFixed(1)}★)
-              </div>
-            </div>
-          )}
-
-          {/* Bottom-Left Speedometer & Vehicle/Driver Vitals (clears TouchControls cleanly on phones) */}
+          {/* Bottom-Left Compact Speedometer & Vehicle/Driver Vitals (never covers Keke!) */}
           <div
             className="fixed z-20 pointer-events-none"
             style={{
-              left: 'max(0.75rem, env(safe-area-inset-left))',
+              left: 'max(0.5rem, env(safe-area-inset-left))',
               bottom: save.settings.touchControls
-                ? 'max(5.5rem, calc(env(safe-area-inset-bottom) + 5rem))'
+                ? 'max(4.65rem, calc(env(safe-area-inset-bottom) + 4.45rem))'
                 : 'max(1rem, env(safe-area-inset-bottom))',
             }}
           >
-            <div className="px-3 py-2 sm:px-4 sm:py-3 rounded-xl bg-[#140e0a]/90 border border-[var(--border-hairline)] min-w-[144px] sm:min-w-[186px]">
+            <div className="px-2 py-1.5 sm:px-4 sm:py-3 rounded-xl bg-[#090d16]/90 border border-[var(--border-hairline)] min-w-[116px] sm:min-w-[186px]">
               <div className="flex items-baseline gap-1.5 sm:gap-2">
-                <span className="font-display text-2xl sm:text-4xl font-extrabold font-mono-num leading-none text-[#f7f2e8]">
+                <span className="font-display text-xl sm:text-4xl font-extrabold font-mono-num leading-none text-[#f7f2e8]">
                   {hud.speedKmh}
                 </span>
-                <div className="text-[9px] sm:text-[11px] text-[#f7f2e8]/70 leading-tight">
-                  <div>km/h</div>
-                  <div className="font-mono-num text-[#f59e0b]">G{hud.gear}</div>
+                <div className="text-[8px] sm:text-[11px] text-[#f7f2e8]/75 leading-tight flex sm:block items-center gap-1">
+                  <span>km/h</span>
+                  <span className="font-mono-num font-bold text-[#f59e0b]">G{hud.gear}</span>
                 </div>
               </div>
               {/* RPM Bar */}
@@ -1066,63 +1120,196 @@ export default function App() {
             </div>
           </div>
 
-          {/* Compact Kano FM Audio Player (no text write-ups — live equalizer + load your own audio files) */}
-          <div
-            className={`fixed z-20 pointer-events-auto sm:left-1/2 sm:-translate-x-1/2 sm:bottom-4 max-sm:left-[max(0.75rem,env(safe-area-inset-left))] ${
-              save.settings.touchControls
-                ? 'max-sm:bottom-[11.25rem]'
-                : 'max-sm:bottom-[6.5rem]'
-            }`}
-          >
+          {/* Desktop Bottom-Center Kano FM Audio Player (full manual control + live track completion bar) */}
+          <div className="hidden sm:block fixed z-20 pointer-events-auto left-1/2 -translate-x-1/2 bottom-4">
             <div
-              className={`hud-card flex items-center gap-2 px-2.5 py-1.5 rounded-xl border ${
-                save.settings.touchControls ? 'max-w-[216px] sm:max-w-[360px]' : 'max-w-[235px] sm:max-w-[360px]'
-              }`}
+              className="hud-card flex flex-col gap-1 px-3 py-1.5 rounded-xl border min-w-[330px] max-w-[400px]"
               style={{ borderColor: hud.radio.enabled ? `${hud.radio.accentHex}88` : undefined }}
             >
-              <button
-                type="button"
-                aria-label={hud.radio.enabled ? 'Mute Kano FM Radio' : 'Turn on Kano FM Radio'}
-                onClick={() => engineRef.current?.toggleRadio()}
-                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] hover:bg-[#2a1d15] transition-colors"
-                style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
-              >
-                <Radio className="w-3.5 h-3.5" />
-              </button>
-              <div className="min-w-0 flex-1 flex items-center gap-2">
-                {hud.radio.enabled && (
-                  <div className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
-                    <span className="w-[2.5px] h-full rounded-sm eq-bar" style={{ backgroundColor: hud.radio.accentHex }} />
-                    <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-2" style={{ backgroundColor: hud.radio.accentHex }} />
-                    <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-3" style={{ backgroundColor: hud.radio.accentHex }} />
-                  </div>
-                )}
-                <div className="min-w-0 leading-tight">
-                  <div
-                    className="font-mono-num text-[10px] font-bold truncate"
-                    style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
-                  >
-                    {hud.radio.customTrackName ? hud.radio.customTrackName : hud.radio.frequency}
-                  </div>
-                  <div className="text-[9px] text-[#f7f2e8]/75 truncate">
-                    {hud.radio.customTrackCount > 0
-                      ? `MP3 · ${hud.radio.customTrackCount} track${hud.radio.customTrackCount > 1 ? 's' : ''}`
-                      : hud.radio.enabled
-                        ? `ON AIR · ${hud.radio.stationName}`
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label={hud.radio.enabled ? 'Mute Kano FM Radio' : 'Turn on Kano FM Radio'}
+                  onClick={() => engineRef.current?.toggleRadio()}
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#201610] hover:bg-[#2a1d15] transition-colors"
+                  style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Previous Kano FM station"
+                  onClick={() => engineRef.current?.prevRadioStation()}
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRadioPickerOpen((v) => !v)}
+                  className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-90"
+                  title="Choose from 21 Kano FM stations"
+                >
+                  {hud.radio.enabled && (
+                    <div className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                      <span className="w-[2.5px] h-full rounded-sm eq-bar" style={{ backgroundColor: hud.radio.accentHex }} />
+                      <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-2" style={{ backgroundColor: hud.radio.accentHex }} />
+                      <span className="w-[2.5px] h-full rounded-sm eq-bar eq-bar-3" style={{ backgroundColor: hud.radio.accentHex }} />
+                    </div>
+                  )}
+                  <div className="min-w-0 leading-tight flex-1">
+                    <div
+                      className="font-mono-num text-[10px] font-bold truncate"
+                      style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
+                    >
+                      {hud.radio.frequency} · {hud.radio.stationName}
+                    </div>
+                    <div className="text-[9px] text-[#f7f2e8]/75 truncate">
+                      {hud.radio.enabled
+                        ? `${hud.radio.autoAdvance === false ? 'LOCKED' : 'FULL TRACK'} · ${hud.radio.stationIndex + 1}/${KANO_RADIO_STATIONS.length} FM`
                         : 'Muted'}
+                    </div>
                   </div>
-                </div>
+                </button>
+                <button
+                  type="button"
+                  aria-label={hud.radio.autoAdvance === false ? 'Enable auto next after track ends' : 'Lock current station'}
+                  title={hud.radio.autoAdvance === false ? 'Station locked (tap to auto-switch after track ends)' : 'Auto-switch after full track ends (tap to lock)'}
+                  onClick={() => engineRef.current?.toggleRadioAutoAdvance()}
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white/90 hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
+                >
+                  {hud.radio.autoAdvance === false ? <Lock className="w-3.5 h-3.5 text-[#fbbf24]" /> : <Unlock className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Open radio station list"
+                  onClick={() => setRadioPickerOpen((v) => !v)}
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white/90 hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
+                >
+                  <ListMusic className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next Kano FM station"
+                  onClick={() => engineRef.current?.nextRadioStation()}
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Next Kano FM station"
-                onClick={() => engineRef.current?.nextRadioStation()}
-                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
-              >
-                <SkipForward className="w-3.5 h-3.5" />
-              </button>
+              {hud.radio.enabled && (
+                <div className="h-[3px] w-full rounded-full bg-white/12 overflow-hidden">
+                  <div
+                    className="h-full transition-all duration-300"
+                    style={{
+                      width: `${Math.round((hud.radio.progress ?? 0) * 100)}%`,
+                      backgroundColor: hud.radio.accentHex,
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Manual 21-Station Kano FM Picker Modal (touch-friendly for phones & desktop) */}
+          {radioPickerOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-2 sm:p-4 pointer-events-auto"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Select Kano FM radio station"
+              onClick={() => setRadioPickerOpen(false)}
+            >
+              <div
+                className="w-full sm:max-w-md max-h-[78dvh] flex flex-col rounded-2xl bg-[#110c09] border border-[var(--border-hairline)] shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-hairline)]">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-[#f7f2e8]">
+                      Kano FM Radio ({KANO_RADIO_STATIONS.length} Stations)
+                    </h3>
+                    <p className="text-[11px] text-[#f7f2e8]/65">
+                      Every audio file plays completely before switching
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close radio list"
+                    onClick={() => setRadioPickerOpen(false)}
+                    className="w-9 h-9 flex items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[#f7f2e8]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--border-hairline)] bg-[#19120d]">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleRadioAutoAdvance()}
+                    className="flex-1 min-h-[38px] rounded-lg px-3 text-xs font-semibold border border-[var(--border-hairline)] flex items-center justify-center gap-1.5"
+                    style={{
+                      backgroundColor: hud.radio.autoAdvance === false ? '#f59e0b' : '#241a13',
+                      color: hud.radio.autoAdvance === false ? '#120d0a' : '#f7f2e8',
+                    }}
+                  >
+                    {hud.radio.autoAdvance === false ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    {hud.radio.autoAdvance === false ? 'Station Locked (Repeat)' : 'Auto After Full Track'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.prevRadioStation()}
+                    className="w-10 h-[38px] rounded-lg bg-[#241a13] border border-[var(--border-hairline)] flex items-center justify-center text-[#f7f2e8]"
+                    aria-label="Previous station"
+                  >
+                    <SkipBack className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.nextRadioStation()}
+                    className="w-10 h-[38px] rounded-lg bg-[#241a13] border border-[var(--border-hairline)] flex items-center justify-center text-[#f7f2e8]"
+                    aria-label="Next station"
+                  >
+                    <SkipForward className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="overflow-y-auto p-2.5 space-y-1.5">
+                  {KANO_RADIO_STATIONS.map((st, idx) => {
+                    const active = hud.radio.stationIndex === idx && hud.radio.enabled;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          engineRef.current?.selectRadioStation(idx);
+                          setRadioPickerOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors"
+                        style={{
+                          backgroundColor: active ? `${st.accentHex}22` : '#1a130e',
+                          borderColor: active ? st.accentHex : 'rgba(247,242,232,0.1)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#f7f2e8] truncate">
+                            {st.frequency} · {st.name}
+                          </div>
+                          <div className="text-[10px] text-[#f7f2e8]/62 truncate">{st.tagline}</div>
+                        </div>
+                        {active && (
+                          <span
+                            className="text-[10px] font-mono-num font-bold shrink-0"
+                            style={{ color: st.accentHex }}
+                          >
+                            {Math.round((hud.radio.progress ?? 0) * 100)}%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Bottom-Right Quick Desktop Controls */}
           {!save.settings.touchControls && (

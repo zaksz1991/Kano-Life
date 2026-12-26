@@ -136,11 +136,28 @@ export class KanoAssetLibrary {
   }
 
   /**
-   * Stage 2: Stream secondary buildings, market stalls, props, and extra vehicles in background.
+   * Stage 2: Stream secondary buildings, landmarks, market stalls, props, and extra vehicles in background.
    */
-  public async preloadRemaining(onProgress?: (pct: number, label: string) => void): Promise<void> {
+  public async preloadRemaining(
+    onProgress?: (pct: number, label: string) => void,
+    onBatch?: () => void,
+  ): Promise<void> {
+    const priorityOrder = [
+      'keke-5', 'keke-3', 'man-suit',
+      'ind-a', 'ind-b', 'ind-c', 'ind-d', 'ind-e',
+      'sub-d', 'sub-e', 'sub-f', 'sub-g', 'sub-h',
+      'roadside-bldg', 'mosque', 'mall', 'keke-station', 'kirana',
+      'fuel-station', 'tree', 'cow', 'stall-veg', 'stall-meat',
+      'stall-pots', 'stall-fish', 'traffic-light', 'pole', 'stop-sign', 'cone',
+    ];
+    const rank = (k: string) => {
+      const i = priorityOrder.indexOf(k);
+      return i === -1 ? 999 : i;
+    };
     const allEntries = Object.entries(KANO_ASSET_SPECS);
-    const remaining = allEntries.filter(([k]) => !this.cache.has(k) && !this.loading.has(k));
+    const remaining = allEntries
+      .filter(([k]) => !this.cache.has(k) && !this.loading.has(k))
+      .sort(([a], [b]) => rank(a) - rank(b));
     const total = allEntries.length;
     let done = this.cache.size;
 
@@ -154,8 +171,9 @@ export class KanoAssetLibrary {
           onProgress?.(Math.min(100, Math.round((done / total) * 100)), key);
         }),
       );
+      onBatch?.();
       // Yield to the main thread so driving stays smooth on low-end Android phones
-      await new Promise((r) => setTimeout(r, 40));
+      await new Promise((r) => setTimeout(r, 32));
     }
   }
 
@@ -168,17 +186,17 @@ export class KanoAssetLibrary {
     const wrapper = new THREE.Group();
     const inner = scene;
 
-    // Improve material PBR sheen & ensure shadows on real meshes
+    // Improve material PBR sheen; skip blanket castShadow across hundreds of GLB sub-meshes for mobile FPS
     inner.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        mesh.receiveShadow = !spec.isCharacter;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         mats.forEach((m) => {
           if (m && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const std = m as THREE.MeshStandardMaterial;
-            std.envMapIntensity = 1.05;
+            std.envMapIntensity = 0.85;
             if (std.map) {
               std.map.colorSpace = THREE.SRGBColorSpace;
             }
@@ -280,16 +298,22 @@ export function applyKekePaintToGlb(
         return mat;
       }
       if (/roof|canopy|top|tarp|hood/i.test(label)) {
-        mat.color.copy(canopyCol);
+        if (!mat.map) mat.color.copy(canopyCol);
         mat.roughness = 0.72;
         return mat;
       }
-      // Recolor primary yellow/body paint panels or textured body meshes subtly
+      // Preserve authentic baked 3D GLB texture colors on the default Kano Classic Yellow finish;
+      // only tint textured panels when the player chooses an alternate custom paint finish.
+      const isDefaultYellow = bodyHex.toLowerCase() === '#eab308';
       const isYellowish = mat.color.r > 0.55 && mat.color.g > 0.38 && mat.color.b < 0.35;
       if (/body|panel|shell|cabin|fairing|paint|outer|fender/i.test(label) || isYellowish) {
-        mat.color.copy(bodyCol);
-        mat.roughness = 0.32;
-        mat.metalness = 0.25;
+        if (mat.map && isDefaultYellow) {
+          mat.color.setHex(0xffffff);
+        } else {
+          mat.color.copy(bodyCol);
+        }
+        mat.roughness = 0.36;
+        mat.metalness = 0.24;
       }
       return mat;
     });

@@ -379,6 +379,7 @@ export interface HudSnapshot {
   };
   radio: {
     enabled: boolean;
+    autoAdvance?: boolean;
     stationIndex: number;
     stationName: string;
     frequency: string;
@@ -387,6 +388,9 @@ export interface HudSnapshot {
     accentHex: string;
     customTrackName: string | null;
     customTrackCount: number;
+    currentSec?: number;
+    durationSec?: number;
+    progress?: number;
   };
   streetChatter: null | {
     id: number;
@@ -441,7 +445,10 @@ export interface GameEngineHandle {
   cancelJob(jobId?: number): void;
   settleArrest(): void;
   toggleRadio(): void;
+  prevRadioStation(): void;
   nextRadioStation(): void;
+  selectRadioStation(index: number): void;
+  toggleRadioAutoAdvance(): void;
   loadUserAudioFiles(files: FileList | File[]): number;
   cycleCamera(): CameraMode;
   getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot;

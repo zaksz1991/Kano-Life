@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kano-run-shell-v1';
+const CACHE_NAME = 'kano-run-shell-v8';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

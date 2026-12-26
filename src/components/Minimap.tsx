@@ -118,7 +118,7 @@ export function Minimap({ hud, colorblind }: MinimapProps) {
   }, [hud, colorblind]);
 
   return (
-    <div className="relative w-[84px] h-[84px] sm:w-[144px] sm:h-[144px] rounded-xl overflow-hidden border border-[var(--border-hairline)] shadow-lg bg-[#140e0a]">
+    <div className="relative w-[78px] h-[78px] sm:w-[144px] sm:h-[144px] rounded-xl overflow-hidden border border-[var(--border-hairline)] shadow-lg bg-[#140e0a] shrink-0">
       <canvas
         ref={canvasRef}
         width={160}
@@ -126,9 +126,9 @@ export function Minimap({ hud, colorblind }: MinimapProps) {
         className="w-full h-full block"
         aria-label={`City radar showing ${hud.districtName}`}
       />
-      <div className="absolute bottom-0.5 sm:bottom-1 left-1.5 sm:left-2 right-1.5 sm:right-2 flex items-center justify-between text-[9px] sm:text-[10px] font-medium text-[#f7f2e8]/85 pointer-events-none">
+      <div className="absolute bottom-0.5 sm:bottom-1 left-1 sm:left-2 right-1 sm:right-2 flex items-center justify-between text-[8px] sm:text-[10px] font-medium text-[#f7f2e8]/90 pointer-events-none">
         <span className="truncate">{hud.districtName}</span>
-        <span className="font-mono-num shrink-0 ml-1">N</span>
+        <span className="font-mono-num shrink-0 ml-0.5">N</span>
       </div>
     </div>
   );

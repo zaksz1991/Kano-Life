@@ -173,11 +173,59 @@ export const BLOCK_SIZE = 60;
 export const ROAD_WIDTH = 13;
 export const ROAD_CENTERS = [-360, -300, -240, -180, -120, -60, 0, 60, 120, 180, 240, 300, 360];
 
+export interface KanoMarketInfo {
+  id: string;
+  rank: number;
+  name: string;
+  hausaName: string;
+  specialty: string;
+  x: number;
+  z: number;
+  color: string;
+}
+
+export const KANO_TOP_MARKETS: KanoMarketInfo[] = [
+  { id: 'dawanau', rank: 1, name: 'Dawanau Market', hausaName: 'Kasuwar Dawanau', specialty: 'Grains, Sacks & Wholesale', x: -240, z: -180, color: '#0284c7' },
+  { id: 'sabon-gari', rank: 2, name: 'Sabon Gari Market', hausaName: 'Kasuwar Sabon Gari', specialty: 'Electronics, Textiles & General', x: 120, z: -60, color: '#0ea5e9' },
+  { id: 'kantin-kwari', rank: 3, name: 'Kantin Kwari Market', hausaName: 'Kasuwar Kantin Kwari', specialty: 'Fabrics, Lace & Textiles', x: 60, z: -120, color: '#ec4899' },
+  { id: 'kurmi', rank: 4, name: 'Kurmi Market', hausaName: 'Kasuwar Kurmi (Est. 15th C.)', specialty: 'Historic Leather, Crafts & Cloth', x: -120, z: -60, color: '#ea580c' },
+  { id: 'wambai', rank: 5, name: 'Wambai Market', hausaName: 'Kasuwar Wambai', specialty: 'Traders, Household & Hardware', x: -60, z: -60, color: '#d97706' },
+  { id: 'singer', rank: 6, name: 'Singer Market', hausaName: 'Kasuwar Singer', specialty: 'Provisions, Food & Wholesale', x: 60, z: -60, color: '#ca8a04' },
+  { id: 'kofar-wambai', rank: 7, name: 'Kofar Wambai Market', hausaName: 'Kasuwar Kofar Wambai', specialty: 'Clothing, Shoes & Accessories', x: -120, z: -120, color: '#f97316' },
+  { id: 'farm-centre', rank: 8, name: 'Farm Centre GSM Market', hausaName: 'Kasuwar Wayoyi', specialty: 'Phones, Laptops & Tech Hub', x: 180, z: 60, color: '#2563eb' },
+  { id: 'galadima', rank: 9, name: 'Galadima Market', hausaName: 'Kasuwar Galadima', specialty: 'Produce, Spices & Tailors', x: 120, z: -180, color: '#16a34a' },
+  { id: 'yankaba', rank: 10, name: 'Yankaba Market', hausaName: 'Kasuwar Yankaba', specialty: 'Fresh Tomatoes, Pepper & Produce', x: 180, z: -120, color: '#dc2626' },
+];
+
+export const KANO_TOP_LGAS = [
+  { rank: 1, name: 'Kano Municipal', caption: 'The commercial heart of Kano' },
+  { rank: 2, name: 'Nasarawa', caption: 'Government and modern Kano' },
+  { rank: 3, name: 'Tarauni', caption: 'Fastest growing urban Kano' },
+  { rank: 4, name: 'Fagge', caption: 'Business and Sabon Gari hub' },
+  { rank: 5, name: 'Gwale', caption: 'Busy residential Kano' },
+  { rank: 6, name: 'Ungogo', caption: 'Education and new city expansion' },
+  { rank: 7, name: 'Kumbotso', caption: 'Industrial and education zone' },
+  { rank: 8, name: 'Dala', caption: 'Historic industrial Kano' },
+  { rank: 9, name: 'Wudil', caption: 'Education city in Kano' },
+  { rank: 10, name: 'Bichi', caption: 'Emirate headquarters & big markets' },
+];
+
 export const DISTRICTS: District[] = [
   { id: 'kofar-nassarawa', name: 'Kofar Nassarawa', hausaSubtitle: 'Tsohuwar Kofa', x: 0, z: 0, color: '#d97706' },
+  { id: 'kofar-dan-agundi', name: 'Kofar Dan Agundi', hausaSubtitle: 'Est. 1499 · Rebuilt 2026', x: 0, z: -144, color: '#b91c1c' },
   { id: 'kurmi-market', name: 'Kurmi Market', hausaSubtitle: 'Kasuwar Kurmi', x: -120, z: -60, color: '#ea580c' },
-  { id: 'emir-palace', name: "Emir's Palace", hausaSubtitle: 'Gidan Sarki', x: -60, z: -120, color: '#ca8a04' },
-  { id: 'sabon-gari', name: 'Sabon Gari', hausaSubtitle: 'Kasuwanci', x: 120, z: -60, color: '#0ea5e9' },
+  { id: 'emir-palace', name: 'Gidan Rumfa', hausaSubtitle: "Emir's Palace", x: -60, z: -120, color: '#ca8a04' },
+  { id: 'gidan-makama', name: 'Gidan Makama Museum', hausaSubtitle: 'National Monument', x: -90, z: -92, color: '#92400e' },
+  { id: 'sabon-gari', name: 'Sabon Gari Market', hausaSubtitle: 'Kasuwanci · Fagge', x: 120, z: -60, color: '#0ea5e9' },
+  { id: 'kantin-kwari', name: 'Kantin Kwari Market', hausaSubtitle: 'Textiles & Lace', x: 60, z: -120, color: '#ec4899' },
+  { id: 'singer-market', name: 'Singer Market', hausaSubtitle: 'Provisions Hub', x: 60, z: -60, color: '#ca8a04' },
+  { id: 'wambai-market', name: 'Wambai Market', hausaSubtitle: 'Kasuwar Wambai', x: -60, z: -60, color: '#d97706' },
+  { id: 'kofar-wambai', name: 'Kofar Wambai', hausaSubtitle: 'Kasuwar Kofar Wambai', x: -120, z: -120, color: '#f97316' },
+  { id: 'dawanau-market', name: 'Dawanau Market', hausaSubtitle: 'Largest Grain Market', x: -240, z: -180, color: '#0284c7' },
+  { id: 'farm-centre', name: 'Farm Centre GSM', hausaSubtitle: 'Phones & Tech Hub', x: 180, z: 60, color: '#2563eb' },
+  { id: 'galadima-market', name: 'Galadima Market', hausaSubtitle: 'Kasuwar Galadima', x: 120, z: -180, color: '#16a34a' },
+  { id: 'yankaba-market', name: 'Yankaba Market', hausaSubtitle: 'Fresh Produce & Pepper', x: 180, z: -120, color: '#dc2626' },
+  { id: 'ado-bayero-mall', name: 'Ado Bayero Mall', hausaSubtitle: 'Zoo Road Shopping', x: 44, z: 152, color: '#334155' },
   { id: 'bompai', name: 'Bompai Industrial', hausaSubtitle: "Yankin Masana'antu", x: 240, z: 240, color: '#64748b' },
   { id: 'nassarawa-gra', name: 'Nassarawa GRA', hausaSubtitle: 'Unguwar GRA', x: 120, z: 120, color: '#10b981' },
   { id: 'zoo-road', name: 'Zoo Road', hausaSubtitle: 'Hanyar Zoo', x: 0, z: 240, color: '#16a34a' },

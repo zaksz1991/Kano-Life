@@ -149,6 +149,44 @@ export function LifePanel({
             </div>
           </div>
 
+          {/* Daily Survival Breakeven Tracker */}
+          {(() => {
+            const dailyTarget = 3500;
+            const targetPct = Math.min(100, Math.round((save.dailyEarnings / dailyTarget) * 100));
+            const alerts: string[] = [];
+            if (save.energy <= 15) alerts.push('Low energy slows top speed by 22% — grab food or rest.');
+            if (save.fuel <= 20) alerts.push('Fuel low — visit NNPC/Total station soon.');
+            if (save.health <= 30) alerts.push('Keke worn — repair soon to avoid -20% speed loss.');
+            if (save.communityRespect >= 70) alerts.push('High respect active: +5% fare tip blessings!');
+            return (
+              <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#f7f2e8]/75 font-medium">Daily Survival Target ({formatNaira(dailyTarget)})</span>
+                  <span className="font-mono-num font-bold text-[#fde68a]">
+                    {formatNaira(save.dailyEarnings)} · {targetPct}%
+                  </span>
+                </div>
+                <div className="h-2 rounded bg-[#f7f2e8]/10 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${targetPct >= 100 ? 'bg-[#10b981]' : 'bg-[#f59e0b]'}`}
+                    style={{ width: `${targetPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between font-mono-num text-[11px] text-[#f7f2e8]/65">
+                  <span>Costs today: −{formatNaira(totalExpenses)}</span>
+                  <span className={netProfit >= 0 ? 'text-[#10b981] font-semibold' : 'text-[#f87171] font-semibold'}>
+                    Net: {netProfit >= 0 ? '+' : ''}{formatNaira(netProfit)}
+                  </span>
+                </div>
+                {alerts.length > 0 && (
+                  <div className="text-[11px] text-[#fde68a] border-t border-[var(--border-hairline)] pt-1.5">
+                    {alerts[0]}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {tab === 'NEEDS' && (
             <>
               <div className="flex items-center justify-between gap-3">
