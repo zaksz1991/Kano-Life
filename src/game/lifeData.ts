@@ -1,4 +1,10 @@
-import { LifeScenario } from './types';
+import {
+  DriverTraitId,
+  EverydayInteraction,
+  HealthStatus,
+  LifeScenario,
+  SocialStory,
+} from './types';
 
 export interface StreetFoodItem {
   id: string;
@@ -92,6 +98,25 @@ export const STREET_FOOD_MENU: StreetFoodItem[] = [
     moodGain: 10,
     description: 'Park quietly for 20 minutes between trips and catch your breath for free.',
   },
+];
+
+export interface DriveSnackItem {
+  id: string;
+  name: string;
+  hausa: string;
+  cost: number;
+  energyGain: number;
+  moodGain: number;
+  coolBonus: number;
+}
+
+export const DRIVE_SNACKS: DriveSnackItem[] = [
+  { id: 'pure-water', name: 'Pure Water', hausa: 'Ruwan Leda', cost: 50, energyGain: 10, moodGain: 5, coolBonus: 4 },
+  { id: 'sugarcane', name: 'Sugarcane', hausa: 'Rake', cost: 150, energyGain: 18, moodGain: 10, coolBonus: 6 },
+  { id: 'groundnuts', name: 'Groundnuts', hausa: 'Gyaɗa', cost: 100, energyGain: 16, moodGain: 7, coolBonus: 0 },
+  { id: 'roasted-corn', name: 'Roasted Corn', hausa: 'Masara', cost: 200, energyGain: 24, moodGain: 12, coolBonus: 0 },
+  { id: 'biscuit', name: 'Biscuit', hausa: 'Biskit', cost: 100, energyGain: 14, moodGain: 6, coolBonus: 0 },
+  { id: 'chewing-gum', name: 'Chewing Gum', hausa: 'Cingam', cost: 50, energyGain: 8, moodGain: 9, coolBonus: 2 },
 ];
 
 export const DAILY_OBLIGATIONS = {
@@ -965,4 +990,493 @@ export const PASSENGER_GIST_LINES: Array<{ speaker: string; line: string }> = [
   { speaker: 'Passenger', line: 'My Yoruba friend invite me for Owambe this Saturday — you go carry us?' },
   { speaker: 'Driver', line: 'Anytime! Once road clear and Hisbah greet us well, we dey move.' },
   { speaker: 'Passenger', line: 'My oga in Sabon Gari send me quick-quick before shop close. Daalụ!' },
+];
+
+export interface DriverTraitSpec {
+  id: DriverTraitId;
+  label: string;
+  hausa: string;
+  description: string;
+  accentHex: string;
+}
+
+export const DRIVER_TRAITS: DriverTraitSpec[] = [
+  { id: 'trustworthy', label: 'Trustworthy', hausa: 'Mai Amana', description: 'Riders trust you with change, phones, and steady weekly errands.', accentHex: '#10b981' },
+  { id: 'good-dresser', label: 'Good Dresser', hausa: 'Mai Ado', description: 'Clean kaftan & cap earns warm respect and smart passenger tips.', accentHex: '#f59e0b' },
+  { id: 'calm', label: 'Calm & Patient', hausa: 'Mai Haƙuri', description: 'Handles traffic, horns, and road rage with a cool northern head.', accentHex: '#38bdf8' },
+  { id: 'introvert', label: 'Introvert', hausa: 'Mai Shiru', description: 'Prefers peaceful drives, quiet breaks, and small close circles.', accentHex: '#a855f7' },
+  { id: 'political', label: 'Political', hausa: 'Mai Siyasa', description: 'Follows Kano radio debates, town news, and park rallies closely.', accentHex: '#ef4444' },
+  { id: 'romantic', label: 'Many Girlfriends', hausa: 'Mai Soyayya', description: 'Charming social life—requires careful honesty, time, and budget balance.', accentHex: '#ec4899' },
+  { id: 'stingy', label: 'Stingy / Tight', hausa: 'Mai Marowanci', description: 'Protects every Naira closely, though friends may notice.', accentHex: '#eab308' },
+  { id: 'rough-driver', label: 'Rough Driver', hausa: 'Mai Gudu', description: 'Chases fast rush fares—higher stress and pothole risk if unchecked.', accentHex: '#f97316' },
+];
+
+export interface ClinicCareOption {
+  id: string;
+  name: string;
+  place: string;
+  cost: number;
+  energyGain: number;
+  moodGain: number;
+  stressCut: number;
+  healsTo: HealthStatus;
+  description: string;
+}
+
+export const CLINIC_CARE_OPTIONS: ClinicCareOption[] = [
+  {
+    id: 'pharmacy-meds',
+    name: 'Pharmacy Medicine (Headache / Fever)',
+    place: 'Local Chemist',
+    cost: 450,
+    energyGain: 22,
+    moodGain: 10,
+    stressCut: 12,
+    healsTo: 'Healthy',
+    description: 'Proper prescribed medicine & ORS to ease malaria fever, body pain, or fatigue.',
+  },
+  {
+    id: 'clinic-drip',
+    name: 'Doctor Checkup & Treatment',
+    place: 'Murtala / Aminu Kano Hospital',
+    cost: 1200,
+    energyGain: 48,
+    moodGain: 22,
+    stressCut: 26,
+    healsTo: 'Healthy',
+    description: 'Full clinic lab check, typhoid/malaria care, and doctor advice for long shifts.',
+  },
+  {
+    id: 'quiet-nap',
+    name: 'Quiet Shade Rest & Cool Down',
+    place: 'Home / Park Shade',
+    cost: 0,
+    energyGain: 18,
+    moodGain: 10,
+    stressCut: 20,
+    healsTo: 'Tired',
+    description: 'Step away from traffic, breathe deeply, cool road rage, and lower stress for free.',
+  },
+];
+
+export const PROFILE_PREF_OPTIONS = {
+  footballTeams: ['Kano Pillars', 'Enyimba', 'Rangers International', 'Shooting Stars', 'Super Eagles', 'No football interest'],
+  musicTastes: ['Hausa music', 'Arewa Hip-Hop', 'Highlife', 'Fuji / Juju', 'Afrobeats', 'No music preference'],
+  movieChoices: ['Kannywood drama', 'Nollywood comedy', 'Action films', 'Documentaries', 'No movie preference'],
+  religiousTopics: [
+    'Hadith, character and everyday conduct',
+    'Family responsibility & patience',
+    'Honesty in business & hustle',
+    'Community kindness & charity',
+    'No specific topic',
+  ],
+  gatheringInterests: [
+    'No group preference',
+    'Friday mosque lecture',
+    'Weekly neighbourhood Tafsir',
+    'Youth character circle',
+    'Community peace gathering',
+  ],
+  speakerInterests: [
+    'No specific speaker',
+    'Local mosque Imam',
+    'Community elder',
+    'Youth mentor',
+    'Radio scholar',
+  ],
+};
+
+export const EVERYDAY_INTERACTIONS: EverydayInteraction[] = [
+  {
+    id: 'genuine-apology',
+    title: 'Make a genuine apology',
+    subtitle: 'Clear the air respectfully with someone you upset.',
+    cost: 0,
+    moodDelta: 6,
+    meters: { trust: 8, respect: 6, anger: -12, resentment: -10, patience: 5 },
+    npcId: 'partner',
+    npcNote: 'Appreciated your honest apology.',
+  },
+  {
+    id: 'patient-boundary',
+    title: 'Set a patient boundary',
+    subtitle: 'Protect your peace without shouting or insulting.',
+    cost: 0,
+    moodDelta: 4,
+    meters: { patience: 10, respect: 6, stress: -10, anger: -6 },
+    npcId: 'friend',
+    npcNote: 'Respected your calm honesty.',
+  },
+  {
+    id: 'help-neighbour',
+    title: 'Help a neighbour',
+    subtitle: 'Carry heavy market bags or check on an elder.',
+    cost: 0,
+    energyDelta: -5,
+    moodDelta: 10,
+    respectDelta: 8,
+    meters: { neighbourTrust: 12, compassion: 8, respect: 7, joy: 6 },
+    npcId: 'neighbour',
+    npcNote: 'Thanked you warmly for helping at the compound.',
+  },
+  {
+    id: 'kindness-gift',
+    title: 'Give a small kindness gift',
+    subtitle: 'Share dates, pure water, or tea with someone.',
+    cost: 250,
+    moodDelta: 10,
+    respectDelta: 6,
+    meters: { love: 8, joy: 8, compassion: 7, neighbourTrust: 5 },
+    npcId: 'partner',
+    npcNote: 'Smiled at your thoughtful surprise.',
+  },
+  {
+    id: 'talk-football',
+    title: 'Talk football without attacking supporters',
+    subtitle: 'Friendly Kano Pillars banter at the motor park.',
+    cost: 0,
+    moodDelta: 8,
+    meters: { joy: 8, stress: -6, anger: -4, patience: 4 },
+    npcId: 'friend',
+    npcNote: 'Good laugh talking weekend match highlights.',
+  },
+  {
+    id: 'listen-lesson',
+    title: 'Listen to a religious lesson',
+    subtitle: 'Reflect on character, patience, and honest hustle.',
+    cost: 0,
+    moodDelta: 10,
+    respectDelta: 5,
+    meters: { patience: 10, compassion: 9, anger: -10, stress: -12, sadness: -5 },
+    npcId: 'family',
+    npcNote: 'Noticed your calmer attitude after the talk.',
+  },
+  {
+    id: 'share-music-movie',
+    title: 'Share a music or movie choice',
+    subtitle: 'Bond lightly over Kannywood, Hausa music, or radio.',
+    cost: 0,
+    moodDelta: 7,
+    meters: { love: 6, joy: 7, stress: -5 },
+    npcId: 'partner',
+    npcNote: 'Enjoyed sharing favourite songs and films.',
+  },
+  {
+    id: 'support-friend',
+    title: 'Support a friend having a difficult day',
+    subtitle: 'Listen patiently when a fellow driver feels low or grieving.',
+    cost: 0,
+    moodDelta: 6,
+    respectDelta: 7,
+    meters: { compassion: 12, trust: 8, grief: -6, sadness: -6 },
+    npcId: 'friend',
+    npcNote: 'Felt supported during a tough week.',
+  },
+  {
+    id: 'neighbourhood-help',
+    title: 'Contribute to neighbourhood help',
+    subtitle: 'Support a compound repair or family meal fund.',
+    cost: 200,
+    moodDelta: 9,
+    respectDelta: 9,
+    meters: { neighbourTrust: 14, respect: 9, compassion: 8, resentment: -5 },
+    npcId: 'neighbour',
+    npcNote: 'Spoke well of your generosity to the street.',
+  },
+  {
+    id: 'treat-partner',
+    title: 'Spend on girlfriend / spouse',
+    subtitle: 'Send airtime, snacks, or a nice small allowance.',
+    cost: 500,
+    moodDelta: 14,
+    meters: { love: 14, joy: 10, trust: 6, resentment: -8, stress: -4 },
+    npcId: 'partner',
+    npcNote: 'Felt valued and remembered during your busy hustle.',
+  },
+  {
+    id: 'kids-school-food',
+    title: 'Buy food & school needs for kids / home',
+    subtitle: 'Keep younger ones fed, equipped, and hopeful.',
+    cost: 800,
+    moodDelta: 16,
+    respectDelta: 10,
+    meters: { joy: 10, trust: 9, compassion: 10, stress: -8 },
+    npcId: 'family',
+    npcNote: 'Home is calm and grateful for your provision.',
+  },
+  {
+    id: 'cool-road-rage',
+    title: 'Pull over & breathe through road rage',
+    subtitle: 'Calm anger after horn-blowing or rough drivers cut you off.',
+    cost: 0,
+    energyDelta: 6,
+    moodDelta: 9,
+    meters: { anger: -18, stress: -16, patience: 12, resentment: -8 },
+  },
+];
+
+export const SOCIAL_STORIES: SocialStory[] = [
+  {
+    id: 'story-gossip',
+    title: 'Neighbourhood gossip spreads',
+    tag: 'Community',
+    description: 'A rumour at the motor park claims you hid extra fare money from your family and ignored a neighbour. People are watching how you respond.',
+    choices: [
+      {
+        id: 'calm-truth',
+        label: 'Speak calmly with elders & clear your name',
+        hint: '+Trust · +Neighbour Trust · −Stress',
+        meters: { trust: 12, neighbourTrust: 14, patience: 8, anger: -10, stress: -8 },
+        npcId: 'neighbour',
+        npcDelta: { trust: 12, respect: 10, tension: -10, note: 'Glad you handled the rumour with maturity.' },
+        outcomeText: 'Your calm honesty disarms the gossip and earns quiet respect across the street.',
+      },
+      {
+        id: 'argue-loud',
+        label: 'Confront everyone loudly at the park',
+        hint: '+Anger · −Neighbour Trust · +Stress',
+        meters: { anger: 16, stress: 14, neighbourTrust: -12, resentment: 10, patience: -8 },
+        npcId: 'neighbour',
+        npcDelta: { trust: -8, tension: 14, note: 'Shaken by the loud argument near the gate.' },
+        outcomeText: 'You felt heard in the moment, but shouting left tension hanging over your compound.',
+      },
+      {
+        id: 'ignore-quiet',
+        label: 'Stay quiet & focus on honest work',
+        hint: '+Patience · −Energy · Slight sadness',
+        meters: { patience: 6, sadness: 6, respect: 4, stress: 4 },
+        outcomeText: 'It hurts quietly, yet steady work speaks louder over time.',
+      },
+    ],
+  },
+  {
+    id: 'story-marriage-goal',
+    title: 'Marriage & dowry savings pressure',
+    tag: 'Marriage',
+    description: 'Your partner’s family gently asks about your plan to settle down. You want to marry with dignity while surviving daily food and fuel bills.',
+    choices: [
+      {
+        id: 'save-plan',
+        label: 'Commit ₦1,000 straight to Wedding Savings',
+        hint: '−₦1,000 · +₦1,000 Wedding Goal · +Love & Trust',
+        requiresCash: 1000,
+        cashDelta: -1000,
+        marriageSavingsDelta: 1000,
+        meters: { love: 12, trust: 14, respect: 10, joy: 8, stress: -6 },
+        npcId: 'partner',
+        npcDelta: { trust: 14, closeness: 10, tension: -8, note: 'Touched by your sincere marriage savings plan.' },
+        outcomeText: 'Every Naira set aside brings you closer to a calm, honourable Kano wedding.',
+      },
+      {
+        id: 'honest-timeline',
+        label: 'Share an honest timeline & keep hustling',
+        hint: '+Trust · +Patience · −Tension',
+        meters: { trust: 8, patience: 10, respect: 6, stress: -4 },
+        npcId: 'partner',
+        npcDelta: { trust: 6, closeness: 4, note: 'Appreciates that you spoke honestly about finances.' },
+        outcomeText: 'No false promises—she respects your sincerity and prays for your daily trips.',
+      },
+      {
+        id: 'avoid-call',
+        label: 'Avoid the conversation & feel overwhelmed',
+        hint: '+Stress · +Resentment · −Trust',
+        meters: { stress: 14, sadness: 10, resentment: 8, trust: -10 },
+        npcId: 'partner',
+        npcDelta: { trust: -10, tension: 12, note: 'Hurt by silence when marriage plans came up.' },
+        outcomeText: 'Silence creates distance. A real conversation will help clear the weight.',
+      },
+    ],
+  },
+  {
+    id: 'story-many-girlfriends',
+    title: 'Two girlfriends expect weekend attention',
+    tag: 'Relationships',
+    description: 'Both numbers ring on Friday evening—one wants airtime and snacks, the other expects a serious visit. Your wallet and peace of mind are stretched thin.',
+    choices: [
+      {
+        id: 'be-honest',
+        label: 'Be honest & commit to one respectful path',
+        hint: '+Trust · +Respect · −Stress',
+        meters: { trust: 14, respect: 12, stress: -14, patience: 8, resentment: -8 },
+        npcId: 'partner',
+        npcDelta: { trust: 12, closeness: 10, tension: -12, note: 'Values honesty and clear intentions.' },
+        outcomeText: 'Choosing honesty protects your heart, your dignity, and your marriage savings.',
+      },
+      {
+        id: 'spend-both',
+        label: 'Send ₦600 to smooth things over temporarily',
+        hint: '−₦600 · +Stress · −Trust',
+        requiresCash: 600,
+        cashDelta: -600,
+        meters: { stress: 12, trust: -6, joy: -4, resentment: 6 },
+        outcomeText: 'That buys a quiet weekend, though juggling expectations drains your savings fast.',
+      },
+      {
+        id: 'pause-dating',
+        label: 'Pause dating to focus on food & Keke survival',
+        hint: '+Patience · −Stress · +Focus',
+        meters: { patience: 10, stress: -10, sadness: 4 },
+        outcomeText: 'Clearing your head helps you rebuild cash flow without emotional drama.',
+      },
+    ],
+  },
+  {
+    id: 'story-sickness-shift',
+    title: 'Fever & fatigue hit mid-shift',
+    tag: 'Health',
+    description: 'Your head throbs under the Harmattan sun and your body aches from pushing the Keke since dawn. A passenger waves from Zoo Road.',
+    choices: [
+      {
+        id: 'clinic-visit',
+        label: 'Visit pharmacy for medicine (₦450)',
+        hint: '−₦450 · Recover Health · +Energy',
+        requiresCash: 450,
+        cashDelta: -450,
+        energyDelta: 22,
+        moodDelta: 12,
+        meters: { stress: -14, joy: 8, sadness: -6 },
+        outcomeText: 'Proper medicine and rest beat pushing through sickness in traffic.',
+      },
+      {
+        id: 'go-rest',
+        label: 'Park safely & rest in the shade',
+        hint: '+Energy · −Stress · Save money',
+        energyDelta: 16,
+        moodDelta: 6,
+        meters: { stress: -12, patience: 6 },
+        outcomeText: 'Taking a break prevented a dizzy mistake on the main boulevard.',
+      },
+      {
+        id: 'push-hard',
+        label: 'Ignore fever & chase one more fare',
+        hint: '+₦400 · −18 Energy · +Stress',
+        cashDelta: 400,
+        energyDelta: -18,
+        moodDelta: -10,
+        meters: { stress: 16, sadness: 8, anger: 6 },
+        outcomeText: 'You grabbed the fare, but your body is warning you to visit the clinic soon.',
+      },
+    ],
+  },
+  {
+    id: 'story-political-banter',
+    title: 'Heated political debate at the Keke rank',
+    tag: 'Politics',
+    description: 'Drivers waiting in line argue sharply about local politics, roads, and fuel prices. Someone tries to pull you into taking a loud side.',
+    choices: [
+      {
+        id: 'neutral-peace',
+        label: 'Share practical views without insulting anyone',
+        hint: '+Respect · +Patience · +Neighbour Trust',
+        meters: { respect: 12, patience: 10, neighbourTrust: 8, anger: -8 },
+        npcId: 'friend',
+        npcDelta: { respect: 8, tension: -6, note: 'Admired your balanced voice during the park debate.' },
+        outcomeText: 'Everyone nods—you care about safer roads and honest living, not fighting neighbours.',
+      },
+      {
+        id: 'walk-away',
+        label: 'Stay introvert-quiet & sip warm shayi',
+        hint: '+Patience · −Stress',
+        meters: { stress: -10, patience: 6 },
+        outcomeText: 'Peaceful energy stays intact while others lose their voices arguing.',
+      },
+      {
+        id: 'join-argument',
+        label: 'Shout back fiercely about your favourite camp',
+        hint: '+Anger · −Respect · +Stress',
+        meters: { anger: 15, stress: 12, resentment: 10, respect: -6 },
+        npcId: 'friend',
+        npcDelta: { tension: 10, trust: -4, note: 'Awkward silence after the political shouting match.' },
+        outcomeText: 'Politics divided the rank for the rest of the morning.',
+      },
+    ],
+  },
+  {
+    id: 'story-road-rage',
+    title: 'Rough driver cuts right across your Keke',
+    tag: 'Road Rage',
+    description: 'A speeding bus splashes mud and nearly clips your front fender near Sabon Gari. Your chest tightens with anger.',
+    choices: [
+      {
+        id: 'let-pass',
+        label: 'Breathe, slow down & keep passengers safe',
+        hint: '+Patience · +Respect · −Anger',
+        meters: { patience: 14, respect: 10, anger: -12, stress: -8 },
+        outcomeText: 'Your passengers thank Allah for your calm hands and tip you warmly.',
+      },
+      {
+        id: 'horn-and-cool',
+        label: 'One firm warning horn, then refocus',
+        hint: '+Patience · Small stress release',
+        meters: { anger: -4, patience: 4, stress: 2 },
+        outcomeText: 'Firm, clear, and safe—you avoided chasing trouble.',
+      },
+      {
+        id: 'chase-bus',
+        label: 'Chase the bus & trade insults',
+        hint: '+Anger · +Stress · −Respect',
+        meters: { anger: 20, stress: 18, patience: -14, respect: -10 },
+        outcomeText: 'Risky road rage frightened your passengers and raised your blood pressure.',
+      },
+    ],
+  },
+  {
+    id: 'story-lost-wallet',
+    title: 'A lost phone & cash pouch on your backseat',
+    tag: 'Character',
+    description: 'After dropping off a hurried trader at Kantin Kwari, you spot a sleek smartphone and ₦15,000 tucked behind the seat cushion.',
+    choices: [
+      {
+        id: 'return-item',
+        label: 'Answer the ringing phone & return it intact',
+        hint: '+₦1,200 Thank-you · +Trust · +Respect',
+        cashDelta: 1200,
+        respectDelta: 18,
+        moodDelta: 18,
+        meters: { trust: 16, respect: 16, joy: 14, neighbourTrust: 10, stress: -10 },
+        npcId: 'family',
+        npcDelta: { respect: 12, trust: 12, note: 'Deeply proud of your honesty (*Amana*).' },
+        outcomeText: 'The trader weeps with relief and shares your good name across Kantin Kwari!',
+      },
+      {
+        id: 'drop-union',
+        label: 'Hand it to the Keke Park Chairman to announce',
+        hint: '+Trust · +Respect · Peace of mind',
+        respectDelta: 12,
+        moodDelta: 10,
+        meters: { trust: 12, respect: 10, patience: 6 },
+        outcomeText: 'Clean conscience, solid park reputation, and zero regret tonight.',
+      },
+    ],
+  },
+  {
+    id: 'story-grief-friend',
+    title: 'A fellow driver loses a close elder',
+    tag: 'Grief',
+    description: 'Word reaches the park that your friend’s uncle passed away last night. Drivers are quietly raising small support for the family.',
+    choices: [
+      {
+        id: 'condole-help',
+        label: 'Visit in person & give ₦300 condolence',
+        hint: '−₦300 · +Compassion · +Trust',
+        requiresCash: 300,
+        cashDelta: -300,
+        moodDelta: 8,
+        respectDelta: 12,
+        meters: { compassion: 16, trust: 14, neighbourTrust: 12, grief: -6, sadness: 4 },
+        npcId: 'friend',
+        npcDelta: { trust: 14, closeness: 14, respect: 12, note: 'Never forgets who stood with him in grief.' },
+        outcomeText: 'Your quiet presence meant more than money to a grieving household.',
+      },
+      {
+        id: 'send-prayer',
+        label: 'Call to offer heartfelt prayers & comfort',
+        hint: '+Compassion · +Trust · Free',
+        meters: { compassion: 10, trust: 8, sadness: 2 },
+        npcId: 'friend',
+        npcDelta: { closeness: 8, trust: 6, note: 'Grateful for your kind call and prayers.' },
+        outcomeText: 'Kind words ease a heavy heart during difficult days.',
+      },
+    ],
+  },
 ];

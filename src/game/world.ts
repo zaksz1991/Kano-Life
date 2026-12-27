@@ -3,12 +3,15 @@ import {
   BLOCK_SIZE,
   FUEL_STATIONS,
   KANO_TOP_MARKETS,
+  KEKE_QUEUE_STOPS,
   REPAIR_GARAGES,
   ROAD_CENTERS,
   ROAD_WIDTH,
   WORLD_HALF_SIZE,
 } from './data';
 import { KanoAssetLibrary } from './assets';
+import { mountKanoBuildingTitles } from './buildingSigns';
+import { mountRuffNeckBillboardsAndSigns } from './ruffneckAds';
 import { ProceduralTexturePack } from './textures';
 import {
   buildAdoBayeroMall,
@@ -16,13 +19,13 @@ import {
   buildGidanMakamaMuseum,
   buildKakakiMonument,
   buildKanoAirportTerminal,
-  buildKanoCharacter,
   buildKanoCityGate,
   buildKanoClockTowerGate,
   buildKanoFootbridge,
   buildKarotaOfficer,
   buildKofarDanAgundiGate,
   buildMarketStall,
+  buildRepairWorkshopBay,
   buildSufiMartHypermarket,
 } from './models';
 
@@ -336,22 +339,21 @@ export function buildKanoWorld(
 
   group.add(vInst, hInst, pInst);
 
-  // Far horizon road apron extensions beyond ±360 so roads disappear seamlessly into haze
+  // Far horizon road apron extensions beyond ±360 so roads continue seamlessly forever
   const extLen = 840;
   const extVGeo = new THREE.PlaneGeometry(ROAD_WIDTH, extLen);
   const extHGeo = new THREE.PlaneGeometry(extLen, ROAD_WIDTH);
-  const extMat = new THREE.MeshStandardMaterial({ color: 0x524f4a, roughness: 0.9 });
   ROAD_CENTERS.forEach((rc) => {
-    const north = new THREE.Mesh(extVGeo, extMat);
+    const north = new THREE.Mesh(extVGeo, roadMat);
     north.rotation.x = -Math.PI / 2;
     north.position.set(rc, 0.02, 360 + ROAD_WIDTH * 0.5 + extLen * 0.5);
-    const south = new THREE.Mesh(extVGeo, extMat);
+    const south = new THREE.Mesh(extVGeo, roadMat);
     south.rotation.x = -Math.PI / 2;
     south.position.set(rc, 0.02, -(360 + ROAD_WIDTH * 0.5 + extLen * 0.5));
-    const east = new THREE.Mesh(extHGeo, extMat);
+    const east = new THREE.Mesh(extHGeo, roadMatH);
     east.rotation.x = -Math.PI / 2;
     east.position.set(360 + ROAD_WIDTH * 0.5 + extLen * 0.5, 0.02, rc);
-    const west = new THREE.Mesh(extHGeo, extMat);
+    const west = new THREE.Mesh(extHGeo, roadMatH);
     west.rotation.x = -Math.PI / 2;
     west.position.set(-(360 + ROAD_WIDTH * 0.5 + extLen * 0.5), 0.02, rc);
     group.add(north, south, east, west);
@@ -399,8 +401,18 @@ export function buildKanoWorld(
 
   // 4. Crisp Yellow Center Dashed Lane Lines, Solid White Shoulder Lines & Stop Bars / Zebra Crossings
   const dashGeo = new THREE.PlaneGeometry(0.26, 3.6);
-  const dashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const dashMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const whiteMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
   const dashMatrices: THREE.Matrix4[] = [];
   const edgeMatrices: THREE.Matrix4[] = [];
   const zebraMatrices: THREE.Matrix4[] = [];
@@ -519,6 +531,7 @@ export function buildKanoWorld(
     yOffset: number;
     scaleMul: number;
     addCollider: boolean;
+    hasFallbackCollider?: boolean;
     allowShadow: boolean;
     fallbackObj?: THREE.Object3D;
   }
@@ -550,8 +563,14 @@ export function buildKanoWorld(
     }
     group.add(cloned.group);
     if (addCollider) {
-      const halfX = (Math.abs(Math.cos(rotY)) * cloned.size.x + Math.abs(Math.sin(rotY)) * cloned.size.z) * 0.44 * scaleMul;
-      const halfZ = (Math.abs(Math.sin(rotY)) * cloned.size.x + Math.abs(Math.cos(rotY)) * cloned.size.z) * 0.44 * scaleMul;
+      const halfX = Math.max(
+        0.35,
+        (Math.abs(Math.cos(rotY)) * cloned.size.x + Math.abs(Math.sin(rotY)) * cloned.size.z) * 0.44 * scaleMul,
+      );
+      const halfZ = Math.max(
+        0.35,
+        (Math.abs(Math.sin(rotY)) * cloned.size.x + Math.abs(Math.cos(rotY)) * cloned.size.z) * 0.44 * scaleMul,
+      );
       colliders.push({
         minX: x - halfX,
         maxX: x + halfX,
@@ -574,10 +593,38 @@ export function buildKanoWorld(
   ): boolean => {
     const placed = mountGlb(assets, key, x, z, rotY, yOffset, scaleMul, addCollider, allowShadow);
     if (!placed) {
-      deferredSlots.push({ key, x, z, rotY, yOffset, scaleMul, addCollider, allowShadow });
+      deferredSlots.push({
+        key,
+        x,
+        z,
+        rotY,
+        yOffset,
+        scaleMul,
+        addCollider,
+        hasFallbackCollider: false,
+        allowShadow,
+      });
     }
     return placed;
   };
+
+  const addPoleCollider = (px: number, pz: number, radius = 0.42) => {
+    colliders.push({
+      minX: px - radius,
+      maxX: px + radius,
+      minZ: pz - radius,
+      maxZ: pz + radius,
+    });
+  };
+
+  const realCharKeys = [
+    'keke-female',
+    'hijab-woman',
+    'hijab-woman-2',
+    'muslim-girl-lite',
+    'hausa-man-flagging',
+    'man-suit',
+  ];
 
   // 5. Raised Sidewalk Blocks + Real 3D GLB City Architecture
   const blockSpan = BLOCK_SIZE - ROAD_WIDTH - 0.6;
@@ -644,18 +691,12 @@ export function buildKanoWorld(
           const key = buildingKeys[Math.floor(rand() * buildingKeys.length)];
           placeGlb(key, bldgX, bzz, bx > 0 ? Math.PI / 2 : -Math.PI / 2, 0.18, 0.95 + rand() * 0.18, true);
         });
-        if (rand() > 0.4) {
-          const sx = bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 1.4 : -FLYOVER_CORRIDOR_HALF_W - 1.4;
+        if (rand() > 0.3) {
+          const sx = bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 1.6 : -FLYOVER_CORRIDOR_HALF_W - 1.6;
           const sz = bz + (rand() - 0.5) * 14;
           const rotY = bx > 0 ? -Math.PI / 2 : Math.PI / 2;
-          if (rand() > 0.35 || !placeGlb('keke-female', sx, sz, rotY, 0.18, 1.0)) {
-            const roles = ['hausa-man', 'hijab-woman', 'hawker-female', 'almajiri'] as const;
-            const role = roles[Math.floor(rand() * roles.length)];
-            const ped = buildKanoCharacter(role, rand() > 0.5 ? 0x166534 : 0x7c2d12, 0x1d4ed8);
-            ped.group.position.set(sx, 0.18, sz);
-            ped.group.rotation.y = rotY;
-            group.add(ped.group);
-          }
+          const cKey = realCharKeys[Math.floor(rand() * realCharKeys.length)];
+          placeGlb(cKey, sx, sz, rotY, 0.18, 1.0, false);
         }
         continue;
       }
@@ -955,34 +996,44 @@ export function buildKanoWorld(
             minZ: bz + slot.oz - 6.8,
             maxZ: bz + slot.oz + 6.8,
           });
+          const lastSlot = deferredSlots[deferredSlots.length - 1];
+          if (lastSlot && lastSlot.key === key) {
+            lastSlot.hasFallbackCollider = true;
+          }
         }
       });
 
-      // Stationary traders/shoppers along inner sidewalks (natural arms-down pose, zero T-pose!)
-      if (Math.abs(bx) <= 90 && Math.abs(bz) <= 90 && rand() > 0.32) {
-        const sx = bx - lo + 1.4;
+      // Stationary traders/shoppers along inner sidewalks using real GLB characters
+      if (Math.abs(bx) <= 120 && Math.abs(bz) <= 120 && rand() > 0.25) {
+        const sx = bx - lo + 1.5;
         const sz = bz + (rand() - 0.5) * 14;
-        if (rand() > 0.45 || !placeGlb('keke-female', sx, sz, -Math.PI / 2, 0.18, 1.0)) {
-          const roles = ['hausa-man', 'hijab-woman', 'hawker-female', 'almajiri'] as const;
-          const role = roles[Math.floor(rand() * roles.length)];
-          const ped = buildKanoCharacter(role, rand() > 0.5 ? 0x0f766e : 0x9a3412, 0x1e40af);
-          ped.group.position.set(sx, 0.18, sz);
-          ped.group.rotation.y = -Math.PI / 2;
-          group.add(ped.group);
-        }
+        const cKey = realCharKeys[Math.floor(rand() * realCharKeys.length)];
+        placeGlb(cKey, sx, sz, -Math.PI / 2, 0.18, 1.0, false);
       }
 
       if (rand() > 0.35) {
-        placeGlb('pole', bx + lo - 0.8, bz - lo + 0.8, rand() > 0.5 ? 0 : Math.PI / 2, 0.18, 1.0);
+        const px = bx + lo - 0.8;
+        const pz = bz - lo + 0.8;
+        placeGlb('pole', px, pz, rand() > 0.5 ? 0 : Math.PI / 2, 0.18, 1.0);
+        addPoleCollider(px, pz, 0.42);
       }
       if (Math.abs(bx) <= 90 && Math.abs(bz) <= 90 && rand() > 0.65) {
-        placeGlb('stop-sign', bx - lo + 0.6, bz + lo - 0.6, Math.PI, 0.18, 1.0);
+        const stx = bx - lo + 0.6;
+        const stz = bz + lo - 0.6;
+        placeGlb('stop-sign', stx, stz, Math.PI, 0.18, 1.0);
+        addPoleCollider(stx, stz, 0.36);
       }
       if (Math.abs(bx) === 30 && Math.abs(bz) === 30) {
-        const officer = buildKarotaOfficer();
-        officer.group.position.set(bx - lo + 1.0, 0.18, bz - lo + 1.0);
-        officer.group.rotation.y = Math.PI / 4;
-        group.add(officer.group);
+        const ox = bx - lo + 1.2;
+        const oz = bz - lo + 1.2;
+        if (!placeGlb('karota-officer', ox, oz, Math.PI / 4, 0.18, 1.0, false)) {
+          const officer = buildKarotaOfficer();
+          officer.group.position.set(ox, 0.18, oz);
+          officer.group.rotation.y = Math.PI / 4;
+          group.add(officer.group);
+          const slot = deferredSlots[deferredSlots.length - 1];
+          if (slot && slot.key === 'karota-officer') slot.fallbackObj = officer.group;
+        }
       }
     }
   }
@@ -1407,10 +1458,168 @@ export function buildKanoWorld(
     clockGate.position.set(0, 0, 120);
     flyGroup.add(clockGate);
 
+    // Kofar Nassarawa Iconic Red-and-White Overhead Portal Arch (matching uploaded Kano flyover photo!)
+    const portalMatWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
+    const portalMatRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62 });
+    const makeKanoPortalArch = (az: number) => {
+      const pg = new THREE.Group();
+      const dy = getFlyoverDeckY(az);
+      // Flanking red pillars seated cleanly on parapets
+      [-hw - 0.18, hw + 0.18].forEach((px) => {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.6), portalMatRed);
+        pillar.position.set(px, dy + 3.1, az);
+        pg.add(pillar);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.5, 1.9), portalMatWhite);
+        cap.position.set(px, dy + 6.45, az);
+        pg.add(cap);
+      });
+      // Elevated white cross-beam clearly above buses/tankers (6.1m deck clearance!)
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 2.2, 1.45, 1.25), portalMatWhite);
+      beam.position.set(0, dy + 6.25, az);
+      pg.add(beam);
+      const redTrim = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 2.3, 0.28, 1.32), portalMatRed);
+      redTrim.position.set(0, dy + 7.02, az);
+      pg.add(redTrim);
+      // Crisp arch label canvas
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 96;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, 512, 96);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(0, 0, 512, 10);
+        ctx.fillRect(0, 86, 512, 10);
+        ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('KOFAR NASSARAWA FLYOVER', 256, 48);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const signMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.25), signMat);
+      front.position.set(0, dy + 6.25, az - 0.66);
+      front.rotation.y = Math.PI;
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.25), signMat);
+      back.position.set(0, dy + 6.25, az + 0.66);
+      pg.add(front, back);
+      flyGroup.add(pg);
+    };
+    makeKanoPortalArch(58);
+    makeKanoPortalArch(182);
+
+    // Warm sodium underpass light strips underneath Zoo Road viaduct (matching uploaded night flyover photos!)
+    const sodiumMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    [82, 110, 146, 174].forEach((sz) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.14, 0.65), sodiumMat);
+      strip.position.set(0, FLYOVER_MAX_Y - FLYOVER_SLAB_THICKNESS - 0.08, sz);
+      flyGroup.add(strip);
+    });
+
     // Iconic Red-and-White Hausa knot-patterned Kano Pedestrian Footbridge (full 6.9m headroom!)
     const footbridge = buildKanoFootbridge();
     footbridge.position.set(0, 0, -86);
     flyGroup.add(footbridge);
+
+    // FLYOVER #2 (EAST — Sabon Gari / Bompai Urban Overpass): User's real `kano_urban_flyover.glb` spanning East-West!
+    const eastOverpassZ = 90;
+    const eastOverpassX = 120;
+    placeGlb('flyover', eastOverpassX, eastOverpassZ, Math.PI / 2, 5.4, 0.56, false, false);
+    // Ground-clearance flanking concrete piers for East Overpass (off the active asphalt lane!)
+    [-8.8, 8.8].forEach((px) => {
+      [-34, 0, 34].forEach((dz) => {
+        const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 5.6, 8), concreteMat);
+        pier.position.set(eastOverpassX + px, 2.8, eastOverpassZ + dz);
+        flyGroup.add(pier);
+        colliders.push({
+          minX: eastOverpassX + px - 0.85,
+          maxX: eastOverpassX + px + 0.85,
+          minZ: eastOverpassZ + dz - 0.85,
+          maxZ: eastOverpassZ + dz + 0.85,
+          maxY: 5.5,
+        });
+      });
+    });
+
+    // FLYOVER #3 (WEST — Dala / Kofar Ruwa Night-Lit Twin-Arch Underpass Overpass)
+    const westX = -120;
+    const westMidZ = 30;
+    const westLen = 116;
+    const westDeckY = 6.2;
+    const westDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78, metalness: 0.25 });
+    const westSteelMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42, metalness: 0.65 });
+    const westAmberMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+    // Overhead bridge box deck spanning East-West over West Avenue (clear 5.7m headroom!)
+    const westDeck = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.85, westLen), westDeckMat);
+    westDeck.position.set(westX, westDeckY, westMidZ);
+    flyGroup.add(westDeck);
+
+    // Side emerald steel parapets + continuous warm sodium night lighting ribbons
+    [-5.15, 5.15].forEach((ox) => {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, westLen), westSteelMat);
+      parapet.position.set(westX + ox, westDeckY + 0.9, westMidZ);
+      flyGroup.add(parapet);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, westLen - 6), westAmberMat);
+      glow.position.set(westX + ox, westDeckY - 0.35, westMidZ);
+      flyGroup.add(glow);
+    });
+
+    // Twin overhead steel arches + cross-ties giving West Flyover a completely distinct silhouette!
+    [-16, 76].forEach((az) => {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.36, 8, 24, Math.PI), westSteelMat);
+      arch.position.set(westX, westDeckY + 0.4, az);
+      flyGroup.add(arch);
+    });
+
+    // Warm sodium underpass ceiling lights + angled concrete piers off the road edges
+    for (let lz = -16; lz <= 76; lz += 18) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 0.55), sodiumMat);
+      lamp.position.set(westX, westDeckY - 0.46, lz);
+      flyGroup.add(lamp);
+      if (Math.abs(lz - 0) > 10 && Math.abs(lz - 60) > 10) {
+        [-8.4, 8.4].forEach((px) => {
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(1.15, westDeckY - 0.4, 1.25), concreteDarkMat);
+          pier.position.set(westX + px, (westDeckY - 0.4) * 0.5, lz);
+          flyGroup.add(pier);
+          colliders.push({
+            minX: westX + px - 0.72,
+            maxX: westX + px + 0.72,
+            minZ: lz - 0.78,
+            maxZ: lz + 0.78,
+            maxY: westDeckY - 0.4,
+          });
+        });
+      }
+    }
+
+    // Elevated overhead crossing bridge banner naming the Kofar Ruwa Night Underpass
+    const wc = document.createElement('canvas');
+    wc.width = 512;
+    wc.height = 80;
+    const wctx = wc.getContext('2d');
+    if (wctx) {
+      wctx.fillStyle = '#064e3b';
+      wctx.fillRect(0, 0, 512, 80);
+      wctx.strokeStyle = '#fde047';
+      wctx.lineWidth = 5;
+      wctx.strokeRect(3, 3, 506, 74);
+      wctx.fillStyle = '#fef08a';
+      wctx.font = '800 30px system-ui, -apple-system, sans-serif';
+      wctx.textAlign = 'center';
+      wctx.textBaseline = 'middle';
+      wctx.fillText('KOFAR RUWA NIGHT UNDERPASS', 256, 42);
+    }
+    const wTex = new THREE.CanvasTexture(wc);
+    wTex.colorSpace = THREE.SRGBColorSpace;
+    const wSignMat = new THREE.MeshBasicMaterial({ map: wTex, side: THREE.DoubleSide });
+    [-26, 86].forEach((sz) => {
+      const ws = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.3), wSignMat);
+      ws.position.set(westX, westDeckY + 1.0, sz);
+      flyGroup.add(ws);
+    });
 
     group.add(flyGroup);
   }
@@ -1572,33 +1781,39 @@ export function buildKanoWorld(
     const tmpCol = new THREE.Color();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
-    if (shopperTransforms.length > 0) {
-      const bodiesInst = new THREE.InstancedMesh(shopperBodyGeo, bodyMat, shopperTransforms.length);
-      const headsInst = new THREE.InstancedMesh(shopperHeadGeo, headMat, shopperTransforms.length);
-      shopperTransforms.forEach((p, i) => {
-        tmpQuat.setFromAxisAngle(upAxis, p.rotY);
-        tmpPos.set(p.x, 0.16 + 0.59 * p.scaleY, p.z);
-        tmpScale.set(1, p.scaleY, 1);
-        tmpMat.compose(tmpPos, tmpQuat, tmpScale);
-        bodiesInst.setMatrixAt(i, tmpMat);
-        tmpCol.setHex(p.bodyCol);
-        bodiesInst.setColorAt(i, tmpCol);
-
-        tmpPos.set(p.x, 0.16 + 1.32 * p.scaleY, p.z);
-        tmpScale.set(1, 1, 1);
-        tmpMat.compose(tmpPos, tmpQuat, tmpScale);
-        headsInst.setMatrixAt(i, tmpMat);
-        tmpCol.setHex(p.headCol);
-        headsInst.setColorAt(i, tmpCol);
+    // Real GLB market stall & character clusters around ALL Top 10 Kano Markets!
+    KANO_TOP_MARKETS.forEach((m, mi) => {
+      const stallSlots = [
+        [m.x - 10.5, m.z - 10.2, 0],
+        [m.x + 10.5, m.z - 10.2, Math.PI],
+        [m.x - 10.5, m.z + 10.2, 0],
+      ];
+      stallSlots.forEach(([sx, sz, rot], si) => {
+        if (isSafeSidewalk(sx, sz) && !(m.id === 'kurmi')) {
+          const stKey = marketKeys[(mi + si) % marketKeys.length];
+          placeGlb(stKey, sx, sz, rot, 0.18, 0.96, true, false);
+        }
       });
-      bodiesInst.instanceMatrix.needsUpdate = true;
-      headsInst.instanceMatrix.needsUpdate = true;
-      if (bodiesInst.instanceColor) bodiesInst.instanceColor.needsUpdate = true;
-      if (headsInst.instanceColor) headsInst.instanceColor.needsUpdate = true;
-      bodiesInst.computeBoundingSphere();
-      headsInst.computeBoundingSphere();
-      group.add(bodiesInst, headsInst);
-    }
+      // Real GLB shoppers & traders standing neatly at each market curb
+      const traderSpots = [
+        [m.x - 8.8, m.z + 8.8],
+        [m.x + 8.8, m.z - 8.8],
+        [m.x + 9.4, m.z + 8.8],
+      ];
+      traderSpots.forEach(([tx, tz], ti) => {
+        if (isSafeSidewalk(tx, tz)) {
+          const cKey = realCharKeys[(mi * 2 + ti) % realCharKeys.length];
+          placeGlb(cKey, tx, tz, rand() * Math.PI * 2, 0.18, 1.0, false, false);
+        }
+      });
+    });
+
+    // Silence unused-var lint for shopperTransforms kept minimal for future instanced density
+    void shopperTransforms;
+    void bodyMat;
+    void headMat;
+    void shopperBodyGeo;
+    void shopperHeadGeo;
 
     if (umbTransforms.length > 0) {
       const canopiesInst = new THREE.InstancedMesh(umbCanopyGeo, canopyMat, umbTransforms.length);
@@ -1712,6 +1927,11 @@ export function buildKanoWorld(
     buildSignalPole(x + xOff, z - 7.8, Math.PI, 'ns');
     buildSignalPole(x + xOff, z + 7.8, Math.PI / 2, 'ew');
     buildSignalPole(x - xOff, z - 7.8, -Math.PI / 2, 'ew');
+    // Solid colliders for all 4 corner traffic light poles
+    addPoleCollider(x - xOff, z + 7.8, 0.42);
+    addPoleCollider(x + xOff, z - 7.8, 0.42);
+    addPoleCollider(x + xOff, z + 7.8, 0.42);
+    addPoleCollider(x - xOff, z - 7.8, 0.42);
   });
 
   [
@@ -1720,117 +1940,13 @@ export function buildKanoWorld(
     placeGlb('cone', cx, cz, 0, 0.02, 1.0);
   });
 
-  // 10. RuffNeck Entertainment High-Resolution Roadside Billboards (Services, Products & Contact)
-  const makeRuffNeckBillboardTex = (variant: number): THREE.CanvasTexture => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const isAlt = variant % 2 === 1;
-      const grad = ctx.createLinearGradient(0, 0, 1024, 512);
-      if (isAlt) {
-        grad.addColorStop(0, '#042f2e');
-        grad.addColorStop(1, '#111827');
-      } else {
-        grad.addColorStop(0, '#140e0a');
-        grad.addColorStop(1, '#26180f');
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 1024, 512);
+  // 10. RuffNeck Entertainment Compressed-WebP Billboards, Roadside Signs, Facade & Terminal Signboards (20 unique campaigns)
+  mountRuffNeckBillboardsAndSigns(group, addPoleCollider, maxAnisotropy);
 
-      // Gold & emerald border frame
-      ctx.lineWidth = 14;
-      ctx.strokeStyle = isAlt ? '#10b981' : '#f59e0b';
-      ctx.strokeRect(14, 14, 996, 484);
+  // 10b. Kano Building, Top 10 Market & Landmark Title Signboards
+  mountKanoBuildingTitles(group, maxAnisotropy);
 
-      // Top brand strip
-      ctx.fillStyle = isAlt ? '#10b981' : '#f59e0b';
-      ctx.fillRect(28, 28, 968, 76);
-      ctx.fillStyle = '#0f0b08';
-      ctx.font = '900 44px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('RUFFNECK ENTERTAINMENT', 512, 68);
-
-      // Subtitle credit
-      ctx.fillStyle = '#fde68a';
-      ctx.font = '700 24px system-ui, -apple-system, sans-serif';
-      ctx.fillText('BY HASSAN ZAKARIYA  •  CAC & SMEDAN CERTIFIED  •  KANO, NIGERIA', 512, 134);
-
-      // Service rows
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#f8fafc';
-      const lines = isAlt
-        ? [
-            '• RuffNeck Learn  &  RuffNeck Exchange Platforms',
-            '• AI Training & Practical Office Automation',
-            '• Digital Marketing, IT Support & Virtual Assistance',
-            '• ATS-Certified CV / Resume  •  Excel Templates',
-          ]
-        : [
-            '• ATS-Certified CV / Resume Writing',
-            '• Microsoft Excel Templates for Office Work',
-            '• Graphics Design & Brand Identity',
-            '• AI Training  •  IT Support  •  RuffNeck Learn',
-          ];
-      lines.forEach((line, idx) => {
-        ctx.font = '800 32px system-ui, -apple-system, sans-serif';
-        ctx.fillText(line, 64, 200 + idx * 54);
-      });
-
-      // Contact footer bar
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(28, 400, 968, 84);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '800 27px system-ui, -apple-system, sans-serif';
-      ctx.fillText('https://ruffneck-entertainment.vercel.app', 512, 426);
-      ctx.fillStyle = '#fde68a';
-      ctx.font = '700 25px system-ui, -apple-system, sans-serif';
-      ctx.fillText('Call / WhatsApp: +234 803 380 7856   •   ruffneckhassan@gmail.com', 512, 462);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = maxAnisotropy;
-    return tex;
-  };
-
-  const bbTexA = makeRuffNeckBillboardTex(0);
-  const bbTexB = makeRuffNeckBillboardTex(1);
-  const bbPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
-  const bbFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
-  [
-    { x: 21.8, z: 34, rotY: 0, tex: bbTexA },
-    { x: -21.8, z: 54, rotY: 0, tex: bbTexB },
-    { x: 11.8, z: -26, rotY: Math.PI, tex: bbTexA },
-    { x: -108, z: -16, rotY: Math.PI / 2, tex: bbTexB },
-    { x: 132, z: -18, rotY: -Math.PI / 2, tex: bbTexA },
-  ].forEach((loc) => {
-    const bbGroup = new THREE.Group();
-    [-2.8, 2.8].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8), bbPostMat);
-      post.position.set(px, 3.4, 0);
-      bbGroup.add(post);
-    });
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.9, 0.36), bbFrameMat);
-    backing.position.y = 6.9;
-    backing.castShadow = true;
-    bbGroup.add(backing);
-    // Double-sided readable billboard face so approaching traffic from either side reads it sharply
-    const faceMat = new THREE.MeshBasicMaterial({ map: loc.tex });
-    const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 4.6), faceMat);
-    frontFace.position.set(0, 6.9, 0.2);
-    const backFace = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 4.6), faceMat);
-    backFace.position.set(0, 6.9, -0.2);
-    backFace.rotation.y = Math.PI;
-    bbGroup.add(frontFace, backFace);
-    bbGroup.position.set(loc.x, 0, loc.z);
-    bbGroup.rotation.y = loc.rotY;
-    group.add(bbGroup);
-  });
-
-  // 11. Fuel Stations (with real Shell Canopy GLB!) & Repair Garages
+  // 11. Roadside Fuel Stations (with real Shell Canopy GLB!) & Off-Road Repair Workshop Bays
   FUEL_STATIONS.forEach((fs) => {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(3.4, 4.4, 28),
@@ -1847,7 +1963,7 @@ export function buildKanoWorld(
     ring.position.set(fs.x, 0.055, fs.z);
     group.add(ring);
 
-    placeGlb('fuel-station', fs.x + 11.5, fs.z, 0, 0.05, 0.72, false);
+    placeGlb('fuel-station', fs.x + 8.5, fs.z, 0, 0.05, 0.68, false);
   });
 
   REPAIR_GARAGES.forEach((rg) => {
@@ -1865,6 +1981,67 @@ export function buildKanoWorld(
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(rg.x, 0.055, rg.z);
     group.add(ring);
+
+    // Mount roadside Mai GYARA workshop bay cleanly behind the parking ring (off asphalt!)
+    const bay = buildRepairWorkshopBay(rg.name.toUpperCase());
+    bay.position.set(rg.x, 0.02, rg.z - 5.2);
+    group.add(bay);
+    // Solid collider for the workshop rear wall/pillars only (keeps parking pad 100% open!)
+    colliders.push({
+      minX: rg.x - 4.4,
+      maxX: rg.x + 4.4,
+      minZ: rg.z - 7.8,
+      maxZ: rg.z - 4.0,
+    });
+  });
+
+  // 11b. Official Keke NAPEP Queue Stops (roadside bays where multiple passengers line up per destination)
+  KEKE_QUEUE_STOPS.forEach((qs) => {
+    const padMatQ = new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 4.1, 24), padMatQ);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(qs.x, 0.055, qs.z);
+    group.add(ring);
+
+    const sc = document.createElement('canvas');
+    sc.width = 512;
+    sc.height = 128;
+    const sctx = sc.getContext('2d');
+    if (sctx) {
+      sctx.fillStyle = '#064e3b';
+      sctx.fillRect(0, 0, 512, 128);
+      sctx.strokeStyle = '#34d399';
+      sctx.lineWidth = 8;
+      sctx.strokeRect(4, 4, 504, 120);
+      sctx.fillStyle = '#fef08a';
+      sctx.font = '900 32px system-ui, -apple-system, sans-serif';
+      sctx.textAlign = 'center';
+      sctx.textBaseline = 'middle';
+      sctx.fillText(`KEKE STOP · ${qs.name.toUpperCase()}`, 256, 42);
+      sctx.fillStyle = '#f8fafc';
+      sctx.font = '700 26px system-ui, -apple-system, sans-serif';
+      sctx.fillText(`QUEUE TO: ${qs.destinationName.toUpperCase()} (₦${qs.farePerPax})`, 256, 90);
+    }
+    const sTex = new THREE.CanvasTexture(sc);
+    sTex.colorSpace = THREE.SRGBColorSpace;
+    const poleMatQ = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.5, metalness: 0.6 });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 6), poleMatQ);
+    post.position.set(qs.x, 1.9, qs.z - 2.6);
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.6, 1.15),
+      new THREE.MeshBasicMaterial({ map: sTex, side: THREE.DoubleSide }),
+    );
+    board.position.set(qs.x, 3.65, qs.z - 2.6);
+    board.rotation.y = qs.rotY;
+    group.add(post, board);
+    addPoleCollider(qs.x, qs.z - 2.6, 0.34);
   });
 
   // 12. Open Horizon — no hard perimeter wall! Traffic & player seamlessly loop through Kano's avenues.
@@ -1891,7 +2068,7 @@ export function buildKanoWorld(
       for (let i = deferredSlots.length - 1; i >= 0; i--) {
         const s = deferredSlots[i];
         if (!lib.has(s.key)) continue;
-        // Skip adding duplicate collider if a fallback box already covered this slot
+        // ALWAYS add a collider if no fallback box collider was previously created for this slot!
         const ok = mountGlb(
           lib,
           s.key,
@@ -1900,7 +2077,7 @@ export function buildKanoWorld(
           s.rotY,
           s.yOffset,
           s.scaleMul,
-          s.addCollider && !bldgSet.has(s.key),
+          s.addCollider && !s.hasFallbackCollider,
           s.allowShadow,
         );
         if (ok) {

@@ -772,90 +772,161 @@ export function buildWheelbarrowPusher(shirtHex = 0x1d4ed8, capHex = 0xf59e0b): 
  */
 export function buildBicycleWithRider(frameHex = 0x0f766e, shirtHex = 0xf8fafc, capHex = 0x15803d): THREE.Group {
   const g = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: frameHex, roughness: 0.38, metalness: 0.65 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: frameHex, roughness: 0.36, metalness: 0.68 });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.24, metalness: 0.85 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.88 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x563420, roughness: 0.78 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.85 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.84 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
   const capMat = new THREE.MeshStandardMaterial({ color: capHex, roughness: 0.82 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff7dc, emissive: 0xfde047, emissiveIntensity: 0.8, roughness: 0.2 });
 
-  // Front & rear spoked-look wheels
-  [-0.58, 0.58].forEach((wz) => {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.032, 7, 16), tireMat);
-    rim.rotation.y = Math.PI / 2;
-    rim.position.set(0, 0.34, wz);
-    g.add(rim);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), chromeMat);
+  // Detailed front & rear wheels with metallic rims, spokes, hubs & curved mudguards
+  [-0.62, 0.62].forEach((wz) => {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.036, 8, 22), tireMat);
+    tire.rotation.y = Math.PI / 2;
+    tire.position.set(0, 0.37, wz);
+    g.add(tire);
+    const alloyRim = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.012, 6, 20), chromeMat);
+    alloyRim.rotation.y = Math.PI / 2;
+    alloyRim.position.set(0, 0.37, wz);
+    g.add(alloyRim);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.09, 10), chromeMat);
     hub.rotation.z = Math.PI / 2;
-    hub.position.set(0, 0.34, wz);
+    hub.position.set(0, 0.37, wz);
     g.add(hub);
+    for (let s = 0; s < 4; s++) {
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.62, 4), chromeMat);
+      spoke.rotation.x = (s * Math.PI) / 4;
+      spoke.position.set(0, 0.37, wz);
+      g.add(spoke);
+    }
+    const fender = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.022, 6, 12, Math.PI * 0.85), frameMat);
+    fender.rotation.y = Math.PI / 2;
+    fender.rotation.z = Math.PI * 0.08;
+    fender.position.set(0, 0.37, wz);
+    g.add(fender);
   });
 
-  // Diamond bicycle frame
-  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 6), frameMat);
+  // Classic heavy-duty roadster diamond frame (like Kano bicycles!)
+  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.88, 8), frameMat);
   topTube.rotation.x = Math.PI / 2;
-  topTube.position.set(0, 0.78, 0.05);
+  topTube.position.set(0, 0.84, 0.06);
   g.add(topTube);
 
-  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.92, 6), frameMat);
+  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.94, 8), frameMat);
   downTube.rotation.x = Math.PI / 3;
-  downTube.position.set(0, 0.58, 0.16);
+  downTube.position.set(0, 0.61, 0.16);
   g.add(downTube);
 
-  const seatTube = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.56, 6), frameMat);
-  seatTube.position.set(0, 0.62, -0.22);
+  const seatTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.6, 8), frameMat);
+  seatTube.position.set(0, 0.65, -0.24);
   seatTube.rotation.x = -0.18;
   g.add(seatTube);
 
-  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.68, 6), chromeMat);
-  fork.position.set(0, 0.66, 0.48);
-  fork.rotation.x = -0.22;
-  g.add(fork);
+  // Rear chainstays & seatstays connecting bottom bracket/seat cluster to rear hub
+  [-0.055, 0.055].forEach((sx) => {
+    const chainstay = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.56, 6), frameMat);
+    chainstay.rotation.x = Math.PI / 2;
+    chainstay.position.set(sx, 0.38, -0.35);
+    g.add(chainstay);
+    const seatstay = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.64, 6), frameMat);
+    seatstay.rotation.x = 0.62;
+    seatstay.position.set(sx, 0.62, -0.44);
+    g.add(seatstay);
+  });
 
-  const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 6), chromeMat);
+  // Rear cargo carrier rack (common in Kano!)
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.44), chromeMat);
+  rack.position.set(0, 0.78, -0.62);
+  g.add(rack);
+
+  // Chainring & crank pedals
+  const chainring = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.025, 12), chromeMat);
+  chainring.rotation.z = Math.PI / 2;
+  chainring.position.set(0.08, 0.38, -0.1);
+  g.add(chainring);
+
+  // Twin front fork blades, stem, swept handlebars, rubber grips & dynamo headlamp
+  [-0.05, 0.05].forEach((fx) => {
+    const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.015, 0.62, 6), chromeMat);
+    blade.position.set(fx, 0.66, 0.53);
+    blade.rotation.x = -0.24;
+    g.add(blade);
+  });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 6), chromeMat);
+  stem.position.set(0, 0.96, 0.46);
+  g.add(stem);
+  const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 8), chromeMat);
   handleBar.rotation.z = Math.PI / 2;
-  handleBar.position.set(0, 1.0, 0.44);
+  handleBar.position.set(0, 1.07, 0.44);
   g.add(handleBar);
+  [-0.29, 0.29].forEach((gx) => {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.11, 6), tireMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(gx, 1.07, 0.44);
+    g.add(grip);
+  });
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 8), lampMat);
+  lamp.rotation.x = Math.PI / 2;
+  lamp.position.set(0, 0.95, 0.56);
+  g.add(lamp);
 
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.28), tireMat);
-  saddle.position.set(0, 0.92, -0.24);
+  // Leather spring saddle
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.075, 0.3), tireMat);
+  saddle.position.set(0, 0.95, -0.26);
   g.add(saddle);
 
-  // Seated Rider firmly gripping handlebars!
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.38, 4, 8), shirtMat);
-  torso.position.set(0, 1.28, -0.1);
-  torso.rotation.x = 0.28;
+  // Seated Hausa rider with realistic posture gripping handlebars firmly
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.24), pantsMat);
+  pelvis.position.set(0, 1.02, -0.24);
+  g.add(pelvis);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.4, 5, 10), shirtMat);
+  torso.position.set(0, 1.34, -0.1);
+  torso.rotation.x = 0.3;
   g.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), skinMat);
-  head.position.set(0, 1.65, 0.04);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 8), skinMat);
+  neck.position.set(0, 1.62, 0.02);
+  g.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), skinMat);
+  head.position.set(0, 1.75, 0.04);
   g.add(head);
 
-  const hula = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.168, 0.11, 10), capMat);
-  hula.position.set(0, 1.77, 0.04);
+  const hula = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.165, 0.11, 12), capMat);
+  hula.position.set(0, 1.87, 0.04);
   g.add(hula);
 
-  [-0.21, 0.21].forEach((ax) => {
-    // Positive X rotation tilts +Y forward toward +Z handlebars
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.58, 6), shirtMat);
-    arm.position.set(ax, 1.21, 0.2);
-    arm.rotation.x = 1.08;
-    g.add(arm);
+  [-0.22, 0.22].forEach((ax) => {
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.34, 8), shirtMat);
+    upperArm.position.set(ax * 1.05, 1.34, 0.08);
+    upperArm.rotation.x = 0.95;
+    g.add(upperArm);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), skinMat);
-    hand.position.set(ax * 1.04, 1.02, 0.44);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.32, 8), skinMat);
+    forearm.position.set(ax * 1.15, 1.16, 0.29);
+    forearm.rotation.x = 1.24;
+    g.add(forearm);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), skinMat);
+    hand.position.set(ax * 1.22, 1.08, 0.44);
     g.add(hand);
 
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.42, 6), pantsMat);
-    thigh.position.set(ax * 0.72, 0.84, -0.02);
-    thigh.rotation.x = 0.85;
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.06, 0.42, 8), pantsMat);
+    thigh.position.set(ax * 0.72, 0.87, -0.06);
+    thigh.rotation.x = 0.92;
     g.add(thigh);
 
-    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.045, 0.44, 6), pantsMat);
-    calf.position.set(ax * 0.74, 0.56, ax > 0 ? 0.14 : -0.04);
-    calf.rotation.x = ax > 0 ? -0.18 : 0.24;
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.046, 0.44, 8), pantsMat);
+    calf.position.set(ax * 0.74, 0.56, ax > 0 ? 0.08 : -0.14);
+    calf.rotation.x = ax > 0 ? -0.12 : 0.22;
     g.add(calf);
+
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.075, 0.2), tireMat);
+    shoe.position.set(ax * 0.74, 0.34, ax > 0 ? 0.14 : -0.14);
+    g.add(shoe);
   });
 
   return g;
@@ -2602,5 +2673,139 @@ export function buildRoadsideTable(kind: 'pepper-table' | 'fruit-table' | 'meat-
 
   return g;
 }
+
+/**
+ * Heavy Nigerian Fuel Tanker / Trailer truck ("Yankee Tanker") with cylindrical
+ * tank barrel, hazard stripes, multi-axle wheels, mirrors, grille, rear ladder & bumper.
+ */
+export function buildFuelTanker(cabHex = 0x16a34a, stripeHex = 0xef4444): THREE.Group {
+  const g = new THREE.Group();
+  const cabMat = new THREE.MeshStandardMaterial({ color: cabHex, roughness: 0.36, metalness: 0.4 });
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.26, metalness: 0.72 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.45, metalness: 0.2 });
+  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.78, metalness: 0.4 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.82 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.14, metalness: 0.85 });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+  // Heavy steel chassis frame (10.4m long)
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.38, 10.2), chassisMat);
+  chassis.position.set(0, 0.74, -0.1);
+  g.add(chassis);
+
+  // Cab forward (+Z front)
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.38, 2.3, 2.35), cabMat);
+  cab.position.set(0, 2.02, 3.85);
+  g.add(cab);
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.95, 0.08), glassMat);
+  windshield.position.set(0, 2.48, 5.02);
+  g.add(windshield);
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.46, 0.42, 0.3), chassisMat);
+  bumper.position.set(0, 0.78, 5.05);
+  g.add(bumper);
+  [-0.85, 0.85].forEach((hx) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.1), headMat);
+    hl.position.set(hx, 1.15, 5.04);
+    g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.1), tailMat);
+    tl.position.set(hx, 0.92, -5.22);
+    g.add(tl);
+  });
+
+  // Cylindrical pressurized fuel tank barrel
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.16, 7.1, 18), tankMat);
+  tank.rotation.x = Math.PI / 2;
+  tank.position.set(0, 2.24, -1.25);
+  g.add(tank);
+
+  // End dome caps
+  [-4.8, 2.3].forEach((cz) => {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.16, 14, 10), tankMat);
+    cap.scale.set(1, 1, 0.36);
+    cap.position.set(0, 2.24, cz);
+    g.add(cap);
+  });
+
+  // High-visibility Kano/NNPC danger stripes wrapping tank
+  [-3.2, -1.25, 0.7].forEach((sz) => {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(1.185, 1.185, 0.42, 18), stripeMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, 2.24, sz);
+    g.add(band);
+  });
+
+  // Top walkway rail & rear access ladder
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 6.2), chassisMat);
+  rail.position.set(0, 3.44, -1.25);
+  g.add(rail);
+  const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.56, 2.4, 0.08), rimMat);
+  ladder.position.set(0, 2.05, -5.18);
+  g.add(ladder);
+
+  // 4 axles × 2 heavy wheels seated flush at y = 0
+  const axleZs = [3.75, 1.15, -2.55, -3.95];
+  axleZs.forEach((az) => {
+    [-1.18, 1.18].forEach((wx) => {
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.42, 14), wheelMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.position.set(wx, 0.56, az);
+      g.add(tire);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.45, 10), rimMat);
+      rim.rotation.z = Math.PI / 2;
+      rim.position.set(wx, 0.56, az);
+      g.add(rim);
+    });
+  });
+
+  return g;
+}
+
+/**
+ * Roadside Mai GYARA Keke Repair Workshop bay (placed strictly OFF the road onto the shoulder!)
+ */
+export function buildRepairWorkshopBay(title = 'MAI GYARA · KEKE REPAIR'): THREE.Group {
+  const g = new THREE.Group();
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.7 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55, metalness: 0.25 });
+  const drumMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.62 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
+
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.14, 6.2), padMat);
+  pad.position.set(0, 0.07, 0);
+  g.add(pad);
+
+  [[-3.8, -2.5], [3.8, -2.5], [-3.8, 2.5], [3.8, 2.5]].forEach(([px, pz]) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.6, 8), pillarMat);
+    p.position.set(px, 1.85, pz);
+    g.add(p);
+  });
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.22, 6.4), roofMat);
+  roof.position.set(0, 3.72, 0);
+  g.add(roof);
+
+  // Spare Keke tires & oil drums stacked at back of bay
+  [-2.8, -1.9, -1.0].forEach((tx, idx) => {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.1, 8, 14), tireMat);
+    tire.position.set(tx, 0.46 + (idx % 2) * 0.14, -2.35);
+    g.add(tire);
+  });
+  [2.1, 2.95].forEach((dx, idx) => {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.95, 10), idx === 0 ? drumMat : roofMat);
+    drum.position.set(dx, 0.6, -2.2);
+    g.add(drum);
+  });
+
+  const tex = makeFasciaTexture(title, 'PUNCTURE · BRAKES · ENGINE · WELDING', '#0c4a6e', '#38bdf8');
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.15, 0.2), new THREE.MeshBasicMaterial({ map: tex }));
+  sign.position.set(0, 4.2, 3.15);
+  g.add(sign);
+
+  return g;
+}
+
 
 

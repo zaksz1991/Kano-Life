@@ -143,12 +143,13 @@ export class KanoAssetLibrary {
     onBatch?: () => void,
   ): Promise<void> {
     const priorityOrder = [
-      'keke-5', 'keke-3', 'man-suit',
+      'keke-5', 'keke-3', 'man-suit', 'keke-female', 'hijab-woman-2',
+      'city_bus', 'truck-box', 'ambulance', 'karota', 'suv-1402', 'bmw', 'kia',
+      'stall-veg', 'stall-meat', 'stall-pots', 'stall-fish',
+      'flyover', 'roadside-bldg', 'kirana', 'mosque', 'mall', 'keke-station', 'fuel-station',
       'ind-a', 'ind-b', 'ind-c', 'ind-d', 'ind-e',
       'sub-d', 'sub-e', 'sub-f', 'sub-g', 'sub-h',
-      'roadside-bldg', 'mosque', 'mall', 'keke-station', 'kirana',
-      'fuel-station', 'tree', 'cow', 'stall-veg', 'stall-meat',
-      'stall-pots', 'stall-fish', 'traffic-light', 'pole', 'stop-sign', 'cone',
+      'tree', 'cow', 'traffic-light', 'pole', 'stop-sign', 'cone',
     ];
     const rank = (k: string) => {
       const i = priorityOrder.indexOf(k);
@@ -161,7 +162,7 @@ export class KanoAssetLibrary {
     const total = allEntries.length;
     let done = this.cache.size;
 
-    const batchSize = 4;
+    const batchSize = 10;
     for (let i = 0; i < remaining.length; i += batchSize) {
       const slice = remaining.slice(i, i + batchSize);
       await Promise.all(
@@ -172,8 +173,8 @@ export class KanoAssetLibrary {
         }),
       );
       onBatch?.();
-      // Yield to the main thread so driving stays smooth on low-end Android phones
-      await new Promise((r) => setTimeout(r, 32));
+      // Brief yield so rendering stays responsive while all user GLBs mount fast
+      await new Promise((r) => setTimeout(r, 12));
     }
   }
 
@@ -263,7 +264,13 @@ export class KanoAssetLibrary {
   public clone(key: string): { group: THREE.Group; animations: THREE.AnimationClip[]; size: THREE.Vector3 } | null {
     const asset = this.cache.get(key);
     if (!asset) return null;
-    const cloned = SkeletonUtils.clone(asset.template) as THREE.Group;
+    let hasSkinned = asset.animations.length > 0;
+    if (!hasSkinned) {
+      asset.template.traverse((obj) => {
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) hasSkinned = true;
+      });
+    }
+    const cloned = (hasSkinned ? SkeletonUtils.clone(asset.template) : asset.template.clone(true)) as THREE.Group;
     return {
       group: cloned,
       animations: asset.animations,

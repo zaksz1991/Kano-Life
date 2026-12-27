@@ -6,6 +6,8 @@ export type PowertrainType = 'PETROL' | 'CNG' | 'ELECTRIC';
 
 export type GameModeId =
   | 'CAREER'
+  | 'MARKET_ROAD_CHALLENGE'
+  | 'KEKE_RACE'
   | 'TIME_ATTACK'
   | 'FUEL_CHALLENGE'
   | 'MATCH_DROP'
@@ -15,6 +17,20 @@ export type GameModeId =
 export type TimeOfDayMode = 'CYCLE' | 'DAWN' | 'DAY' | 'SUNSET' | 'NIGHT';
 
 export type CameraMode = 'CHASE' | 'CLOSE' | 'HIGH' | 'COCKPIT';
+
+export type DriverAvatarId =
+  | 'hausa-man'
+  | 'executive'
+  | 'dan-kano'
+  | 'sabon-gari-bro'
+  | 'zoo-road-captain'
+  | 'dawanau-chief'
+  | 'city-veteran'
+  | 'hijab-woman'
+  | 'keke-female'
+  | 'student-girl';
+
+export type RoadTrafficMode = 'TWO_WAY' | 'ONE_WAY';
 
 export type GameScreen = 'TITLE' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
@@ -100,7 +116,130 @@ export interface AchievementItem {
   target: number;
   rewardCash: number;
   rewardXp: number;
-  metric: 'trips' | 'earnings' | 'level' | 'reputation' | 'vehicles' | 'streak';
+  metric:
+    | 'trips'
+    | 'earnings'
+    | 'level'
+    | 'reputation'
+    | 'vehicles'
+    | 'streak'
+    | 'smoothTrips'
+    | 'nightTrips'
+    | 'distanceKm'
+    | 'driftMeters'
+    | 'paints'
+    | 'respect'
+    | 'days'
+    | 'marriageSavings';
+}
+
+export type RelationshipStage = 'Single' | 'Dating' | 'Engaged' | 'Married';
+
+export type DriverTraitId =
+  | 'trustworthy'
+  | 'good-dresser'
+  | 'introvert'
+  | 'political'
+  | 'stingy'
+  | 'rough-driver'
+  | 'romantic'
+  | 'calm';
+
+export type HealthStatus = 'Healthy' | 'Tired' | 'Sick';
+
+export interface SocialMeters {
+  love: number;
+  trust: number;
+  patience: number;
+  compassion: number;
+  respect: number;
+  joy: number;
+  anger: number;
+  resentment: number;
+  sadness: number;
+  grief: number;
+  stress: number;
+  neighbourTrust: number;
+}
+
+export interface LifeProfilePrefs {
+  partnerName: string;
+  neighbourName: string;
+  friendName: string;
+  footballTeam: string;
+  musicTaste: string;
+  movieChoice: string;
+  religiousTopic: string;
+  gatheringInterest: string;
+  speakerInterest: string;
+}
+
+export interface PersistentNpc {
+  id: string;
+  name: string;
+  role: 'Partner' | 'Neighbour' | 'Friend' | 'Family' | 'Mechanic' | 'Union';
+  trust: number;
+  closeness: number;
+  respect: number;
+  tension: number;
+  lastNote: string;
+}
+
+export interface RelationshipMoment {
+  id: string;
+  day: number;
+  title: string;
+  impactText: string;
+  tone: 'positive' | 'neutral' | 'negative';
+}
+
+export interface SocialStoryChoice {
+  id: string;
+  label: string;
+  hint: string;
+  requiresCash?: number;
+  cashDelta?: number;
+  energyDelta?: number;
+  moodDelta?: number;
+  respectDelta?: number;
+  marriageSavingsDelta?: number;
+  meters?: Partial<SocialMeters>;
+  npcId?: string;
+  npcDelta?: { trust?: number; closeness?: number; respect?: number; tension?: number; note?: string };
+  outcomeText: string;
+}
+
+export interface SocialStory {
+  id: string;
+  title: string;
+  tag: string;
+  description: string;
+  choices: SocialStoryChoice[];
+}
+
+export interface EverydayInteraction {
+  id: string;
+  title: string;
+  subtitle: string;
+  cost: number;
+  energyDelta?: number;
+  moodDelta?: number;
+  respectDelta?: number;
+  marriageSavingsDelta?: number;
+  healStatus?: HealthStatus;
+  meters: Partial<SocialMeters>;
+  npcId?: string;
+  npcNote?: string;
+}
+
+export interface DailyMissionItem {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  rewardCash: number;
+  rewardXp: number;
+  metric: 'trips' | 'smoothTrips' | 'distanceKm' | 'earnings' | 'nightTrips' | 'driftMeters';
 }
 
 export interface DailyExpenses {
@@ -172,6 +311,7 @@ export interface GameSettings {
   ambientVolume: number;
   touchControls: boolean;
   cameraMode: CameraMode;
+  roadTrafficMode?: RoadTrafficMode;
   accessibility: AccessibilitySettings;
 }
 
@@ -188,8 +328,25 @@ export interface GameOverSummary {
   bestScore: number;
 }
 
+export interface ResumeSnapshot {
+  routeId: string;
+  modeId: GameModeId;
+  px: number;
+  pz: number;
+  heading: number;
+  fuel: number;
+  health: number;
+  energy: number;
+  savedAt: string;
+}
+
 export interface CareerSave {
   version: number;
+  playerName: string;
+  playerLocation: string;
+  playerAvatar?: DriverAvatarId;
+  profileSetupDone: boolean;
+  resumeSnapshot: ResumeSnapshot | null;
   cash: number; // banked wallet balance
   scorePoints: number; // lifetime score points (separate from money!)
   bestRunScore: number;
@@ -236,6 +393,23 @@ export interface CareerSave {
   claimedAchievements: string[];
   completedNaijaChallenges: string[];
   activeNaijaCulture: NaijaCulture;
+  // Extended Kano Hustler Real-Life & Relationships (v2 optional backward-compatible)
+  driverTrait?: DriverTraitId;
+  relationshipStage?: RelationshipStage;
+  girlfriendsCount?: number;
+  kidsCount?: number;
+  marriageSavings?: number;
+  weddingTarget?: number;
+  healthStatus?: HealthStatus;
+  sicknessLabel?: string;
+  lifeProfile?: LifeProfilePrefs;
+  socialMeters?: SocialMeters;
+  npcs?: PersistentNpc[];
+  relationshipHistory?: RelationshipMoment[];
+  resolvedStoryIds?: string[];
+  streakSavers?: number;
+  claimedDailyTasks?: string[];
+  weeklyBonusClaimed?: boolean;
   settings: GameSettings;
 }
 
@@ -364,6 +538,19 @@ export interface HudSnapshot {
     passengerName: string;
     destinationName: string;
   };
+  boardingEvent?: null | {
+    id: number;
+    kind: 'ENTERING' | 'DROPPING';
+    passengerName: string;
+    seatLabel: string;
+    destinationName: string;
+    amount?: number;
+  };
+  engineTemp?: number;
+  engineOverheated?: boolean;
+  isResting?: boolean;
+  roadParkedAlert?: null | { secondsLeft: number; fine: number };
+  activeQueueStop?: null | { name: string; destinationName: string; waitingCount: number; bonus: number };
   pendingScenario: LifeScenario | null;
   notification: HudNotification | null;
   activeMission: null | {
@@ -408,6 +595,9 @@ export interface HudSnapshot {
   runTrips: number;
   runCombo: number;
   potholesHit: number;
+  raceCheckpointsHit?: number;
+  racePosition?: number;
+  nextRaceGateDist?: number;
   gameOver: GameOverSummary | null;
 }
 
@@ -423,6 +613,10 @@ export interface EngineDiagnosticsSnapshot {
   pedestrianCount: number;
   pickupCount: number;
   fps: number;
+  drawCalls?: number;
+  triangles?: number;
+  textures?: number;
+  geometries?: number;
   audioUnlocked: boolean;
   gamepadConnected: boolean;
   lastError: string | null;
@@ -435,6 +629,8 @@ export interface GameEngineHandle {
   startRoute(routeId: string): void;
   startMode(modeId: GameModeId): void;
   restartRun(): void;
+  resumeSavedGame(): boolean;
+  saveResumeSnapshot(): void;
   recoverAndResume(): void;
   setTouchInput(partial: { throttle?: number; steer?: number; brake?: number; drift?: boolean }): void;
   honk(): void;
@@ -451,6 +647,9 @@ export interface GameEngineHandle {
   toggleRadioAutoAdvance(): void;
   loadUserAudioFiles(files: FileList | File[]): number;
   cycleCamera(): CameraMode;
+  toggleRestAndCool(): void;
+  consumeSnack(snackId: string): boolean;
+  setRoadTrafficMode(mode: RoadTrafficMode): void;
   getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot;
   dispose(): void;
 }

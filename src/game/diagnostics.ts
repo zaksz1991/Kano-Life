@@ -220,6 +220,28 @@ export function runDiagnostics(
     });
   }
 
+  // 11. GPU Rendering Budget & Draw Calls (real renderer.info metrics only)
+  if (!engineSnap || engineSnap.drawCalls === undefined) {
+    checks.push({
+      id: 'performance',
+      label: 'GPU Draw Calls & Memory',
+      status: 'NOT TESTED',
+      detail: 'WebGL renderer telemetry unavailable in headless environment.',
+    });
+  } else {
+    const dc = engineSnap.drawCalls;
+    const tris = engineSnap.triangles ?? 0;
+    const tex = engineSnap.textures ?? 0;
+    const geos = engineSnap.geometries ?? 0;
+    const status: DiagnosticStatus = engineSnap.fps >= 45 && dc <= 650 ? 'PASS' : engineSnap.fps >= 25 ? 'WARNING' : 'FAIL';
+    checks.push({
+      id: 'performance',
+      label: 'GPU Draw Calls & Memory',
+      status,
+      detail: `${dc} draw calls · ${Math.round(tris / 1000)}k tris · ${tex} textures · ${geos} geometries · ${engineSnap.fps} FPS.`,
+    });
+  }
+
   const overall: DiagnosticStatus = checks.some((c) => c.status === 'FAIL')
     ? 'FAIL'
     : checks.some((c) => c.status === 'WARNING')

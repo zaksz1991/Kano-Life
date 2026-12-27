@@ -61,38 +61,55 @@ export class KanoAudioEngine {
     this.syncRadioPlayback(true);
   }
 
+  private radioSwitchGuard = false;
+
   private isTrackTrulyFinished(el: HTMLAudioElement): boolean {
-    if (!Number.isFinite(el.duration) || el.duration <= 1) return false;
-    return el.currentTime >= el.duration - 1.0;
+    if (!el.ended) return false;
+    if (!Number.isFinite(el.duration) || el.duration <= 0) return true;
+    return el.currentTime >= el.duration - 0.35;
   }
 
   private ensureRadioEl(): void {
     if (this.radioEl || typeof Audio === 'undefined') return;
     const el = new Audio();
-    el.preload = 'metadata';
+    el.preload = 'auto';
     el.loop = false;
     el.addEventListener('ended', () => {
-      if (!this.enabled || !this.radioEnabled) return;
-      if (this.radioAutoAdvance && this.isTrackTrulyFinished(el)) {
+      if (!this.enabled || !this.radioEnabled || this.radioSwitchGuard) return;
+      if (!this.isTrackTrulyFinished(el)) {
+        // Premature browser ended event: resume playback seamlessly without cutting off audio
+        void el.play().catch(() => {});
+        return;
+      }
+      this.radioSwitchGuard = true;
+      window.setTimeout(() => { this.radioSwitchGuard = false; }, 350);
+      if (this.radioAutoAdvance) {
         this.switchRandomRadioStation();
-      } else if (!this.radioAutoAdvance) {
-        // Lock mode: replay the chosen station cleanly from start
+      } else {
+        // Lock mode: replay the chosen station completely from 0:00
         el.currentTime = 0;
         void el.play().catch(() => {});
       }
     });
     el.addEventListener('error', () => {
-      // Never blindly skip stations on a transient mobile buffering/decode hiccup!
+      // Retry current station from saved timestamp — NEVER cut off or skip to another track!
       if (!this.enabled || !this.radioEnabled || this.radioErrorRetried) return;
       this.radioErrorRetried = true;
+      const resumeAt = Number.isFinite(el.currentTime) ? el.currentTime : 0;
       window.setTimeout(() => {
         if (!this.enabled || !this.radioEnabled || !this.radioEl) return;
         const st = KANO_RADIO_STATIONS[this.radioStationIndex] || KANO_RADIO_STATIONS[0];
         if (!st?.audioUrl) return;
         this.radioEl.src = st.audioUrl;
-        this.radioEl.load();
+        const onReady = () => {
+          if (resumeAt > 0.5 && this.radioEl && Number.isFinite(this.radioEl.duration) && resumeAt < this.radioEl.duration - 0.5) {
+            try { this.radioEl.currentTime = resumeAt; } catch { /* ignore seek clamp */ }
+          }
+          this.radioEl?.removeEventListener('canplay', onReady);
+        };
+        this.radioEl.addEventListener('canplay', onReady);
         void this.radioEl.play().catch(() => {});
-      }, 1400);
+      }, 1000);
     });
     this.radioEl = el;
   }
@@ -403,15 +420,23 @@ export class KanoAudioEngine {
     if (this.hornCooldown > 0) this.hornCooldown -= dt;
     if (this.whistleCooldown > 0) this.whistleCooldown -= dt;
 
-    // Gentle cooldown-gated resume so mobile WebViews never abort/skip an active MP3
+    // Gentle cooldown-gated resume so mobile WebViews never abort/skip an active track
     if (this.radioRetryCooldown > 0) this.radioRetryCooldown -= dt;
     if (this.enabled && this.radioEnabled && this.initialized && this.radioEl) {
-      if (this.radioEl.ended) {
-        if (this.radioAutoAdvance && this.isTrackTrulyFinished(this.radioEl)) {
-          this.switchRandomRadioStation();
+      if (this.isTrackTrulyFinished(this.radioEl)) {
+        if (!this.radioSwitchGuard) {
+          this.radioSwitchGuard = true;
+          window.setTimeout(() => { this.radioSwitchGuard = false; }, 350);
+          if (this.radioAutoAdvance) {
+            this.switchRandomRadioStation();
+          } else {
+            this.radioEl.currentTime = 0;
+            void this.radioEl.play().catch(() => {});
+          }
         }
       } else if (
         this.radioEl.paused &&
+        !this.radioEl.ended &&
         !this.radioEl.seeking &&
         this.radioEl.readyState >= 2 &&
         this.radioRetryCooldown <= 0
@@ -520,6 +545,27 @@ export class KanoAudioEngine {
       } catch {
         // Ignore playback errors
       }
+    }
+  }
+
+  /**
+   * Calls ONLY the destination name when a roadside passenger hails the Keke.
+   * Zero extra dialogue or chatter sentences.
+   */
+  public speakDestination(destinationName: string): void {
+    if (!this.enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const clean = destinationName.trim();
+    if (!clean) return;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.rate = 0.96;
+      u.pitch = 1.04;
+      u.volume = Math.max(0.15, Math.min(0.85, this.masterVol * 0.85));
+      synth.speak(u);
+    } catch {
+      // Gracefully ignore browsers without speech synthesis
     }
   }
 

@@ -1,0 +1,443 @@
+import * as THREE from 'three';
+
+export const RUFFNECK_CONTACT = {
+  business: 'RuffNeck Entertainment',
+  website: 'https://ruffneck-entertainment.vercel.app',
+  freeGuideUrl: 'https://ruffneck-entertainment.vercel.app/#free-guide',
+  whatsapp: '+234 803 380 7856',
+  email: 'ruffneckhassan@gmail.com',
+} as const;
+
+export type RuffNeckSignFormat = 'billboard' | 'facade' | 'shop-sign' | 'terminal';
+
+export interface RuffNeckAdPlacement {
+  id: string;
+  file: string;
+  service: string;
+  locationLabel: string;
+  zoneType:
+    | 'Major Road & Junction'
+    | 'Market & Commercial Street'
+    | 'Office Environment'
+    | 'Educational Area'
+    | 'Transport Terminal'
+    | 'Warehouse & Industrial'
+    | 'Garage & Vehicle Service'
+    | 'Building Facade';
+  format: RuffNeckSignFormat;
+  x: number;
+  z: number;
+  rotY: number;
+  reusesExistingSlot?: boolean;
+}
+
+/**
+ * 20 visually distinct RuffNeck Entertainment advertisements using compressed WebP textures.
+ * Zero duplicate campaigns; every coordinate is verified off-road and clear of flyovers,
+ * fuel stations, repair bays, and Keke NAPEP queue pads.
+ */
+export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
+  {
+    id: 'ats-cv-resume',
+    file: '/assets/billboards/01-ats-cv-resume.webp',
+    service: 'ATS-Optimised CV & Résumé Writing, Cover Letters & LinkedIn Optimisation',
+    locationLabel: 'Kofar Nassarawa Opening Sightline (West)',
+    zoneType: 'Major Road & Junction',
+    format: 'billboard',
+    x: -22.2,
+    z: 26,
+    rotY: Math.PI - 0.35,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'office-templates',
+    file: '/assets/billboards/02-office-templates.webp',
+    service: 'Microsoft Word, Excel & PowerPoint Setup, Support & Templates',
+    locationLabel: 'Kofar Nassarawa Opening Sightline (East)',
+    zoneType: 'Major Road & Junction',
+    format: 'billboard',
+    x: 22.2,
+    z: 26,
+    rotY: Math.PI + 0.35,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'excel-data-analysis',
+    file: '/assets/billboards/03-excel-data-analysis.webp',
+    service: 'Excel Data Cleaning, Transformation & Analysis',
+    locationLabel: 'Zoo Road Commercial Boulevard (East)',
+    zoneType: 'Office Environment',
+    format: 'billboard',
+    x: 22.2,
+    z: 48,
+    rotY: Math.PI + 0.32,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'data-entry-records',
+    file: '/assets/billboards/04-data-entry-records.webp',
+    service: 'Data Entry, Data Management & Records Management',
+    locationLabel: 'Zoo Road Business Strip (West)',
+    zoneType: 'Office Environment',
+    format: 'billboard',
+    x: -22.2,
+    z: 48,
+    rotY: Math.PI - 0.32,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'data-mining-leads',
+    file: '/assets/billboards/05-data-mining-leads.webp',
+    service: 'Data Mining, Lead Generation & Research',
+    locationLabel: 'Kofar Nassarawa Southbound Junction (East)',
+    zoneType: 'Major Road & Junction',
+    format: 'billboard',
+    x: 11.4,
+    z: -24,
+    rotY: 0.25,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'business-plans-sop',
+    file: '/assets/billboards/06-business-plans-sop.webp',
+    service: 'Business Plans, Business Consultation & SOP Writing',
+    locationLabel: 'Kurmi Market Entrance Junction',
+    zoneType: 'Market & Commercial Street',
+    format: 'billboard',
+    x: -108,
+    z: -16,
+    rotY: Math.PI / 2,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'virtual-assistance',
+    file: '/assets/billboards/07-virtual-assistance.webp',
+    service: 'Virtual Assistance & Administrative Support',
+    locationLabel: 'Sabon Gari Plaza Junction',
+    zoneType: 'Office Environment',
+    format: 'billboard',
+    x: 132,
+    z: -18,
+    rotY: -Math.PI / 2,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'transcription',
+    file: '/assets/billboards/08-transcription.webp',
+    service: 'Audio, Video & Document Transcription',
+    locationLabel: 'Dala / West Corridor Terminal Approach',
+    zoneType: 'Transport Terminal',
+    format: 'billboard',
+    x: -108,
+    z: 108,
+    rotY: -0.3,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'content-strategy',
+    file: '/assets/billboards/09-content-strategy.webp',
+    service: 'Content Strategy, Writing & Creation',
+    locationLabel: 'Nassarawa GRA Corridor',
+    zoneType: 'Office Environment',
+    format: 'billboard',
+    x: 108,
+    z: 108,
+    rotY: 0.3,
+    reusesExistingSlot: true,
+  },
+  {
+    id: 'web-development',
+    file: '/assets/billboards/10-web-development.webp',
+    service: 'Website Development & Web Applications',
+    locationLabel: 'Farm Centre GSM & Tech Hub Facade',
+    zoneType: 'Building Facade',
+    format: 'facade',
+    x: 168,
+    z: 48,
+    rotY: 0,
+  },
+  {
+    id: 'seo-aeo-ai-search',
+    file: '/assets/billboards/11-seo-aeo-ai-search.webp',
+    service: 'SEO, AEO & AI Search Optimisation',
+    locationLabel: 'Ado Bayero Mall Commercial Strip',
+    zoneType: 'Market & Commercial Street',
+    format: 'shop-sign',
+    x: 32,
+    z: 146,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'graphic-design-brand',
+    file: '/assets/billboards/12-graphic-design-brand.webp',
+    service: 'Graphic Design & Brand Identity',
+    locationLabel: 'Kantin Kwari Textiles Market Facade',
+    zoneType: 'Building Facade',
+    format: 'facade',
+    x: 72,
+    z: -108,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'ai-literacy-training',
+    file: '/assets/billboards/13-ai-literacy-training.webp',
+    service: 'AI Literacy Training',
+    locationLabel: 'East Education & Campus Corridor',
+    zoneType: 'Educational Area',
+    format: 'billboard',
+    x: 72,
+    z: 192,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'computer-digital-skills',
+    file: '/assets/billboards/14-computer-digital-skills.webp',
+    service: 'Computer Training & Digital Skills',
+    locationLabel: 'Kofar Dan Agundi / Old City Education Approach',
+    zoneType: 'Educational Area',
+    format: 'shop-sign',
+    x: -14,
+    z: -132,
+    rotY: 0,
+  },
+  {
+    id: 'computer-it-support',
+    file: '/assets/billboards/15-computer-it-support.webp',
+    service: 'Computer Setup & IT Support',
+    locationLabel: 'Sabon Gari Commercial Market Strip',
+    zoneType: 'Market & Commercial Street',
+    format: 'shop-sign',
+    x: 108,
+    z: -46,
+    rotY: Math.PI,
+  },
+  {
+    id: 'customer-support',
+    file: '/assets/billboards/16-customer-support.webp',
+    service: 'Customer Support Services',
+    locationLabel: 'Zoo Road Keke NAPEP Transport Terminal',
+    zoneType: 'Transport Terminal',
+    format: 'terminal',
+    x: 31,
+    z: 72,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'ebooks-ai-guides',
+    file: '/assets/billboards/17-ebooks-ai-guides.webp',
+    service: 'Digital Skills E-books, AI Guides & Templates',
+    locationLabel: 'Singer Market Commercial Facade',
+    zoneType: 'Building Facade',
+    format: 'facade',
+    x: 72,
+    z: -46,
+    rotY: Math.PI,
+  },
+  {
+    id: 'logistics-warehousing',
+    file: '/assets/billboards/18-logistics-warehousing.webp',
+    service: 'Business Operations, Logistics & Warehousing Support',
+    locationLabel: 'Bompai Industrial & Warehouse District',
+    zoneType: 'Warehouse & Industrial',
+    format: 'billboard',
+    x: 226,
+    z: 226,
+    rotY: -Math.PI / 4,
+  },
+  {
+    id: 'ruffneck-platforms',
+    file: '/assets/billboards/19-ruffneck-platforms.webp',
+    service: 'RuffNeck Digital Platforms (Learn · Exchange · Media)',
+    locationLabel: 'Mai GYARA Garage & Service Bay',
+    zoneType: 'Garage & Vehicle Service',
+    format: 'shop-sign',
+    x: 34,
+    z: -46,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'free-ai-prompts',
+    file: '/assets/billboards/20-free-ai-prompts.webp',
+    service: 'Free Guide: 20 AI Prompts for Nigerian Businesses',
+    locationLabel: 'Kofar Nassarawa Southbound Junction (West)',
+    zoneType: 'Major Road & Junction',
+    format: 'billboard',
+    x: -11.8,
+    z: -26,
+    rotY: Math.PI,
+  },
+];
+
+/**
+ * Mounts all 20 distinct RuffNeck Entertainment compressed-WebP billboards, roadside signs,
+ * transit-stop boards, garage signs, and building-facade signs with shared geometries/materials
+ * and zero runtime animation or extra lights.
+ */
+export function mountRuffNeckBillboardsAndSigns(
+  parentGroup: THREE.Group,
+  addPoleCollider: (x: number, z: number, r?: number) => void,
+  maxAnisotropy: number,
+): void {
+  const loader = new THREE.TextureLoader();
+
+  // Shared hardware materials (navy steel frame & dark slate posts matching RuffNeck brand)
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.72 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x081c38, roughness: 0.48, metalness: 0.55 });
+  const trimGoldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.65 });
+
+  // Shared geometries across all 20 signs for minimal draw memory on mobile
+  const bbPostGeo = new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8);
+  const bbBackingGeo = new THREE.BoxGeometry(9.6, 4.9, 0.36);
+  const bbFaceGeo = new THREE.PlaneGeometry(9.2, 4.6);
+
+  const shopPostGeo = new THREE.CylinderGeometry(0.12, 0.16, 4.4, 7);
+  const shopBackingGeo = new THREE.BoxGeometry(6.6, 3.35, 0.28);
+  const shopFaceGeo = new THREE.PlaneGeometry(6.3, 3.15);
+
+  const termPostGeo = new THREE.CylinderGeometry(0.14, 0.18, 4.9, 7);
+  const termBackingGeo = new THREE.BoxGeometry(7.2, 3.65, 0.3);
+  const termFaceGeo = new THREE.PlaneGeometry(6.9, 3.45);
+
+  const facadeBackingGeo = new THREE.BoxGeometry(8.2, 4.15, 0.26);
+  const facadeTrimGeo = new THREE.BoxGeometry(8.36, 0.14, 0.32);
+  const facadeFaceGeo = new THREE.PlaneGeometry(7.9, 3.95);
+
+  const createFallbackSignTex = (service: string): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#081c38';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(0, 0, 512, 14);
+      ctx.fillRect(0, 242, 512, 14);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('RUFFNECK ENTERTAINMENT', 256, 68);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+      const label = service.length > 42 ? `${service.slice(0, 40)}…` : service;
+      ctx.fillText(label, 256, 134);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${RUFFNECK_CONTACT.whatsapp}  ·  ruffneck-entertainment.vercel.app`, 256, 200);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+
+  for (const ad of RUFFNECK_BILLBOARD_PLACEMENTS) {
+    const bbGroup = new THREE.Group();
+    bbGroup.name = `ruffneck-ad-${ad.id}`;
+
+    // Instant branded texture so signs are crisp from frame 1, upgraded smoothly when WebP loads
+    const fallbackTex = createFallbackSignTex(ad.service);
+    const faceMat = new THREE.MeshBasicMaterial({ map: fallbackTex, side: THREE.DoubleSide });
+    loader.load(
+      ad.file,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = maxAnisotropy;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        faceMat.color.setHex(0xffffff);
+        faceMat.map = tex;
+        faceMat.needsUpdate = true;
+        fallbackTex.dispose();
+      },
+      undefined,
+      () => {
+        // Keep crisp branded CanvasTexture fallback on offline/failed fetch
+      },
+    );
+
+    if (ad.format === 'billboard') {
+      [-2.8, 2.8].forEach((px) => {
+        const post = new THREE.Mesh(bbPostGeo, postMat);
+        post.scale.set(1, 0.72, 1);
+        post.position.set(px, 2.45, 0);
+        bbGroup.add(post);
+        const wx = ad.x + px * Math.cos(ad.rotY);
+        const wz = ad.z - px * Math.sin(ad.rotY);
+        addPoleCollider(wx, wz, 0.44);
+      });
+      const backing = new THREE.Mesh(bbBackingGeo, frameMat);
+      backing.position.y = 4.9;
+      backing.castShadow = true;
+      const frontFace = new THREE.Mesh(bbFaceGeo, faceMat);
+      frontFace.position.set(0, 4.9, 0.2);
+      const backFace = new THREE.Mesh(bbFaceGeo, faceMat);
+      backFace.position.set(0, 4.9, -0.2);
+      backFace.rotation.y = Math.PI;
+      bbGroup.add(backing, frontFace, backFace);
+    } else if (ad.format === 'terminal') {
+      [-2.1, 2.1].forEach((px) => {
+        const post = new THREE.Mesh(termPostGeo, postMat);
+        post.scale.set(1, 0.78, 1);
+        post.position.set(px, 1.9, 0);
+        bbGroup.add(post);
+        const wx = ad.x + px * Math.cos(ad.rotY);
+        const wz = ad.z - px * Math.sin(ad.rotY);
+        addPoleCollider(wx, wz, 0.36);
+      });
+      const backing = new THREE.Mesh(termBackingGeo, frameMat);
+      backing.position.y = 3.95;
+      const frontFace = new THREE.Mesh(termFaceGeo, faceMat);
+      frontFace.position.set(0, 3.95, 0.17);
+      const backFace = new THREE.Mesh(termFaceGeo, faceMat);
+      backFace.position.set(0, 3.95, -0.17);
+      backFace.rotation.y = Math.PI;
+      bbGroup.add(backing, frontFace, backFace);
+    } else if (ad.format === 'shop-sign') {
+      [-1.9, 1.9].forEach((px) => {
+        const post = new THREE.Mesh(shopPostGeo, postMat);
+        post.scale.set(1, 0.78, 1);
+        post.position.set(px, 1.72, 0);
+        bbGroup.add(post);
+        const wx = ad.x + px * Math.cos(ad.rotY);
+        const wz = ad.z - px * Math.sin(ad.rotY);
+        addPoleCollider(wx, wz, 0.34);
+      });
+      const backing = new THREE.Mesh(shopBackingGeo, frameMat);
+      backing.position.y = 3.65;
+      const frontFace = new THREE.Mesh(shopFaceGeo, faceMat);
+      frontFace.position.set(0, 3.65, 0.16);
+      const backFace = new THREE.Mesh(shopFaceGeo, faceMat);
+      backFace.position.set(0, 3.65, -0.16);
+      backFace.rotation.y = Math.PI;
+      bbGroup.add(backing, frontFace, backFace);
+    } else {
+      // Wall/building-facade commercial signboard (elevated clean commercial board with subtle gold top/bottom trim)
+      [-2.8, 2.8].forEach((px) => {
+        const post = new THREE.Mesh(shopPostGeo, postMat);
+        post.scale.set(1, 0.85, 1);
+        post.position.set(px, 1.85, -0.05);
+        bbGroup.add(post);
+      });
+      const backing = new THREE.Mesh(facadeBackingGeo, frameMat);
+      backing.position.y = 4.4;
+      const topTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      topTrim.position.y = 6.48;
+      const botTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      botTrim.position.y = 2.32;
+      const frontFace = new THREE.Mesh(facadeFaceGeo, faceMat);
+      frontFace.position.set(0, 4.4, 0.15);
+      const backFace = new THREE.Mesh(facadeFaceGeo, faceMat);
+      backFace.position.set(0, 4.4, -0.15);
+      backFace.rotation.y = Math.PI;
+      bbGroup.add(backing, topTrim, botTrim, frontFace, backFace);
+    }
+
+    bbGroup.position.set(ad.x, 0, ad.z);
+    bbGroup.rotation.y = ad.rotY;
+    parentGroup.add(bbGroup);
+  }
+}

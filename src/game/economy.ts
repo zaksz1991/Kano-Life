@@ -1,21 +1,28 @@
 import {
   ACHIEVEMENTS,
+  DAILY_MISSIONS,
   NAIJA_CHALLENGES,
   PAINT_FINISHES,
   POWERTRAINS,
   UPGRADE_COSTS,
   VEHICLES,
+  WEEKLY_ALL_THREE_BONUS,
   WEEKLY_CHALLENGES,
   xpRequiredForLevel,
 } from './data';
-import { DAILY_OBLIGATIONS } from './lifeData';
-import { emptyDailyExpenses, getTodayIso } from './storage';
+import { CLINIC_CARE_OPTIONS, DAILY_OBLIGATIONS, EVERYDAY_INTERACTIONS } from './lifeData';
+import { emptyDailyExpenses, getDefaultNpcs, getDefaultSocialMeters, getTodayIso } from './storage';
 import {
   CareerSave,
   DaySettlement,
   EnforcementTicket,
   PowertrainType,
+  RelationshipMoment,
+  RelationshipStage,
   ScenarioChoice,
+  SocialMeters,
+  SocialStory,
+  SocialStoryChoice,
   UpgradeLevels,
 } from './types';
 
@@ -76,6 +83,14 @@ export function getChallengeMetricValue(save: CareerSave, metric: string): numbe
       return save.unlockedVehicles.length;
     case 'streak':
       return save.streakDays;
+    case 'paints':
+      return (save.unlockedPaints || []).length;
+    case 'respect':
+      return Math.round(save.communityRespect);
+    case 'days':
+      return save.dayNumber;
+    case 'marriageSavings':
+      return Math.round(save.marriageSavings ?? 0);
     default:
       return 0;
   }
@@ -620,6 +635,234 @@ export function applyScenarioOutcome(prev: CareerSave, choice: ScenarioChoice): 
       adashiBalance,
       adashiDaysPaid,
       todayExpenses: nextExpenses,
+    },
+  };
+}
+
+function clamp0100(n: number): number {
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+export function applySocialMeterDelta(base: SocialMeters | undefined, delta: Partial<SocialMeters>): SocialMeters {
+  const cur = base ? { ...base } : getDefaultSocialMeters();
+  (Object.keys(delta) as Array<keyof SocialMeters>).forEach((k) => {
+    const val = delta[k];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      cur[k] = clamp0100(cur[k] + val);
+    }
+  });
+  return cur;
+}
+
+function pushRelationshipHistory(
+  prev: CareerSave,
+  title: string,
+  impactText: string,
+  tone: RelationshipMoment['tone'],
+): RelationshipMoment[] {
+  const next: RelationshipMoment = {
+    id: `m-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    day: prev.dayNumber,
+    title: title.slice(0, 80),
+    impactText: impactText.slice(0, 140),
+    tone,
+  };
+  return [next, ...(prev.relationshipHistory || [])].slice(0, 20);
+}
+
+function updateNpcById(
+  prev: CareerSave,
+  npcId: string | undefined,
+  delta: { trust?: number; closeness?: number; respect?: number; tension?: number; note?: string },
+) {
+  const list = prev.npcs && prev.npcs.length > 0 ? prev.npcs : getDefaultNpcs(prev.lifeProfile);
+  if (!npcId) return list;
+  return list.map((npc) => {
+    if (npc.id !== npcId) return npc;
+    return {
+      ...npc,
+      trust: clamp0100(npc.trust + (delta.trust ?? 0)),
+      closeness: clamp0100(npc.closeness + (delta.closeness ?? 0)),
+      respect: clamp0100(npc.respect + (delta.respect ?? 0)),
+      tension: clamp0100(npc.tension + (delta.tension ?? 0)),
+      lastNote: delta.note ? delta.note.slice(0, 120) : npc.lastNote,
+    };
+  });
+}
+
+export function performEverydayInteraction(prev: CareerSave, interactionId: string): TxResult {
+  const act = EVERYDAY_INTERACTIONS.find((a) => a.id === interactionId);
+  if (!act) return { ok: false, reason: 'NOT_FOUND', save: prev };
+  if (prev.cash < act.cost) return { ok: false, reason: 'INSUFFICIENT_CASH', save: prev };
+  const nextMeters = applySocialMeterDelta(prev.socialMeters, act.meters);
+  const nextNpcs = updateNpcById(prev, act.npcId, {
+    trust: act.meters.trust ? Math.sign(act.meters.trust) * 4 : 2,
+    closeness: act.meters.love || act.meters.joy ? 4 : 1,
+    respect: act.meters.respect ? 3 : 0,
+    tension: act.meters.anger && act.meters.anger < 0 ? -4 : 0,
+    note: act.npcNote,
+  });
+  return {
+    ok: true,
+    amount: act.cost,
+    save: {
+      ...prev,
+      cash: prev.cash - act.cost,
+      energy: clamp0100(prev.energy + (act.energyDelta ?? 0)),
+      mood: clamp0100(prev.mood + (act.moodDelta ?? 0)),
+      communityRespect: clamp0100(prev.communityRespect + (act.respectDelta ?? 0)),
+      marriageSavings: (prev.marriageSavings ?? 0) + (act.marriageSavingsDelta ?? 0),
+      socialMeters: nextMeters,
+      npcs: nextNpcs,
+      relationshipHistory: pushRelationshipHistory(prev, act.title, act.subtitle, 'positive'),
+      todayExpenses:
+        act.cost > 0
+          ? { ...prev.todayExpenses, family: prev.todayExpenses.family + act.cost }
+          : prev.todayExpenses,
+    },
+  };
+}
+
+export function visitClinicOrHospital(prev: CareerSave, optionId: string): TxResult {
+  const opt = CLINIC_CARE_OPTIONS.find((o) => o.id === optionId);
+  if (!opt) return { ok: false, reason: 'NOT_FOUND', save: prev };
+  if (prev.cash < opt.cost) return { ok: false, reason: 'INSUFFICIENT_CASH', save: prev };
+  const nextMeters = applySocialMeterDelta(prev.socialMeters, {
+    stress: -opt.stressCut,
+    joy: opt.moodGain > 15 ? 8 : 4,
+    anger: -8,
+  });
+  return {
+    ok: true,
+    amount: opt.cost,
+    save: {
+      ...prev,
+      cash: prev.cash - opt.cost,
+      energy: clamp0100(prev.energy + opt.energyGain),
+      mood: clamp0100(prev.mood + opt.moodGain),
+      healthStatus: opt.healsTo,
+      sicknessLabel: opt.healsTo === 'Healthy' ? '' : prev.sicknessLabel,
+      socialMeters: nextMeters,
+      relationshipHistory: pushRelationshipHistory(prev, opt.name, opt.place, 'positive'),
+      todayExpenses:
+        opt.cost > 0
+          ? { ...prev.todayExpenses, food: prev.todayExpenses.food + opt.cost }
+          : prev.todayExpenses,
+    },
+  };
+}
+
+export function saveTowardMarriage(prev: CareerSave, amount: number): TxResult {
+  const safeAmt = Math.max(0, Math.round(amount));
+  if (safeAmt <= 0 || prev.cash < safeAmt) return { ok: false, reason: 'INSUFFICIENT_CASH', save: prev };
+  const target = prev.weddingTarget ?? 50000;
+  const nextSavings = (prev.marriageSavings ?? 0) + safeAmt;
+  let stage: RelationshipStage = prev.relationshipStage ?? 'Single';
+  if (nextSavings >= target && stage !== 'Married') stage = 'Married';
+  else if (nextSavings >= target * 0.5 && stage === 'Dating') stage = 'Engaged';
+  else if (nextSavings >= target * 0.1 && stage === 'Single') stage = 'Dating';
+  return {
+    ok: true,
+    amount: safeAmt,
+    save: {
+      ...prev,
+      cash: prev.cash - safeAmt,
+      marriageSavings: nextSavings,
+      relationshipStage: stage,
+      mood: clamp0100(prev.mood + 10),
+      communityRespect: clamp0100(prev.communityRespect + 6),
+      socialMeters: applySocialMeterDelta(prev.socialMeters, { love: 6, trust: 8, joy: 6, stress: -4 }),
+      relationshipHistory: pushRelationshipHistory(
+        prev,
+        `Saved ₦${safeAmt.toLocaleString()} for Wedding`,
+        `Goal progress: ₦${nextSavings.toLocaleString()} / ₦${target.toLocaleString()}`,
+        'positive',
+      ),
+      todayExpenses: { ...prev.todayExpenses, savings: prev.todayExpenses.savings + safeAmt },
+    },
+  };
+}
+
+export function resolveSocialStoryChoice(
+  prev: CareerSave,
+  story: SocialStory,
+  choice: SocialStoryChoice,
+): TxResult {
+  if (choice.requiresCash && prev.cash < choice.requiresCash) {
+    return { ok: false, reason: 'INSUFFICIENT_CASH', save: prev };
+  }
+  const cashDelta = choice.cashDelta ?? 0;
+  const nextCash = Math.max(0, prev.cash + cashDelta);
+  const nextMeters = choice.meters ? applySocialMeterDelta(prev.socialMeters, choice.meters) : prev.socialMeters;
+  const nextNpcs = choice.npcDelta ? updateNpcById(prev, choice.npcId, choice.npcDelta) : prev.npcs;
+  const resolved = Array.from(new Set([...(prev.resolvedStoryIds || []), story.id]));
+  const tone: RelationshipMoment['tone'] =
+    (choice.meters?.anger ?? 0) > 8 || (choice.meters?.trust ?? 0) < -4 ? 'negative' : 'positive';
+  return {
+    ok: true,
+    amount: cashDelta,
+    save: {
+      ...prev,
+      cash: nextCash,
+      energy: clamp0100(prev.energy + (choice.energyDelta ?? 0)),
+      mood: clamp0100(prev.mood + (choice.moodDelta ?? 0)),
+      communityRespect: clamp0100(prev.communityRespect + (choice.respectDelta ?? 0)),
+      marriageSavings: (prev.marriageSavings ?? 0) + (choice.marriageSavingsDelta ?? 0),
+      socialMeters: nextMeters,
+      npcs: nextNpcs,
+      resolvedStoryIds: resolved,
+      relationshipHistory: pushRelationshipHistory(prev, story.title, choice.label, tone),
+      todayExpenses:
+        cashDelta < 0
+          ? { ...prev.todayExpenses, family: prev.todayExpenses.family + Math.abs(cashDelta) }
+          : prev.todayExpenses,
+    },
+  };
+}
+
+export function claimDailyTask(prev: CareerSave, taskId: string): TxResult {
+  const claimed = prev.claimedDailyTasks || [];
+  if (claimed.includes(taskId)) return { ok: false, reason: 'ALREADY_CLAIMED', save: prev };
+  const task = DAILY_MISSIONS.find((m) => m.id === taskId);
+  if (!task) return { ok: false, reason: 'NOT_FOUND', save: prev };
+  if (getChallengeMetricValue(prev, task.metric) < task.target) {
+    return { ok: false, reason: 'INCOMPLETE', save: prev };
+  }
+  const { xp, level } = applyXpGain(prev, task.rewardXp);
+  return {
+    ok: true,
+    amount: task.rewardCash,
+    save: {
+      ...prev,
+      cash: prev.cash + task.rewardCash,
+      totalRewardsEarned: prev.totalRewardsEarned + task.rewardCash,
+      scorePoints: prev.scorePoints + task.rewardXp * 2,
+      xp,
+      level,
+      claimedDailyTasks: [...claimed, task.id],
+    },
+  };
+}
+
+export function claimWeeklyAllThreeBonus(prev: CareerSave): TxResult {
+  if (prev.weeklyBonusClaimed) return { ok: false, reason: 'ALREADY_CLAIMED', save: prev };
+  const doneCount = WEEKLY_CHALLENGES.filter((ch) => getChallengeMetricValue(prev, ch.metric) >= ch.target).length;
+  if (doneCount < WEEKLY_ALL_THREE_BONUS.requiredCount) {
+    return { ok: false, reason: 'INCOMPLETE', save: prev };
+  }
+  const { xp, level } = applyXpGain(prev, WEEKLY_ALL_THREE_BONUS.rewardXp);
+  return {
+    ok: true,
+    amount: WEEKLY_ALL_THREE_BONUS.rewardCash,
+    save: {
+      ...prev,
+      cash: prev.cash + WEEKLY_ALL_THREE_BONUS.rewardCash,
+      totalRewardsEarned: prev.totalRewardsEarned + WEEKLY_ALL_THREE_BONUS.rewardCash,
+      scorePoints: prev.scorePoints + WEEKLY_ALL_THREE_BONUS.rewardXp * 2,
+      streakSavers: Math.min(2, (prev.streakSavers ?? 2) + WEEKLY_ALL_THREE_BONUS.streakSavers),
+      xp,
+      level,
+      weeklyBonusClaimed: true,
     },
   };
 }

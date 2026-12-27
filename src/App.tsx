@@ -6,8 +6,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowLeftRight,
   Camera,
   Coffee,
+  Crown,
   Eye,
   EyeOff,
   Fuel,
@@ -24,31 +26,61 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
+  ShoppingBag,
   SkipBack,
   SkipForward,
+  Snowflake,
+  Thermometer,
   Trophy,
   Unlock,
+  User,
+  Users,
   Volume2,
   VolumeX,
   Wrench,
   X,
 } from 'lucide-react';
+import { DriverProfileModal } from './components/DriverProfileModal';
+import type { LeaderboardDisplayRow } from './components/GamePanels';
 import { Minimap } from './components/Minimap';
 import { TouchControls } from './components/TouchControls';
 import { trackEvent } from './game/analytics';
-import { formatNaira, xpRequiredForLevel } from './game/data';
+import { formatNaira, KANO_ROUTES, xpRequiredForLevel } from './game/data';
 import { claimNaijaChallenge } from './game/economy';
 import { KanoRunEngine } from './game/engine';
+import {
+  fetchGlobalStats,
+  fetchTribeTopLeaderboard,
+  incrementGlobalRuns,
+  loadCloudCareerSave,
+  registerPlayerOnce,
+  signInWithGooglePlayer,
+  signOutPlayer,
+  submitCloudLeaderboardScore,
+  subscribeAuth,
+  syncCloudCareerSave,
+  testConnection,
+} from './game/firebase';
 import { getTranslations } from './game/i18n';
-import { KANO_RADIO_STATIONS } from './game/lifeData';
-import { backupAndResetCareerSave, loadCareerSave, saveCareer } from './game/storage';
+import { DRIVE_SNACKS, KANO_RADIO_STATIONS } from './game/lifeData';
+import {
+  backupAndResetCareerSave,
+  getLocalPlayerCount,
+  loadCareerSave,
+  loadLocalLeaderboard,
+  recordLocalLeaderboardEntry,
+  registerLocalPlayerIncrement,
+  saveCareer,
+} from './game/storage';
 import {
   ActivePanel,
   CareerSave,
+  DriverAvatarId,
   GameEngineHandle,
   GameModeId,
   HudSnapshot,
   NaijaCulture,
+  RoadTrafficMode,
 } from './game/types';
 
 // Tier 3 on-demand lazy chunks: keeps initial mobile startup fast
@@ -73,6 +105,7 @@ export default function App() {
   const engineRef = useRef<GameEngineHandle | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [radioPickerOpen, setRadioPickerOpen] = useState(false);
+  const [snackMenuOpen, setSnackMenuOpen] = useState(false);
 
   const [save, setSave] = useState<CareerSave>(() => loadCareerSave());
   const t = getTranslations(save.settings.language);
@@ -153,6 +186,19 @@ export default function App() {
   const [paxExpanded, setPaxExpanded] = useState(false);
   const [loadPct, setLoadPct] = useState(0);
   const [assetsReady, setAssetsReady] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalEdit, setProfileModalEdit] = useState(false);
+  const pendingLaunchRef = useRef<null | (() => void)>(null);
+  const [cloudUser, setCloudUser] = useState<{ uid: string; displayName: string; emailVerified: boolean } | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [localPlayerCount, setLocalPlayerCount] = useState<number>(() => getLocalPlayerCount());
+  const [globalPlayerCount, setGlobalPlayerCount] = useState<number>(0);
+  const [localBoard, setLocalBoard] = useState<LeaderboardDisplayRow[]>(() =>
+    loadLocalLeaderboard().map((e) => ({ ...e })),
+  );
+  const [cloudBoard, setCloudBoard] = useState<LeaderboardDisplayRow[]>([]);
+  const cloudSyncTimerRef = useRef<number | null>(null);
+
   const [settingsSeen, setSettingsSeen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('kano-run-settings-seen') === '1';
@@ -161,13 +207,174 @@ export default function App() {
     }
   });
 
-  const mutateSave = useCallback((mutator: (prev: CareerSave) => CareerSave) => {
-    setSave((prev) => {
-      const next = mutator(prev);
-      saveCareer(next);
-      engineRef.current?.syncSave(next);
-      return next;
+  const totalPlayers = Math.max(localPlayerCount, globalPlayerCount);
+  const combinedLeaderboard = [...cloudBoard, ...localBoard];
+  const hasSavedGame = Boolean(save.resumeSnapshot || save.tripsCompleted > 0 || save.totalEarnings > 0);
+
+  const refreshLeaderboards = useCallback(async () => {
+    try {
+      const [stats, hausa, yoruba, igbo, overall] = await Promise.all([
+        fetchGlobalStats(),
+        fetchTribeTopLeaderboard('Hausa'),
+        fetchTribeTopLeaderboard('Yoruba'),
+        fetchTribeTopLeaderboard('Igbo'),
+        fetchTribeTopLeaderboard(),
+      ]);
+      if (stats) setGlobalPlayerCount(stats.totalPlayers);
+      const map = new Map<string, LeaderboardDisplayRow>();
+      for (const row of [...overall, ...hausa, ...yoruba, ...igbo]) {
+        map.set(row.uid, {
+          id: row.uid,
+          playerName: row.playerName,
+          playerLocation: row.playerLocation,
+          tribe: row.tribe,
+          bestScore: row.bestScore,
+          totalEarnings: row.totalEarnings,
+          tripsCompleted: row.tripsCompleted,
+          rating: row.rating,
+          achievementsCount: row.achievementsCount,
+        });
+      }
+      setCloudBoard(Array.from(map.values()));
+    } catch {
+      // Offline / unconfigured fallback keeps local leaderboard active
+    }
+  }, []);
+
+  // Boot Firebase connection check, auth listener, and one-time leaderboard read
+  useEffect(() => {
+    void testConnection();
+    void refreshLeaderboards();
+    const unsub = subscribeAuth((user) => {
+      if (user) {
+        setCloudUser({
+          uid: user.uid,
+          displayName: user.displayName || 'Driver',
+          emailVerified: user.emailVerified,
+        });
+        if (user.emailVerified) {
+          void (async () => {
+            try {
+              const registered = await registerPlayerOnce(user.uid);
+              if (registered) {
+                const stats = await fetchGlobalStats();
+                if (stats) setGlobalPlayerCount(stats.totalPlayers);
+              }
+              const cloud = await loadCloudCareerSave();
+              if (cloud) {
+                setSave((prev) => {
+                  const merged: CareerSave = {
+                    ...prev,
+                    playerName: prev.playerName || cloud.playerName || user.displayName || '',
+                    playerLocation: prev.playerLocation || cloud.playerLocation || '',
+                    profileSetupDone:
+                      prev.profileSetupDone ||
+                      Boolean((prev.playerName || cloud.playerName) && (prev.playerLocation || cloud.playerLocation)),
+                    cash: Math.max(prev.cash, cloud.cash ?? 0),
+                    scorePoints: Math.max(prev.scorePoints, cloud.scorePoints ?? 0),
+                    bestRunScore: Math.max(prev.bestRunScore, cloud.bestRunScore ?? 0),
+                    totalEarnings: Math.max(prev.totalEarnings, cloud.totalEarnings ?? 0),
+                    tripsCompleted: Math.max(prev.tripsCompleted, cloud.tripsCompleted ?? 0),
+                    level: Math.max(prev.level, cloud.level ?? 1),
+                    dayNumber: Math.max(prev.dayNumber, cloud.dayNumber ?? 1),
+                    claimedAchievements: Array.from(
+                      new Set([...(prev.claimedAchievements || []), ...(cloud.claimedAchievements || [])]),
+                    ),
+                    completedNaijaChallenges: Array.from(
+                      new Set([...(prev.completedNaijaChallenges || []), ...(cloud.completedNaijaChallenges || [])]),
+                    ),
+                    claimedChallenges: Array.from(
+                      new Set([...(prev.claimedChallenges || []), ...(cloud.claimedChallenges || [])]),
+                    ),
+                    resumeSnapshot: prev.resumeSnapshot || cloud.resumeSnapshot || null,
+                  };
+                  saveCareer(merged);
+                  engineRef.current?.syncSave(merged);
+                  return merged;
+                });
+              }
+              void refreshLeaderboards();
+            } catch {
+              // Keep local session alive cleanly on transient network issues
+            }
+          })();
+        }
+      } else {
+        setCloudUser(null);
+      }
     });
+    return () => {
+      unsub();
+      if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
+    };
+  }, [refreshLeaderboards]);
+
+  const scheduleCloudSync = useCallback(
+    (next: CareerSave) => {
+      if (next.playerName) {
+        const updatedLocal = recordLocalLeaderboardEntry(next);
+        setLocalBoard(updatedLocal.map((e) => ({ ...e })));
+      }
+      if (!cloudUser?.emailVerified) return;
+      if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        void Promise.all([syncCloudCareerSave(next), submitCloudLeaderboardScore(next)])
+          .then(() => refreshLeaderboards())
+          .catch(() => {
+            // Silently preserve local save on network failure
+          });
+      }, 2200);
+    },
+    [cloudUser, refreshLeaderboards],
+  );
+
+  const mutateSave = useCallback(
+    (mutator: (prev: CareerSave) => CareerSave) => {
+      setSave((prev) => {
+        const next = mutator(prev);
+        saveCareer(next);
+        engineRef.current?.syncSave(next);
+        if (
+          next.tripsCompleted !== prev.tripsCompleted ||
+          next.scorePoints !== prev.scorePoints ||
+          next.bestRunScore !== prev.bestRunScore ||
+          next.claimedAchievements.length !== prev.claimedAchievements.length ||
+          next.completedNaijaChallenges.length !== prev.completedNaijaChallenges.length ||
+          next.activeNaijaCulture !== prev.activeNaijaCulture ||
+          next.playerName !== prev.playerName ||
+          next.playerLocation !== prev.playerLocation
+        ) {
+          scheduleCloudSync(next);
+        }
+        return next;
+      });
+    },
+    [scheduleCloudSync],
+  );
+
+  const handleSignInGoogle = useCallback(async () => {
+    setCloudBusy(true);
+    try {
+      const user = await signInWithGooglePlayer();
+      if (user && user.emailVerified) {
+        await registerPlayerOnce(user.uid);
+        await syncCloudCareerSave(save);
+        await submitCloudLeaderboardScore(save);
+        await refreshLeaderboards();
+      }
+    } catch {
+      // User closed popup or browser blocked popup
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [refreshLeaderboards, save]);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    try {
+      await signOutPlayer();
+    } catch {
+      // Ignore sign-out errors
+    }
   }, []);
 
   // Keep accessibility attributes synced on <html>
@@ -248,24 +455,75 @@ export default function App() {
 
   const wasPlayingRef = useRef(false);
 
+  const ensureProfileThenRun = (action: () => void) => {
+    if (!save.profileSetupDone || !save.playerName.trim() || !save.playerLocation.trim()) {
+      pendingLaunchRef.current = action;
+      setProfileModalEdit(false);
+      setProfileModalOpen(true);
+      return;
+    }
+    action();
+  };
+
+  const handleProfileSaved = (profile: {
+    name: string;
+    location: string;
+    tribe: NaijaCulture;
+    avatar: DriverAvatarId;
+  }) => {
+    const count = registerLocalPlayerIncrement(profile.name, profile.location);
+    setLocalPlayerCount(count);
+    mutateSave((prev) => ({
+      ...prev,
+      playerName: profile.name,
+      playerLocation: profile.location,
+      activeNaijaCulture: profile.tribe,
+      playerAvatar: profile.avatar,
+      profileSetupDone: true,
+    }));
+    setProfileModalOpen(false);
+    const pending = pendingLaunchRef.current;
+    pendingLaunchRef.current = null;
+    if (pending) {
+      pending();
+    }
+  };
+
   const startGame = () => {
-    setPanel(null);
-    wasPlayingRef.current = false;
-    trackEvent('session_start', { level: save.level, day: save.dayNumber });
-    engineRef.current?.setScreen('PLAYING');
+    ensureProfileThenRun(() => {
+      setPanel(null);
+      wasPlayingRef.current = false;
+      trackEvent('session_start', { level: save.level, day: save.dayNumber });
+      if (cloudUser?.emailVerified) void incrementGlobalRuns().catch(() => {});
+      engineRef.current?.setScreen('PLAYING');
+    });
+  };
+
+  const handleResumeSaved = () => {
+    ensureProfileThenRun(() => {
+      setPanel(null);
+      wasPlayingRef.current = false;
+      trackEvent('session_resume', { level: save.level, day: save.dayNumber });
+      engineRef.current?.resumeSavedGame();
+    });
   };
 
   const handleStartRoute = (routeId: string) => {
-    setPanel(null);
-    wasPlayingRef.current = false;
-    engineRef.current?.startRoute(routeId);
+    ensureProfileThenRun(() => {
+      setPanel(null);
+      wasPlayingRef.current = false;
+      engineRef.current?.startRoute(routeId);
+    });
   };
 
   const handleStartMode = (modeId: GameModeId) => {
-    setPanel(null);
-    wasPlayingRef.current = false;
-    trackEvent('mode_start', { modeId });
-    engineRef.current?.startMode(modeId);
+    ensureProfileThenRun(() => {
+      setPanel(null);
+      wasPlayingRef.current = false;
+      trackEvent('mode_start', { modeId });
+      if (cloudUser?.emailVerified) void incrementGlobalRuns().catch(() => {});
+      engineRef.current?.startMode(modeId);
+    });
   };
 
   const openPanel = (next: ActivePanel) => {
@@ -369,10 +627,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => openPanel('LIFE')}
+                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap font-semibold text-[#f9a8d4]"
+              >
+                My Life
+              </button>
+              <button
+                type="button"
                 onClick={() => openPanel('CHALLENGES')}
                 className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
               >
-                {t.rewards}
+                Missions
               </button>
               <button
                 type="button"
@@ -414,39 +679,117 @@ export default function App() {
             </div>
 
             <div className="flex flex-col sm:items-end gap-2.5 shrink-0">
-              {/* Quick Hausa · Yoruba · Igbo Naija Challenge Strip */}
-              <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
-                {(['Hausa', 'Yoruba', 'Igbo'] as NaijaCulture[]).map((cul) => {
-                  const col = cul === 'Hausa' ? '#10b981' : cul === 'Yoruba' ? '#f59e0b' : '#38bdf8';
-                  const routeId = cul === 'Hausa' ? 'kurmi-rush' : cul === 'Yoruba' ? 'eko-owambe' : 'sabon-gari';
-                  const isActive = (save.activeNaijaCulture || 'Hausa') === cul;
-                  return (
-                    <button
-                      key={cul}
-                      type="button"
-                      disabled={!assetsReady}
-                      onClick={() => {
-                        mutateSave((prev) => ({ ...prev, activeNaijaCulture: cul }));
-                        handleStartRoute(routeId);
-                      }}
-                      className="min-h-[34px] px-3 rounded-lg text-[11px] font-bold border transition-transform active:scale-95 disabled:opacity-50"
-                      style={{
-                        backgroundColor: isActive ? col : 'rgba(20, 14, 10, 0.9)',
-                        borderColor: col,
-                        color: isActive ? '#120d0a' : '#fdf8ef',
-                      }}
-                    >
-                      {cul} Challenge
-                    </button>
-                  );
-                })}
+              {/* Driver Identity & Total Players Counter Strip */}
+              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingLaunchRef.current = null;
+                    setProfileModalEdit(true);
+                    setProfileModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/55 text-[11px] font-semibold text-[#fdf8ef] hover:border-[#f59e0b]"
+                >
+                  <User className="w-3 h-3 text-[#f59e0b]" />
+                  <span className="truncate max-w-[140px]">
+                    {save.playerName ? `${save.playerName} · ${save.playerLocation || 'Kano'}` : 'Set Name & Location'}
+                  </span>
+                </button>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#140e0a]/92 border border-[#10b981]/50 text-[11px] font-mono-num font-bold text-[#6ee7b7]">
+                  <Users className="w-3 h-3 text-[#10b981]" />
+                  <span>{totalPlayers.toLocaleString()} Drivers Played</span>
+                </div>
               </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+
+              {/* Naija Challenge Group (Hausa · Yoruba · Igbo nested under Naija Challenge) */}
+              <div className="rounded-xl bg-[#140e0a]/88 border border-[#f59e0b]/45 px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-[#fde68a]">
+                  <span className="inline-flex items-center gap-1">
+                    <Crown className="w-3 h-3 text-[#f59e0b]" />
+                    Naija Challenge
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openPanel('CHALLENGES')}
+                    className="text-[#38bdf8] hover:underline normal-case tracking-normal"
+                  >
+                    Top 3 Boards →
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
+                  {(['Hausa', 'Yoruba', 'Igbo'] as NaijaCulture[]).map((cul) => {
+                    const col = cul === 'Hausa' ? '#10b981' : cul === 'Yoruba' ? '#f59e0b' : '#38bdf8';
+                    const routeId = cul === 'Hausa' ? 'kurmi-rush' : cul === 'Yoruba' ? 'eko-owambe' : 'sabon-gari';
+                    const isActive = (save.activeNaijaCulture || 'Hausa') === cul;
+                    return (
+                      <button
+                        key={cul}
+                        type="button"
+                        disabled={!assetsReady}
+                        onClick={() => {
+                          mutateSave((prev) => ({ ...prev, activeNaijaCulture: cul }));
+                          handleStartRoute(routeId);
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-transform active:scale-95 disabled:opacity-50"
+                        style={{
+                          backgroundColor: isActive ? col : 'rgba(20, 14, 10, 0.9)',
+                          borderColor: col,
+                          color: isActive ? '#120d0a' : '#fdf8ef',
+                        }}
+                      >
+                        {cul}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Quick Feature Modes: Market Road Challenge · Keke Race · Free Roam · Road Flow */}
+              <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: RoadTrafficMode = (save.settings.roadTrafficMode || 'TWO_WAY') === 'TWO_WAY' ? 'ONE_WAY' : 'TWO_WAY';
+                    engineRef.current?.setRoadTrafficMode(next);
+                    mutateSave((prev) => ({ ...prev, settings: { ...prev.settings, roadTrafficMode: next } }));
+                  }}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/60 text-[10px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors inline-flex items-center gap-1"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  {(save.settings.roadTrafficMode || 'TWO_WAY') === 'ONE_WAY' ? 'Road: One-Way' : 'Road: Two-Way'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => handleStartMode('MARKET_ROAD_CHALLENGE')}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#431407]/90 border border-[#ea580c] text-[10px] font-bold text-[#fed7aa] hover:bg-[#ea580c] hover:text-[#120d0a] transition-colors disabled:opacity-50"
+                >
+                  Market Road
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => handleStartMode('KEKE_RACE')}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#3b0764]/90 border border-[#a855f7] text-[10px] font-bold text-[#e9d5ff] hover:bg-[#a855f7] hover:text-[#120d0a] transition-colors disabled:opacity-50"
+                >
+                  Keke Race
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => handleStartMode('FREE_ROAM')}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#082f49]/90 border border-[#38bdf8] text-[10px] font-bold text-[#bae6fd] hover:bg-[#38bdf8] hover:text-[#120d0a] transition-colors disabled:opacity-50"
+                >
+                  Free Roam
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={!assetsReady}
                   onClick={() => openPanel('MODES')}
-                  className="hud-card inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-4 rounded-xl text-[#f7f2e8] font-semibold text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  className="hud-card inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3.5 rounded-xl text-[#f7f2e8] font-semibold text-xs sm:text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
                 >
                   <Gamepad2 className="w-4 h-4 text-[#f59e0b]" />
                   {t.gameModes}
@@ -455,18 +798,29 @@ export default function App() {
                   type="button"
                   disabled={!assetsReady}
                   onClick={() => openPanel('ROUTES')}
-                  className="hud-card inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-4 rounded-xl text-[#f7f2e8] font-semibold text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  className="hud-card inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3.5 rounded-xl text-[#f7f2e8] font-semibold text-xs sm:text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
                 >
                   <MapPin className="w-4 h-4 text-[#f59e0b]" />
-                  {t.selectRoute}
+                  {KANO_ROUTES.length} Routes
                 </button>
+                {hasSavedGame && (
+                  <button
+                    type="button"
+                    disabled={!assetsReady}
+                    onClick={handleResumeSaved}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-3.5 rounded-xl bg-[#10b981] text-[#120d0a] font-bold text-xs sm:text-sm hover:bg-[#34d399] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    Resume Saved
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!assetsReady}
                   onClick={startGame}
-                  className="btn-cta inline-flex items-center justify-center gap-2.5 px-7 py-3.5 sm:px-8 sm:py-4 rounded-xl font-display text-xl sm:text-2xl font-extrabold tracking-wide disabled:opacity-75 whitespace-nowrap"
+                  className="btn-cta inline-flex items-center justify-center gap-2 px-6 py-3 sm:px-7 sm:py-3.5 rounded-xl font-display text-lg sm:text-2xl font-extrabold tracking-wide disabled:opacity-75 whitespace-nowrap"
                 >
-                  <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+                  <Play className="w-5 h-5 fill-current" />
                   {assetsReady ? t.startDriving : `${t.loadingCity} ${loadPct}%`}
                 </button>
               </div>
@@ -479,7 +833,7 @@ export default function App() {
                 </div>
               )}
               <div className="text-[11px] sm:text-xs text-[#f7f2e8]/80 font-mono-num text-center sm:text-right">
-                Day {save.dayNumber} · {formatNaira(save.cash)} · Lv {save.level} · {save.tripsCompleted} trips
+                Day {save.dayNumber} · {formatNaira(save.cash)} · Lv {save.level} · {save.tripsCompleted} trips · {save.claimedAchievements.length} badges
               </div>
               <div className="text-[10px] sm:text-[11px] text-[#fde68a]/90 text-center sm:text-right">
                 Developed by <span className="font-bold">Hassan Zakariya</span> ·{' '}
@@ -510,12 +864,34 @@ export default function App() {
             }}
           >
             {/* Dedicated Slim Top Ticker Row (never overlaps wallet, buttons, road, or Keke!) */}
-            {(hud.notification ||
+            {(hud.boardingEvent ||
+              hud.notification ||
               hud.lastTripSummary ||
               (hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && hud.screen === 'PLAYING') ||
               (hud.screen === 'PLAYING' && save.tripsCompleted === 0 && !hud.activeJob)) && (
               <div className="w-full flex justify-center pointer-events-none">
-                {hud.notification ? (
+                {hud.boardingEvent ? (
+                  <div
+                    key={hud.boardingEvent.id}
+                    className="max-w-full sm:max-w-[520px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border-2 text-center shadow-lg truncate"
+                    style={{
+                      borderColor: hud.boardingEvent.kind === 'ENTERING' ? '#f59e0b' : '#10b981',
+                    }}
+                  >
+                    <span
+                      className="text-[10px] font-black uppercase mr-1.5"
+                      style={{
+                        color: hud.boardingEvent.kind === 'ENTERING' ? '#fbbf24' : '#34d399',
+                      }}
+                    >
+                      {hud.boardingEvent.kind === 'ENTERING' ? 'ENTERING KEKE' : 'DROPPING OFF'}
+                    </span>
+                    <span className="text-[10px] font-semibold text-white">
+                      {hud.boardingEvent.passengerName} ({hud.boardingEvent.seatLabel}) → {hud.boardingEvent.destinationName}
+                      {hud.boardingEvent.amount ? ` · ${formatNaira(hud.boardingEvent.amount)}` : ''}
+                    </span>
+                  </div>
+                ) : hud.notification ? (
                   <div
                     key={hud.notification.id}
                     className="max-w-full sm:max-w-[520px] px-3 py-1 rounded-lg bg-[#090d16]/96 border border-[#fbbf24] text-center shadow-lg truncate"
@@ -634,6 +1010,15 @@ export default function App() {
                 </button>
               )}
 
+              {/* Keke NAPEP Race Live Checkpoint Pill */}
+              {hud.activeModeId === 'KEKE_RACE' && hud.racePosition !== undefined && (
+                <div className="px-2.5 py-1 rounded-xl bg-[#3b0764]/95 border border-[#c084fc] text-[10px] font-mono-num flex items-center justify-between gap-2 text-[#f3e8ff]">
+                  <span className="font-black text-[#fde047]">POS #{hud.racePosition}</span>
+                  <span>Gate {hud.raceCheckpointsHit ?? 0}</span>
+                  <span>{hud.nextRaceGateDist ?? 0}m</span>
+                </div>
+              )}
+
               {/* Active Mode Timer / Score / Combo Strip */}
               {(hud.modeTimeRemaining !== null || hud.runCombo > 1) && (
                 <div className="hud-card flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[10px] font-mono-num">
@@ -709,6 +1094,18 @@ export default function App() {
               {hud.noParkingAlert && (
                 <div className="sm:hidden px-2.5 py-1 rounded-lg bg-[#7f1d1d]/95 border border-[#ef4444] text-[10px] font-bold text-[#fef08a] animate-pulse">
                   NO PARKING · {hud.noParkingAlert.secondsLeft}s (-₦{hud.noParkingAlert.fine})
+                </div>
+              )}
+
+              {hud.roadParkedAlert && (
+                <div className="sm:hidden px-2.5 py-1 rounded-lg bg-[#7f1d1d]/95 border border-[#fb923c] text-[10px] font-bold text-[#fef08a] animate-pulse">
+                  PARK AT KERB · {hud.roadParkedAlert.secondsLeft}s (Fine ₦{hud.roadParkedAlert.fine})
+                </div>
+              )}
+
+              {hud.activeQueueStop && (
+                <div className="sm:hidden px-2.5 py-1 rounded-lg bg-[#064e3b]/94 border border-[#34d399] text-[10px] font-bold text-[#d1fae5]">
+                  Queue Stop · {hud.activeQueueStop.waitingCount} → {hud.activeQueueStop.destinationName} (+₦{hud.activeQueueStop.bonus})
                 </div>
               )}
 
@@ -880,6 +1277,18 @@ export default function App() {
               {hud.noParkingAlert && (
                 <div className="px-3 py-1.5 rounded-lg bg-[#7f1d1d]/95 border border-[#ef4444] text-[11px] font-bold text-[#fef08a] tracking-wide shadow-lg animate-pulse">
                   NO PARKING · Move in {hud.noParkingAlert.secondsLeft}s (Fine ₦{hud.noParkingAlert.fine})
+                </div>
+              )}
+
+              {hud.roadParkedAlert && (
+                <div className="px-3 py-1.5 rounded-lg bg-[#7f1d1d]/95 border border-[#fb923c] text-[11px] font-bold text-[#fef08a] tracking-wide shadow-lg animate-pulse">
+                  ON ROAD · Park at the kerb! Fine ₦{hud.roadParkedAlert.fine} in {hud.roadParkedAlert.secondsLeft}s
+                </div>
+              )}
+
+              {hud.activeQueueStop && (
+                <div className="px-3 py-1.5 rounded-lg bg-[#064e3b]/94 border border-[#34d399] text-[11px] font-bold text-[#d1fae5] shadow-lg">
+                  {hud.activeQueueStop.name}: {hud.activeQueueStop.waitingCount} queuing → {hud.activeQueueStop.destinationName} (+₦{hud.activeQueueStop.bonus} Full Bonus)
                 </div>
               )}
 
@@ -1117,6 +1526,88 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Compact Engine Cooling, Rest, Quick Snacks & One-Way/Two-Way Strip */}
+              <div className="flex items-center gap-1 mt-1.5 pt-1.5 border-t border-white/10 pointer-events-auto">
+                <button
+                  type="button"
+                  title="Pull over to rest & cool Keke engine"
+                  onClick={() => engineRef.current?.toggleRestAndCool()}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg border text-[9px] sm:text-[10px] font-bold font-mono-num transition-colors ${
+                    hud.isResting
+                      ? 'bg-[#065f46] border-[#34d399] text-[#d1fae5]'
+                      : hud.engineOverheated || (hud.engineTemp ?? 38) >= 82
+                        ? 'bg-[#7f1d1d] border-[#ef4444] text-[#fef08a] animate-pulse'
+                        : 'bg-[#1a130e] border-white/15 text-[#fde68a] hover:border-[#f59e0b]'
+                  }`}
+                >
+                  {hud.isResting ? (
+                    <Snowflake className="w-3 h-3 text-[#6ee7b7]" />
+                  ) : (
+                    <Thermometer className="w-3 h-3" />
+                  )}
+                  <span>
+                    {hud.isResting
+                      ? 'Cooling'
+                      : `${Math.round(hud.engineTemp ?? 38)}°`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  title="Roadside snacks: Pure water, sugarcane, groundnuts, roasted corn"
+                  onClick={() => setSnackMenuOpen((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg border text-[9px] sm:text-[10px] font-bold transition-colors ${
+                    snackMenuOpen
+                      ? 'bg-[#f59e0b] border-[#f59e0b] text-[#120d0a]'
+                      : 'bg-[#1a130e] border-white/15 text-[#fde68a] hover:border-[#f59e0b]'
+                  }`}
+                >
+                  <ShoppingBag className="w-3 h-3" />
+                  <span>Top-up</span>
+                </button>
+                <button
+                  type="button"
+                  title="Toggle One-Way / Two-Way traffic"
+                  onClick={() => {
+                    const next: RoadTrafficMode =
+                      (save.settings.roadTrafficMode || 'TWO_WAY') === 'TWO_WAY' ? 'ONE_WAY' : 'TWO_WAY';
+                    engineRef.current?.setRoadTrafficMode(next);
+                    mutateSave((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, roadTrafficMode: next },
+                    }));
+                  }}
+                  className="inline-flex items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg border border-white/15 bg-[#1a130e] text-[9px] font-bold text-[#7dd3fc] hover:border-[#38bdf8]"
+                >
+                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                  <span>{(save.settings.roadTrafficMode || 'TWO_WAY') === 'ONE_WAY' ? '1W' : '2W'}</span>
+                </button>
+              </div>
+
+              {snackMenuOpen && hud.screen === 'PLAYING' && (
+                <div className="mt-1.5 grid grid-cols-2 gap-1 pointer-events-auto">
+                  {DRIVE_SNACKS.map((sn) => {
+                    const affordable = hud.cash >= sn.cost;
+                    return (
+                      <button
+                        key={sn.id}
+                        type="button"
+                        disabled={!affordable}
+                        onClick={() => {
+                          engineRef.current?.consumeSnack(sn.id);
+                          setSnackMenuOpen(false);
+                        }}
+                        className="px-1.5 py-1 rounded-lg bg-[#1a130e] border border-white/15 hover:border-[#f59e0b] disabled:opacity-40 text-left"
+                      >
+                        <div className="text-[9px] font-bold text-[#fdf8ef] truncate">{sn.name}</div>
+                        <div className="text-[8px] font-mono-num text-[#fde047]">
+                          ₦{sn.cost} · +{sn.energyGain}E
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1478,11 +1969,16 @@ export default function App() {
           save={save}
           activeRouteId={hud.activeRouteId}
           activeModeId={hud.activeModeId}
+          totalPlayers={totalPlayers}
+          leaderboardRows={combinedLeaderboard}
+          cloudSignedIn={Boolean(cloudUser?.emailVerified)}
+          onSignInGoogle={() => void handleSignInGoogle()}
           onStartRoute={handleStartRoute}
           onStartMode={handleStartMode}
           onOpenDiagnostics={() => setPanel('DIAGNOSTICS')}
           onClose={closePanel}
           onMutate={mutateSave}
+          onSetRoadTrafficMode={(mode) => engineRef.current?.setRoadTrafficMode(mode)}
           onResetCareer={handleResetCareer}
         />
 
@@ -1573,6 +2069,25 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+      {/* Driver Name, Location, Tribe & Avatar Setup / Edit Modal */}
+      {profileModalOpen && (
+        <DriverProfileModal
+          initialName={save.playerName}
+          initialLocation={save.playerLocation}
+          initialTribe={save.activeNaijaCulture || 'Hausa'}
+          initialAvatar={save.playerAvatar || 'hausa-man'}
+          isEditMode={profileModalEdit}
+          cloudUserName={cloudUser ? cloudUser.displayName : null}
+          cloudBusy={cloudBusy}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOutGoogle={() => void handleSignOutGoogle()}
+          onSubmit={handleProfileSaved}
+          onClose={() => {
+            pendingLaunchRef.current = null;
+            setProfileModalOpen(false);
+          }}
+        />
       )}
     </div>
   );

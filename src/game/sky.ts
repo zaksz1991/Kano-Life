@@ -63,11 +63,11 @@ export function createAtmosphericSky(): AtmosphericSky {
 
       float fbm(vec2 p) {
         float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 4; i++) {
+        float a = 0.54;
+        for (int i = 0; i < 3; i++) {
           v += a * noise(p);
-          p *= 2.05;
-          a *= 0.5;
+          p *= 2.08;
+          a *= 0.48;
         }
         return v;
       }

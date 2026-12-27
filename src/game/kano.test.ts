@@ -3,6 +3,8 @@ import test from 'node:test';
 import { CORE_ASSET_KEYS, KANO_ASSET_SPECS } from './assets';
 import {
   ACHIEVEMENTS,
+  BLOCK_SIZE,
+  DRIVER_AVATARS,
   GAME_MODES,
   getLocalAreaBumpY,
   isPointInLocalSandArea,
@@ -18,6 +20,8 @@ import {
   WEEKLY_CHALLENGES,
 } from './data';
 import { runDiagnostics } from './diagnostics';
+import { KANO_BUILDING_SIGNS } from './buildingSigns';
+import { RUFFNECK_BILLBOARD_PLACEMENTS, RUFFNECK_CONTACT } from './ruffneckAds';
 import {
   applyEnforcementCharge,
   applyScenarioOutcome,
@@ -26,35 +30,51 @@ import {
   buyKarotaPermit,
   buyStreetFood,
   buyUpgrade,
-  evaluateKarotaTicket,
-  KAROTA_TICKET_LIMIT,
-  settleKarotaArrest,
   claimAchievement,
   claimDailyReward,
+  claimDailyTask,
   claimNaijaChallenge,
+  claimWeeklyAllThreeBonus,
   claimWeeklyChallenge,
   contributeAdashi,
+  evaluateKarotaTicket,
   getDailyRewardAmount,
   getRefuelCost,
   getRepairCost,
+  KAROTA_TICKET_LIMIT,
   payFamilyUpkeep,
   payOwnershipInstallment,
+  performEverydayInteraction,
   purchaseOrSelectPaint,
   purchaseOrSelectPowertrain,
   purchaseOrSelectVehicle,
   refuelVehicle,
   repairVehicle,
+  resolveSocialStoryChoice,
+  saveTowardMarriage,
   settleDay,
+  settleKarotaArrest,
   towAndRecoverVehicle,
+  visitClinicOrHospital,
 } from './economy';
 import { formatPaxHoller, getTranslations, I18N } from './i18n';
-import { DAILY_OBLIGATIONS, KANO_LIFE_SCENARIOS } from './lifeData';
+import {
+  CLINIC_CARE_OPTIONS,
+  DAILY_OBLIGATIONS,
+  DRIVER_TRAITS,
+  EVERYDAY_INTERACTIONS,
+  KANO_LIFE_SCENARIOS,
+  SOCIAL_STORIES,
+} from './lifeData';
 import {
   backupAndResetCareerSave,
   canUseLocalStorage,
   createDefaultSave,
+  getTopThreePlayers,
   loadCareerSave,
   migrateAndSanitizeSave,
+  recordLocalLeaderboardEntry,
+  registerLocalPlayerIncrement,
   SAVE_VERSION,
   saveCareer,
   STORAGE_BACKUP_KEY,
@@ -62,6 +82,9 @@ import {
   StorageLike,
 } from './storage';
 import {
+  FLYOVER_BOULEVARD_Z_MAX,
+  FLYOVER_BOULEVARD_Z_MIN,
+  FLYOVER_CORRIDOR_HALF_W,
   FLYOVER_MAX_Y,
   FLYOVER_SLAB_THICKNESS,
   FLYOVER_Z_END,
@@ -72,6 +95,7 @@ import {
   isPointOnRoad,
   resolveCircleColliderPush,
 } from './world';
+import type { CareerSave } from './types';
 
 function makeMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -322,8 +346,12 @@ test('scenario outcomes respect permit & cash preconditions', () => {
   }
 });
 
-test('all 6 modes, 3 powertrains, and 4 languages (en/ha/yo/ig) are complete', () => {
-  assert.equal(GAME_MODES.length, 6);
+test('all 8 modes (incl. Market Road & Keke Race), 3 powertrains, and 4 languages (en/ha/yo/ig) are complete', () => {
+  assert.equal(GAME_MODES.length, 8);
+  const modeIds = GAME_MODES.map((m) => m.id);
+  assert.ok(modeIds.includes('MARKET_ROAD_CHALLENGE'));
+  assert.ok(modeIds.includes('KEKE_RACE'));
+  assert.ok(modeIds.includes('FREE_ROAM'));
   assert.equal(POWERTRAINS.length, 3);
 
   const baseKeys = Object.keys(I18N.en).sort();
@@ -508,6 +536,212 @@ test('KAROTA capture & police arrest triggers strictly after >3 tickets with cum
   assert.equal(sBroke.charged, 400);
   assert.equal(sBroke.settledByService, true);
   assert.equal(sBroke.save.cash, 0);
+});
+
+test('60 unique Kano & Naija routes exist with valid metadata', () => {
+  assert.equal(KANO_ROUTES.length, 60);
+  const uniqueIds = new Set(KANO_ROUTES.map((r) => r.id));
+  assert.equal(uniqueIds.size, 60);
+  for (const r of KANO_ROUTES) {
+    assert.ok(r.name.length > 0);
+    assert.ok(r.fareMultiplier > 0);
+  }
+});
+
+test('driver profile, resume snapshot sanitization, incremental player counter, and Naija/tribe Top 3 leaderboards', () => {
+  const migrated = migrateAndSanitizeSave({
+    playerName: '  Musa Bello  ',
+    playerLocation: '  Sabon Gari, Kano  ',
+    profileSetupDone: true,
+    activeNaijaCulture: 'Hausa',
+    resumeSnapshot: {
+      modeId: 'MARKET_ROAD_CHALLENGE',
+      routeId: 'kurmi-market',
+      px: 12.5,
+      pz: 45,
+      heading: 1.2,
+      fuel: 80,
+      health: 90,
+      energy: 75,
+      savedAt: '2026-12-26T12:00:00Z',
+    },
+  });
+  assert.equal(migrated.playerName, 'Musa Bello');
+  assert.equal(migrated.playerLocation, 'Sabon Gari, Kano');
+  assert.equal(migrated.profileSetupDone, true);
+  assert.equal(migrated.resumeSnapshot?.modeId, 'MARKET_ROAD_CHALLENGE');
+  assert.equal(migrated.resumeSnapshot?.px, 12.5);
+  assert.equal(migrated.resumeSnapshot?.pz, 45);
+  assert.equal(migrated.resumeSnapshot?.fuel, 80);
+  assert.equal(migrated.resumeSnapshot?.energy, 75);
+
+  // Incremental player counter deduplicates repeat same driver+location while incrementing for new ones
+  const storage = makeMemoryStorage();
+  assert.equal(registerLocalPlayerIncrement('Musa Bello', 'Kano', storage), 1);
+  assert.equal(registerLocalPlayerIncrement('musa bello', 'kano', storage), 1);
+  assert.equal(registerLocalPlayerIncrement('Tunde A.', 'Lagos', storage), 2);
+  assert.equal(registerLocalPlayerIncrement('Chidi O.', 'Enugu', storage), 3);
+
+  // Record 4 players per tribe (12 total) and verify strictly Top 3 per tribe + overall Top 3 across all tribes
+  const sampleDrivers = [
+    { name: 'Hausa 1', loc: 'Kano', tribe: 'Hausa' as const, score: 4200 },
+    { name: 'Hausa 2', loc: 'Kaduna', tribe: 'Hausa' as const, score: 3100 },
+    { name: 'Hausa 3', loc: 'Katsina', tribe: 'Hausa' as const, score: 2500 },
+    { name: 'Hausa 4', loc: 'Zaria', tribe: 'Hausa' as const, score: 900 },
+    { name: 'Yoruba 1', loc: 'Lagos', tribe: 'Yoruba' as const, score: 5000 },
+    { name: 'Yoruba 2', loc: 'Ibadan', tribe: 'Yoruba' as const, score: 3800 },
+    { name: 'Yoruba 3', loc: 'Abeokuta', tribe: 'Yoruba' as const, score: 2100 },
+    { name: 'Yoruba 4', loc: 'Akure', tribe: 'Yoruba' as const, score: 700 },
+    { name: 'Igbo 1', loc: 'Enugu', tribe: 'Igbo' as const, score: 4600 },
+    { name: 'Igbo 2', loc: 'Onitsha', tribe: 'Igbo' as const, score: 2900 },
+    { name: 'Igbo 3', loc: 'Owerri', tribe: 'Igbo' as const, score: 1800 },
+    { name: 'Igbo 4', loc: 'Aba', tribe: 'Igbo' as const, score: 500 },
+  ];
+  let board = recordLocalLeaderboardEntry(createDefaultSave(), storage);
+  for (const d of sampleDrivers) {
+    const s = createDefaultSave();
+    s.playerName = d.name;
+    s.playerLocation = d.loc;
+    s.activeNaijaCulture = d.tribe;
+    s.bestRunScore = d.score;
+    s.scorePoints = d.score;
+    board = recordLocalLeaderboardEntry(s, storage);
+  }
+
+  const topHausa = getTopThreePlayers(board, 'Hausa');
+  const topYoruba = getTopThreePlayers(board, 'Yoruba');
+  const topIgbo = getTopThreePlayers(board, 'Igbo');
+  const topNaija = getTopThreePlayers(board);
+
+  assert.deepEqual(topHausa.map((p) => p.playerName), ['Hausa 1', 'Hausa 2', 'Hausa 3']);
+  assert.deepEqual(topYoruba.map((p) => p.playerName), ['Yoruba 1', 'Yoruba 2', 'Yoruba 3']);
+  assert.deepEqual(topIgbo.map((p) => p.playerName), ['Igbo 1', 'Igbo 2', 'Igbo 3']);
+  assert.deepEqual(topNaija.map((p) => p.playerName), ['Yoruba 1', 'Igbo 1', 'Hausa 1']);
+});
+
+test('30 achievements, daily tasks, weekly all-three bonus, and Kano building title signs', () => {
+  assert.equal(ACHIEVEMENTS.length, 30);
+  assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, 30);
+
+  assert.ok(KANO_BUILDING_SIGNS.length >= 25);
+  assert.equal(new Set(KANO_BUILDING_SIGNS.map((s) => s.id)).size, KANO_BUILDING_SIGNS.length);
+
+  const qualified = {
+    ...createDefaultSave(),
+    tripsCompleted: 10,
+    smoothTrips: 5,
+    distanceKm: 6,
+    totalEarnings: 10000,
+    streakSavers: 1,
+  };
+  const d1 = claimDailyTask(qualified, 'daily-board-5');
+  const d2 = claimDailyTask(d1.save, 'daily-board-5');
+  assert.equal(d1.ok, true);
+  assert.equal(d2.ok, false);
+
+  const b1 = claimWeeklyAllThreeBonus(d1.save);
+  const b2 = claimWeeklyAllThreeBonus(b1.save);
+  assert.equal(b1.ok, true);
+  assert.equal(b2.ok, false);
+  assert.equal(b1.save.streakSavers, 2);
+});
+
+test('real-life Northern hustler systems: traits, clinic/medicine, marriage savings, social stories & 12 meters', () => {
+  assert.ok(DRIVER_TRAITS.length >= 8);
+  assert.ok(CLINIC_CARE_OPTIONS.length >= 3);
+  assert.ok(EVERYDAY_INTERACTIONS.length >= 10);
+  assert.ok(SOCIAL_STORIES.length >= 6);
+
+  let s: CareerSave = {
+    ...createDefaultSave(),
+    cash: 60000,
+    energy: 30,
+    mood: 40,
+    healthStatus: 'Sick',
+    sicknessLabel: 'Malaria fever',
+    relationshipStage: 'Single',
+    weddingTarget: 50000,
+  };
+
+  // Clinic visit clears sickness and lowers stress
+  const clinic = visitClinicOrHospital(s, 'clinic-drip');
+  assert.equal(clinic.ok, true);
+  assert.equal(clinic.save.healthStatus, 'Healthy');
+  assert.equal(clinic.save.sicknessLabel, '');
+  assert.ok(clinic.save.energy > s.energy);
+  s = clinic.save;
+
+  // Marriage savings advances Single -> Dating -> Married
+  const m1 = saveTowardMarriage(s, 6000);
+  assert.equal(m1.ok, true);
+  assert.equal(m1.save.relationshipStage, 'Dating');
+  const m2 = saveTowardMarriage(m1.save, 45000);
+  assert.equal(m2.ok, true);
+  assert.equal(m2.save.relationshipStage, 'Married');
+  s = m2.save;
+
+  // Everyday interaction & social story update 12 meters (all 0..100), NPCs, and history
+  const act = performEverydayInteraction(s, 'genuine-apology');
+  assert.equal(act.ok, true);
+  assert.ok((act.save.relationshipHistory || []).length >= 2);
+  s = act.save;
+
+  const story = SOCIAL_STORIES[0];
+  const stRes = resolveSocialStoryChoice(s, story, story.choices[0]);
+  assert.equal(stRes.ok, true);
+  assert.ok((stRes.save.resolvedStoryIds || []).includes(story.id));
+  const meters = stRes.save.socialMeters!;
+  for (const val of Object.values(meters)) {
+    assert.ok(val >= 0 && val <= 100, `Meter out of bounds: ${val}`);
+  }
+
+  // Older save without new life fields migrates safely with full defaults
+  const old = migrateAndSanitizeSave({ cash: 500, socialMeters: { anger: 999, trust: -50 } });
+  assert.equal(old.socialMeters?.anger, 100);
+  assert.equal(old.socialMeters?.trust, 0);
+  assert.equal(old.streakSavers, 2);
+  assert.ok((old.npcs || []).length >= 4);
+});
+
+test('driver avatars are 70% male and every glbKey exists in KANO_ASSET_SPECS', () => {
+  const maleCount = DRIVER_AVATARS.filter((a) => a.gender === 'Male').length;
+  const femaleCount = DRIVER_AVATARS.filter((a) => a.gender === 'Female').length;
+  assert.equal(maleCount, 7);
+  assert.equal(femaleCount, 3);
+  assert.equal(Math.round((maleCount / DRIVER_AVATARS.length) * 100), 70);
+  for (const av of DRIVER_AVATARS) {
+    assert.ok(KANO_ASSET_SPECS[av.glbKey], `Missing GLB spec for avatar ${av.id}: ${av.glbKey}`);
+  }
+});
+
+test('commercial readiness: 20 unique RuffNeck billboards, contact details, flyover-safe signboards & endless 720m road loop', () => {
+  assert.equal(RUFFNECK_BILLBOARD_PLACEMENTS.length, 20);
+  const ids = new Set(RUFFNECK_BILLBOARD_PLACEMENTS.map((a) => a.id));
+  assert.equal(ids.size, 20);
+  assert.ok(RUFFNECK_CONTACT.website.startsWith('https://ruffneck-entertainment.vercel.app'));
+  assert.ok(RUFFNECK_CONTACT.whatsapp.includes('+234 803 380 7856'));
+  assert.ok(RUFFNECK_CONTACT.email.includes('ruffneckhassan@gmail.com'));
+
+  // Every RuffNeck billboard & roadside Kano sign inside the flyover boulevard Z band must clear flanking service roads
+  for (const ad of RUFFNECK_BILLBOARD_PLACEMENTS) {
+    if (ad.z >= FLYOVER_BOULEVARD_Z_MIN && ad.z <= FLYOVER_BOULEVARD_Z_MAX) {
+      assert.ok(
+        Math.abs(ad.x) > FLYOVER_CORRIDOR_HALF_W,
+        `Billboard ${ad.id} overlaps flyover/service corridor at (${ad.x}, ${ad.z})`,
+      );
+    }
+  }
+  for (const sign of KANO_BUILDING_SIGNS) {
+    if (sign.z >= FLYOVER_BOULEVARD_Z_MIN && sign.z <= FLYOVER_BOULEVARD_Z_MAX) {
+      assert.ok(
+        Math.abs(sign.x) > FLYOVER_CORRIDOR_HALF_W,
+        `Sign ${sign.id} overlaps flyover/service corridor at (${sign.x}, ${sign.z})`,
+      );
+    }
+  }
+
+  // Endless road loop span (720m) must remain an exact multiple of BLOCK_SIZE (60m)
+  assert.equal(720 % BLOCK_SIZE, 0);
 });
 
 

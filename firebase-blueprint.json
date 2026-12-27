@@ -1,0 +1,238 @@
+{
+  "entities": {
+    "GlobalStats": {
+      "title": "GlobalStats",
+      "description": "Aggregate public player counter incremented strictly once per unique registered player.",
+      "type": "object",
+      "properties": {
+        "totalPlayers": {
+          "type": "integer",
+          "description": "Total unique registered players who have played Kano Run."
+        },
+        "totalRuns": {
+          "type": "integer",
+          "description": "Cumulative completed runs across all players."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last counter update."
+        }
+      },
+      "required": ["totalPlayers", "updatedAt"]
+    },
+    "PlayerRegistration": {
+      "title": "PlayerRegistration",
+      "description": "Immutable one-time registration sentinel proving a player incremented totalPlayers once.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player registered."
+        }
+      },
+      "required": ["uid", "registeredAt"]
+    },
+    "UserProfileSave": {
+      "title": "UserProfileSave",
+      "description": "Private owner-only career save, achievements, driver identity, and resumable session snapshot.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "playerName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Driver display name entered by the player."
+        },
+        "playerLocation": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Driver city, LGA, or neighborhood label."
+        },
+        "activeNaijaCulture": {
+          "type": "string",
+          "enum": ["Hausa", "Yoruba", "Igbo"],
+          "description": "Selected tribe series under Naija Challenge."
+        },
+        "cash": {
+          "type": "number",
+          "description": "Current wallet cash balance (non-negative)."
+        },
+        "scorePoints": {
+          "type": "integer",
+          "description": "Lifetime cumulative score points."
+        },
+        "bestRunScore": {
+          "type": "integer",
+          "description": "Best single-run high score."
+        },
+        "totalEarnings": {
+          "type": "number",
+          "description": "Lifetime cumulative fare earnings."
+        },
+        "tripsCompleted": {
+          "type": "integer",
+          "description": "Total passenger trips delivered."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current driver level."
+        },
+        "reputation": {
+          "type": "number",
+          "description": "Average passenger rating from 1.0 to 5.0."
+        },
+        "dayNumber": {
+          "type": "integer",
+          "description": "Current career day number."
+        },
+        "claimedAchievements": {
+          "type": "array",
+          "description": "IDs of claimed driver achievements (bounded list <= 50)."
+        },
+        "completedNaijaChallenges": {
+          "type": "array",
+          "description": "IDs of completed Naija Challenge missions (bounded list <= 50)."
+        },
+        "claimedChallenges": {
+          "type": "array",
+          "description": "IDs of claimed weekly challenges (bounded list <= 50)."
+        },
+        "saveJson": {
+          "type": "object",
+          "description": "Compact resumable career save state map (strictly owner-private)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud save."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "playerLocation",
+        "activeNaijaCulture",
+        "cash",
+        "scorePoints",
+        "bestRunScore",
+        "totalEarnings",
+        "tripsCompleted",
+        "level",
+        "reputation",
+        "dayNumber",
+        "claimedAchievements",
+        "completedNaijaChallenges",
+        "claimedChallenges",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII high score record ranked per tribe (Hausa, Yoruba, Igbo) and overall Naija top 3.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "playerName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Public driver display name."
+        },
+        "playerLocation": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Public city or LGA label (never a street address)."
+        },
+        "tribe": {
+          "type": "string",
+          "enum": ["Hausa", "Yoruba", "Igbo"],
+          "description": "Tribe category under Naija Challenge."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Best verified run/career score for ranking."
+        },
+        "totalEarnings": {
+          "type": "number",
+          "description": "Cumulative fare earnings."
+        },
+        "tripsCompleted": {
+          "type": "integer",
+          "description": "Total completed passenger deliveries."
+        },
+        "rating": {
+          "type": "number",
+          "description": "Driver star rating (1.0 to 5.0)."
+        },
+        "achievementsCount": {
+          "type": "integer",
+          "description": "Number of unlocked/claimed achievements."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest score submission."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "playerLocation",
+        "tribe",
+        "bestScore",
+        "totalEarnings",
+        "tripsCompleted",
+        "rating",
+        "achievementsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/stats/{statId}": {
+      "schema": { "$ref": "#/entities/GlobalStats" },
+      "description": "Single public global counter document at /stats/global."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerRegistration" },
+      "description": "One-time registration sentinel document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileSave" },
+      "description": "Private owner-only driver profile, achievements, and resumable saved game."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public tribe-tagged high scores for Hausa, Yoruba, Igbo top 3 and Naija overall top 3."
+    }
+  }
+}

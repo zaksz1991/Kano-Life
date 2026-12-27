@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { Coffee, Heart, ShieldCheck, Sunrise, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Coffee,
+  Heart,
+  ShieldCheck,
+  Stethoscope,
+  Sunrise,
+  Users,
+  X,
+} from 'lucide-react';
 import { formatNaira } from '../game/data';
 import {
   buyKarotaPermit,
@@ -7,14 +15,31 @@ import {
   contributeAdashi,
   payFamilyUpkeep,
   payOwnershipInstallment,
+  performEverydayInteraction,
+  resolveSocialStoryChoice,
+  saveTowardMarriage,
   settleDay,
+  visitClinicOrHospital,
 } from '../game/economy';
 import {
+  CLINIC_CARE_OPTIONS,
   DAILY_OBLIGATIONS,
+  DRIVER_TRAITS,
+  EVERYDAY_INTERACTIONS,
   getCareerTitle,
+  PROFILE_PREF_OPTIONS,
+  SOCIAL_STORIES,
   STREET_FOOD_MENU,
 } from '../game/lifeData';
-import { CareerSave, DaySettlement } from '../game/types';
+import { getDefaultLifeProfile, getDefaultNpcs, getDefaultSocialMeters } from '../game/storage';
+import {
+  CareerSave,
+  DaySettlement,
+  DriverTraitId,
+  LifeProfilePrefs,
+  RelationshipStage,
+  SocialMeters,
+} from '../game/types';
 
 interface LifePanelProps {
   save: CareerSave;
@@ -24,7 +49,22 @@ interface LifePanelProps {
   onNewMorning: () => void;
 }
 
-type LifeTab = 'NEEDS' | 'BILLS' | 'DAY_END';
+type LifeTab = 'NEEDS' | 'PEOPLE' | 'BILLS' | 'DAY_END';
+
+const METER_CONFIG: Array<{ key: keyof SocialMeters; label: string; color: string }> = [
+  { key: 'love', label: 'Love / affection', color: '#ec4899' },
+  { key: 'trust', label: 'Trust', color: '#10b981' },
+  { key: 'patience', label: 'Patience', color: '#38bdf8' },
+  { key: 'compassion', label: 'Compassion', color: '#22c55e' },
+  { key: 'respect', label: 'Respect', color: '#f59e0b' },
+  { key: 'joy', label: 'Joy', color: '#eab308' },
+  { key: 'anger', label: 'Anger', color: '#ef4444' },
+  { key: 'resentment', label: 'Resentment', color: '#f97316' },
+  { key: 'sadness', label: 'Sadness', color: '#6366f1' },
+  { key: 'grief', label: 'Grief', color: '#94a3b8' },
+  { key: 'stress', label: 'Stress', color: '#fb7185' },
+  { key: 'neighbourTrust', label: 'Neighbour trust', color: '#14b8a6' },
+];
 
 export function LifePanel({
   save,
@@ -35,6 +75,29 @@ export function LifePanel({
 }: LifePanelProps) {
   const [tab, setTab] = useState<LifeTab>('NEEDS');
   const [settlement, setSettlement] = useState<DaySettlement | null>(null);
+  const [storyFeedback, setStoryFeedback] = useState<string | null>(null);
+  const [profileSavedFlash, setProfileSavedFlash] = useState(false);
+
+  const profileDefaults = save.lifeProfile || getDefaultLifeProfile();
+  const [driverNameDraft, setDriverNameDraft] = useState(save.playerName || '');
+  const [prefsDraft, setPrefsDraft] = useState<LifeProfilePrefs>({ ...profileDefaults });
+
+  const meters = save.socialMeters || getDefaultSocialMeters();
+  const npcs = save.npcs && save.npcs.length > 0 ? save.npcs : getDefaultNpcs(profileDefaults);
+  const history = save.relationshipHistory || [];
+  const relStage: RelationshipStage = save.relationshipStage || 'Single';
+  const girlfriendsCount = save.girlfriendsCount ?? 0;
+  const kidsCount = save.kidsCount ?? 0;
+  const marriageSavings = save.marriageSavings ?? 0;
+  const weddingTarget = save.weddingTarget ?? 50000;
+  const marriagePct = Math.min(100, Math.round((marriageSavings / weddingTarget) * 100));
+  const healthStatus = save.healthStatus || (save.energy <= 20 ? 'Tired' : 'Healthy');
+
+  const activeStory = useMemo(() => {
+    const resolved = save.resolvedStoryIds || [];
+    const next = SOCIAL_STORIES.find((s) => !resolved.includes(s.id));
+    return next || SOCIAL_STORIES[0];
+  }, [save.resolvedStoryIds]);
 
   const rank = getCareerTitle(save.level);
   const exp = save.todayExpenses;
@@ -43,24 +106,24 @@ export function LifePanel({
   const ownershipPaid = Math.max(0, DAILY_OBLIGATIONS.starterKekeTotal - save.kekeOwnershipBalance);
   const ownershipPct = Math.round((ownershipPaid / DAILY_OBLIGATIONS.starterKekeTotal) * 100);
 
-  const handleFood = (cost: number, energyGain: number, moodGain: number) => {
-    onMutate((prev) => buyStreetFood(prev, cost, energyGain, moodGain).save);
-  };
-
-  const handlePayFamily = () => {
-    onMutate((prev) => payFamilyUpkeep(prev).save);
-  };
-
-  const handlePayAdashi = () => {
-    onMutate((prev) => contributeAdashi(prev).save);
-  };
-
-  const handlePayOwnership = () => {
-    onMutate((prev) => payOwnershipInstallment(prev).save);
-  };
-
-  const handleBuyPermit = () => {
-    onMutate((prev) => buyKarotaPermit(prev).save);
+  const handleSaveProfile = () => {
+    const cleanedName = driverNameDraft.trim().slice(0, 40);
+    onMutate((prev) => {
+      const updatedNpcs = (prev.npcs && prev.npcs.length > 0 ? prev.npcs : getDefaultNpcs(prefsDraft)).map((n) => {
+        if (n.id === 'partner') return { ...n, name: prefsDraft.partnerName.trim() || 'Aisha' };
+        if (n.id === 'neighbour') return { ...n, name: prefsDraft.neighbourName.trim() || 'Malam Musa' };
+        if (n.id === 'friend') return { ...n, name: prefsDraft.friendName.trim() || 'Sani' };
+        return n;
+      });
+      return {
+        ...prev,
+        playerName: cleanedName || prev.playerName,
+        lifeProfile: { ...prefsDraft },
+        npcs: updatedNpcs,
+      };
+    });
+    setProfileSavedFlash(true);
+    window.setTimeout(() => setProfileSavedFlash(false), 1800);
   };
 
   const handleEndDay = () => {
@@ -76,32 +139,33 @@ export function LifePanel({
       aria-modal="true"
       aria-labelledby="life-panel-title"
     >
-      <div className="w-full sm:max-w-2xl max-h-[88dvh] sm:max-h-[84dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[#160f0b] border border-[var(--border-hairline)] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
+      <div className="w-full sm:max-w-2xl max-h-[90dvh] sm:max-h-[86dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[#160f0b] border border-[var(--border-hairline)] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[var(--border-hairline)]">
           <div className="min-w-0">
-            <h2 id="life-panel-title" className="font-display text-2xl font-bold text-[#f7f2e8] leading-tight">
-              Kano Run: Life Mode · Day {save.dayNumber}
+            <h2 id="life-panel-title" className="font-display text-xl sm:text-2xl font-bold text-[#f7f2e8] leading-tight">
+              My Life · Kano Run · Day {save.dayNumber}
             </h2>
-            <p className="text-xs text-[#f7f2e8]/68 truncate">
-              {rank.title} · Fuel {formatNaira(save.fuelPricePerPct)}/% · Balance {formatNaira(save.cash)}
+            <p className="text-[11px] sm:text-xs text-[#f7f2e8]/68 truncate">
+              {rank.title} · {relStage} · Health: {healthStatus} · Balance {formatNaira(save.cash)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Life panel"
-            className="w-11 h-11 flex items-center justify-center rounded-xl border border-[var(--border-hairline)] hover:bg-[#f7f2e8]/10 shrink-0"
+            className="w-10 h-10 flex items-center justify-center rounded-xl border border-[var(--border-hairline)] hover:bg-[#f7f2e8]/10 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Segmented Tabs */}
-        <div className="flex gap-1.5 px-5 pt-3 pb-1 border-b border-[var(--border-hairline)]">
+        <div className="flex gap-1 px-4 sm:px-5 pt-2.5 pb-1 border-b border-[var(--border-hairline)] overflow-x-auto">
           {([
-            ['NEEDS', 'Street & Food'],
-            ['BILLS', 'Family & Ownership'],
+            ['NEEDS', 'Hustle & Health'],
+            ['PEOPLE', 'People & Love'],
+            ['BILLS', 'Family & Goals'],
             ['DAY_END', 'End Day'],
           ] as [LifeTab, string][]).map(([key, label]) => (
             <button
@@ -111,7 +175,7 @@ export function LifePanel({
                 setTab(key);
                 if (key !== 'DAY_END') setSettlement(null);
               }}
-              className={`flex-1 min-h-[40px] rounded-t-lg text-xs font-semibold transition-colors whitespace-nowrap px-2 ${
+              className={`flex-1 min-h-[38px] rounded-t-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap px-2.5 ${
                 tab === key
                   ? 'bg-[#f59e0b] text-[#120d0a]'
                   : 'text-[#f7f2e8]/75 hover:bg-[#f7f2e8]/8'
@@ -123,72 +187,161 @@ export function LifePanel({
         </div>
 
         {/* Scrollable Content */}
-        <div className="p-5 overflow-y-auto panel-scroll space-y-5">
+        <div className="p-4 sm:p-5 overflow-y-auto panel-scroll space-y-5">
           {/* Core Vitals Strip */}
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-              <div className="text-[#f7f2e8]/65">Energy</div>
-              <div className="font-mono-num text-base font-bold text-[#f59e0b] mt-0.5">{Math.round(save.energy)}%</div>
-              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1.5 overflow-hidden">
+          <div className="grid grid-cols-4 gap-2 text-xs">
+            <div className="p-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[10px] text-[#f7f2e8]/65">Energy</div>
+              <div className="font-mono-num text-sm font-bold text-[#f59e0b]">{Math.round(save.energy)}%</div>
+              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1 overflow-hidden">
                 <div className="h-full bg-[#f59e0b]" style={{ width: `${Math.round(save.energy)}%` }} />
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-              <div className="text-[#f7f2e8]/65">Mood</div>
-              <div className="font-mono-num text-base font-bold text-[#10b981] mt-0.5">{Math.round(save.mood)}%</div>
-              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1.5 overflow-hidden">
+            <div className="p-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[10px] text-[#f7f2e8]/65">Mood</div>
+              <div className="font-mono-num text-sm font-bold text-[#10b981]">{Math.round(save.mood)}%</div>
+              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1 overflow-hidden">
                 <div className="h-full bg-[#10b981]" style={{ width: `${Math.round(save.mood)}%` }} />
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-              <div className="text-[#f7f2e8]/65">Respect</div>
-              <div className="font-mono-num text-base font-bold text-[#38bdf8] mt-0.5">{Math.round(save.communityRespect)}</div>
-              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1.5 overflow-hidden">
+            <div className="p-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[10px] text-[#f7f2e8]/65">Respect</div>
+              <div className="font-mono-num text-sm font-bold text-[#38bdf8]">{Math.round(save.communityRespect)}</div>
+              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1 overflow-hidden">
                 <div className="h-full bg-[#38bdf8]" style={{ width: `${Math.round(save.communityRespect)}%` }} />
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[10px] text-[#f7f2e8]/65">Stress</div>
+              <div className="font-mono-num text-sm font-bold text-[#fb7185]">{Math.round(meters.stress)}</div>
+              <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1 overflow-hidden">
+                <div className="h-full bg-[#fb7185]" style={{ width: `${Math.round(meters.stress)}%` }} />
               </div>
             </div>
           </div>
 
-          {/* Daily Survival Breakeven Tracker */}
-          {(() => {
-            const dailyTarget = 3500;
-            const targetPct = Math.min(100, Math.round((save.dailyEarnings / dailyTarget) * 100));
-            const alerts: string[] = [];
-            if (save.energy <= 15) alerts.push('Low energy slows top speed by 22% — grab food or rest.');
-            if (save.fuel <= 20) alerts.push('Fuel low — visit NNPC/Total station soon.');
-            if (save.health <= 30) alerts.push('Keke worn — repair soon to avoid -20% speed loss.');
-            if (save.communityRespect >= 70) alerts.push('High respect active: +5% fare tip blessings!');
-            return (
-              <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#f7f2e8]/75 font-medium">Daily Survival Target ({formatNaira(dailyTarget)})</span>
-                  <span className="font-mono-num font-bold text-[#fde68a]">
-                    {formatNaira(save.dailyEarnings)} · {targetPct}%
-                  </span>
-                </div>
-                <div className="h-2 rounded bg-[#f7f2e8]/10 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${targetPct >= 100 ? 'bg-[#10b981]' : 'bg-[#f59e0b]'}`}
-                    style={{ width: `${targetPct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between font-mono-num text-[11px] text-[#f7f2e8]/65">
-                  <span>Costs today: −{formatNaira(totalExpenses)}</span>
-                  <span className={netProfit >= 0 ? 'text-[#10b981] font-semibold' : 'text-[#f87171] font-semibold'}>
-                    Net: {netProfit >= 0 ? '+' : ''}{formatNaira(netProfit)}
-                  </span>
-                </div>
-                {alerts.length > 0 && (
-                  <div className="text-[11px] text-[#fde68a] border-t border-[var(--border-hairline)] pt-1.5">
-                    {alerts[0]}
-                  </div>
-                )}
+          {/* Your People Quick Summary Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[#f7f2e8]/55">Girlfriend / Partner</div>
+              <div className="font-semibold text-[#fdf8ef] truncate">
+                {profileDefaults.partnerName} · {relStage}
               </div>
-            );
-          })()}
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[#f7f2e8]/55">Home &amp; Kids</div>
+              <div className="font-semibold text-[#fdf8ef] truncate">
+                {save.familyPaidToday ? 'Cefane Paid' : 'Needs Food'} · {kidsCount} kids
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[#f7f2e8]/55">Relatives</div>
+              <div className="font-semibold text-[#fdf8ef] truncate">
+                Wedding {marriagePct}%
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)]">
+              <div className="text-[#f7f2e8]/55">Friends &amp; Park</div>
+              <div className="font-semibold text-[#fdf8ef] truncate">
+                {profileDefaults.friendName} · Trust {meters.neighbourTrust}%
+              </div>
+            </div>
+          </div>
 
           {tab === 'NEEDS' && (
             <>
+              {/* Daily Survival Breakeven Tracker */}
+              {(() => {
+                const dailyTarget = 3500;
+                const targetPct = Math.min(100, Math.round((save.dailyEarnings / dailyTarget) * 100));
+                return (
+                  <div className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#f7f2e8]/75 font-medium">Daily Survival Target ({formatNaira(dailyTarget)})</span>
+                      <span className="font-mono-num font-bold text-[#fde68a]">
+                        {formatNaira(save.dailyEarnings)} · {targetPct}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded bg-[#f7f2e8]/10 overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${targetPct >= 100 ? 'bg-[#10b981]' : 'bg-[#f59e0b]'}`}
+                        style={{ width: `${targetPct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between font-mono-num text-[11px] text-[#f7f2e8]/65">
+                      <span>Costs today: −{formatNaira(totalExpenses)}</span>
+                      <span className={netProfit >= 0 ? 'text-[#10b981] font-semibold' : 'text-[#f87171] font-semibold'}>
+                        Net: {netProfit >= 0 ? '+' : ''}{formatNaira(netProfit)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Driver Personality & Hustler Trait Selector */}
+              <div className="space-y-2">
+                <div className="text-sm font-semibold text-[#fde68a]">Driver Character &amp; Lifestyle Trait</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {DRIVER_TRAITS.map((tr) => {
+                    const active = (save.driverTrait || 'trustworthy') === tr.id;
+                    return (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => onMutate((prev) => ({ ...prev, driverTrait: tr.id as DriverTraitId }))}
+                        className="p-2.5 rounded-xl border text-left transition-colors"
+                        style={{
+                          backgroundColor: active ? `${tr.accentHex}24` : '#201610',
+                          borderColor: active ? tr.accentHex : 'rgba(247,242,232,0.14)',
+                        }}
+                      >
+                        <div className="text-xs font-bold text-[#fdf8ef] truncate">{tr.label}</div>
+                        <div className="text-[10px] truncate" style={{ color: tr.accentHex }}>
+                          {tr.hausa}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Health, Sickness, Clinic / Hospital & Pharmacy Medicine */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#6ee7b7]">
+                    <Stethoscope className="w-4 h-4" />
+                    <span>Health, Hospital &amp; Pharmacy Medicine</span>
+                  </div>
+                  <span className="text-[11px] font-mono-num text-[#fde68a]">
+                    Status: {healthStatus}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {CLINIC_CARE_OPTIONS.map((opt) => (
+                    <div
+                      key={opt.id}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-semibold text-[#f7f2e8]">{opt.name}</div>
+                        <div className="text-[11px] text-[#f7f2e8]/65">
+                          {opt.place} · +{opt.energyGain} Energy · −{opt.stressCut} Stress
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={opt.cost > 0 && save.cash < opt.cost}
+                        onClick={() => onMutate((prev) => visitClinicOrHospital(prev, opt.id).save)}
+                        className="min-h-[38px] px-3.5 rounded-lg text-xs font-semibold bg-[#10b981] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
+                      >
+                        {opt.cost === 0 ? 'Free' : formatNaira(opt.cost)}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Food & Rest Stops */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Coffee className="w-4 h-4 text-[#f59e0b]" />
@@ -205,23 +358,23 @@ export function LifePanel({
                   Street Event
                 </button>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {STREET_FOOD_MENU.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]"
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#f7f2e8]">{item.name}</div>
-                      <div className="text-xs text-[#f7f2e8]/65">
+                      <div className="text-xs sm:text-sm font-semibold text-[#f7f2e8]">{item.name}</div>
+                      <div className="text-[11px] text-[#f7f2e8]/65">
                         {item.place} · +{item.energyGain} Energy · +{item.moodGain} Mood
                       </div>
                     </div>
                     <button
                       type="button"
                       disabled={item.cost > 0 && save.cash < item.cost}
-                      onClick={() => handleFood(item.cost, item.energyGain, item.moodGain)}
-                      className="min-h-[42px] px-4 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
+                      onClick={() => onMutate((prev) => buyStreetFood(prev, item.cost, item.energyGain, item.moodGain).save)}
+                      className="min-h-[38px] px-3.5 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
                     >
                       {item.cost === 0 ? 'Free' : formatNaira(item.cost)}
                     </button>
@@ -231,8 +384,354 @@ export function LifePanel({
             </>
           )}
 
+          {tab === 'PEOPLE' && (
+            <div className="space-y-5">
+              {/* Relationship Stage & Counts */}
+              <div className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[#fde68a]">
+                    <Users className="w-4 h-4 text-[#f59e0b]" />
+                    <span>People &amp; Relationships</span>
+                  </div>
+                  <span className="text-[11px] text-[#f7f2e8]/65">People make the story.</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(['Single', 'Dating', 'Engaged', 'Married'] as RelationshipStage[]).map((stage) => {
+                    const active = relStage === stage;
+                    return (
+                      <button
+                        key={stage}
+                        type="button"
+                        onClick={() => onMutate((prev) => ({ ...prev, relationshipStage: stage }))}
+                        className={`min-h-[36px] rounded-lg text-[11px] font-bold border transition-colors ${
+                          active
+                            ? 'bg-[#ec4899] text-[#120d0a] border-[#ec4899]'
+                            : 'bg-[#160f0b] text-[#f7f2e8]/80 border-[var(--border-hairline)]'
+                        }`}
+                      >
+                        {stage}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#f7f2e8]/70">Girlfriends:</span>
+                    <button
+                      type="button"
+                      onClick={() => onMutate((prev) => ({ ...prev, girlfriendsCount: Math.max(0, (prev.girlfriendsCount ?? 0) - 1) }))}
+                      className="w-7 h-7 rounded bg-[#160f0b] border border-[var(--border-hairline)]"
+                    >
+                      −
+                    </button>
+                    <span className="font-mono-num font-bold w-4 text-center">{girlfriendsCount}</span>
+                    <button
+                      type="button"
+                      onClick={() => onMutate((prev) => ({ ...prev, girlfriendsCount: Math.min(4, (prev.girlfriendsCount ?? 0) + 1) }))}
+                      className="w-7 h-7 rounded bg-[#160f0b] border border-[var(--border-hairline)]"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#f7f2e8]/70">Kids:</span>
+                    <button
+                      type="button"
+                      onClick={() => onMutate((prev) => ({ ...prev, kidsCount: Math.max(0, (prev.kidsCount ?? 0) - 1) }))}
+                      className="w-7 h-7 rounded bg-[#160f0b] border border-[var(--border-hairline)]"
+                    >
+                      −
+                    </button>
+                    <span className="font-mono-num font-bold w-4 text-center">{kidsCount}</span>
+                    <button
+                      type="button"
+                      onClick={() => onMutate((prev) => ({ ...prev, kidsCount: Math.min(8, (prev.kidsCount ?? 0) + 1) }))}
+                      className="w-7 h-7 rounded bg-[#160f0b] border border-[var(--border-hairline)]"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ongoing Social Story */}
+              <div className="p-4 rounded-xl bg-[#241810] border border-[#f59e0b]/45 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#f59e0b]">
+                    Ongoing Social Story · {activeStory.tag}
+                  </span>
+                  <span className="text-[10px] font-mono-num text-[#f7f2e8]/55">
+                    {(save.resolvedStoryIds || []).length}/{SOCIAL_STORIES.length} played
+                  </span>
+                </div>
+                <div className="font-display text-xl font-bold text-[#fdf8ef]">{activeStory.title}</div>
+                <p className="text-xs text-[#f7f2e8]/80 leading-relaxed">{activeStory.description}</p>
+                <div className="space-y-2">
+                  {activeStory.choices.map((ch) => {
+                    const locked = Boolean(ch.requiresCash && save.cash < ch.requiresCash);
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          onMutate((prev) => resolveSocialStoryChoice(prev, activeStory, ch).save);
+                          setStoryFeedback(ch.outcomeText);
+                        }}
+                        className="w-full p-3 rounded-xl bg-[#160f0b] border border-[var(--border-hairline)] hover:border-[#f59e0b] text-left transition-colors disabled:opacity-45"
+                      >
+                        <div className="text-xs font-bold text-[#fdf8ef]">{ch.label}</div>
+                        <div className="text-[10px] text-[#fde68a] mt-0.5">{ch.hint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {storyFeedback && (
+                  <div className="p-2.5 rounded-lg bg-[#064e3b]/55 border border-[#10b981]/50 text-xs text-[#d1fae5]">
+                    {storyFeedback}
+                  </div>
+                )}
+              </div>
+
+              {/* 12 Emotional & Relationship Meters */}
+              <div className="p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-3">
+                <div className="text-sm font-bold text-[#fde68a]">Emotional &amp; Relationship Meters</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5">
+                  {METER_CONFIG.map((m) => {
+                    const val = meters[m.key];
+                    return (
+                      <div key={m.key} className="space-y-1">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-[#f7f2e8]/80 truncate">{m.label}</span>
+                          <span className="font-mono-num font-bold text-[#fdf8ef]">{val}</span>
+                        </div>
+                        <div className="h-1.5 rounded bg-[#f7f2e8]/10 overflow-hidden">
+                          <div className="h-full transition-all" style={{ width: `${val}%`, backgroundColor: m.color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Everyday Interactions */}
+              <div className="space-y-2">
+                <div className="text-sm font-bold text-[#fde68a]">Everyday Interactions</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {EVERYDAY_INTERACTIONS.map((act) => (
+                    <button
+                      key={act.id}
+                      type="button"
+                      disabled={act.cost > 0 && save.cash < act.cost}
+                      onClick={() => onMutate((prev) => performEverydayInteraction(prev, act.id).save)}
+                      className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] hover:border-[#f59e0b] text-left disabled:opacity-45"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#fdf8ef]">{act.title}</div>
+                        <div className="text-[10px] text-[#f7f2e8]/62 line-clamp-1">{act.subtitle}</div>
+                      </div>
+                      <span className="text-[10px] font-mono-num font-bold text-[#fde68a] shrink-0">
+                        {act.cost === 0 ? 'Free' : formatNaira(act.cost)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Profile & Preferences Form */}
+              <div className="p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#f59e0b]">
+                    Profile &amp; Preferences
+                  </div>
+                  <div className="font-display text-lg font-bold text-[#fdf8ef]">Your people, your interests</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Driver name</span>
+                    <input
+                      type="text"
+                      value={driverNameDraft}
+                      onChange={(e) => setDriverNameDraft(e.target.value)}
+                      placeholder="Aminu"
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Partner name</span>
+                    <input
+                      type="text"
+                      value={prefsDraft.partnerName}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, partnerName: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Neighbour name</span>
+                    <input
+                      type="text"
+                      value={prefsDraft.neighbourName}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, neighbourName: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Friend name</span>
+                    <input
+                      type="text"
+                      value={prefsDraft.friendName}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, friendName: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Football team</span>
+                    <select
+                      value={prefsDraft.footballTeam}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, footballTeam: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.footballTeams.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Music / radio taste</span>
+                    <select
+                      value={prefsDraft.musicTaste}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, musicTaste: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.musicTastes.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Movie choice</span>
+                    <select
+                      value={prefsDraft.movieChoice}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, movieChoice: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.movieChoices.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Religious topic</span>
+                    <select
+                      value={prefsDraft.religiousTopic}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, religiousTopic: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.religiousTopics.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Lesson / gathering interest</span>
+                    <select
+                      value={prefsDraft.gatheringInterest}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, gatheringInterest: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.gatheringInterests.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#f7f2e8]/70">Preacher / speaker interest</span>
+                    <select
+                      value={prefsDraft.speakerInterest}
+                      onChange={(e) => setPrefsDraft((p) => ({ ...p, speakerInterest: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)] text-[#fdf8ef]"
+                    >
+                      {PROFILE_PREF_OPTIONS.speakerInterests.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveProfile}
+                  className="w-full min-h-[40px] rounded-xl bg-[#f59e0b] text-[#120d0a] font-bold text-xs hover:bg-[#fbbf24]"
+                >
+                  {profileSavedFlash ? 'Profile Saved!' : 'Save Profile'}
+                </button>
+                <p className="text-[10px] text-[#f7f2e8]/55 leading-relaxed">
+                  Optional personal story preferences only. Kano Run treats communities, faith, and relationships respectfully—healthy boundaries and consent always come first.
+                </p>
+              </div>
+
+              {/* Social Memory / Persistent NPCs */}
+              <div className="space-y-2">
+                <div className="text-sm font-bold text-[#fde68a]">Your Wider Circle (Social Memory)</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {npcs.map((npc) => (
+                    <div key={npc.id} className="p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#fdf8ef]">{npc.name}</span>
+                        <span className="text-[10px] text-[#fde68a]">{npc.role}</span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px] font-mono-num text-[#f7f2e8]/75">
+                        <span>Trust {npc.trust}</span>
+                        <span>Close {npc.closeness}</span>
+                        <span>Tension {npc.tension}</span>
+                      </div>
+                      <div className="text-[10px] text-[#f7f2e8]/60 italic">{npc.lastNote}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Relationship History */}
+              <div className="space-y-2">
+                <div className="text-sm font-bold text-[#fde68a]">Relationship History · Recent Moments</div>
+                <div className="space-y-1.5">
+                  {history.slice(0, 8).map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-[#201610] border border-[var(--border-hairline)] text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#fdf8ef]">{m.title}</div>
+                        <div className="text-[10px] text-[#f7f2e8]/60">{m.impactText}</div>
+                      </div>
+                      <span className="text-[10px] font-mono-num text-[#fde68a] shrink-0">Day {m.day}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {tab === 'BILLS' && (
             <div className="space-y-3.5">
+              {/* Marriage & Wedding Savings Goal */}
+              <div className="p-4 rounded-xl bg-[#261620] border border-[#ec4899]/40 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-[#f9a8d4]">
+                      <Heart className="w-4 h-4 text-[#ec4899]" />
+                      <span>Marriage &amp; Wedding Savings Goal</span>
+                    </div>
+                    <div className="text-xs text-[#f7f2e8]/75 font-mono-num mt-0.5">
+                      {formatNaira(marriageSavings)} / {formatNaira(weddingTarget)} ({marriagePct}%) · Stage: {relStage}
+                    </div>
+                  </div>
+                </div>
+                <div className="h-2 rounded bg-[#f7f2e8]/10 overflow-hidden">
+                  <div className="h-full bg-[#ec4899]" style={{ width: `${marriagePct}%` }} />
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {[500, 1000, 2500].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={save.cash < amt}
+                      onClick={() => onMutate((prev) => saveTowardMarriage(prev, amt).save)}
+                      className="min-h-[36px] px-3.5 rounded-lg text-xs font-bold bg-[#ec4899] text-[#120d0a] disabled:opacity-40"
+                    >
+                      Save {formatNaira(amt)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Family Cefane */}
               <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
                 <div className="min-w-0">
@@ -247,7 +746,7 @@ export function LifePanel({
                 <button
                   type="button"
                   disabled={save.familyPaidToday || save.cash < DAILY_OBLIGATIONS.familyCefane}
-                  onClick={handlePayFamily}
+                  onClick={() => onMutate((prev) => payFamilyUpkeep(prev).save)}
                   className="min-h-[42px] px-4 rounded-lg text-xs font-semibold bg-[#f43f5e] text-white disabled:opacity-40 whitespace-nowrap shrink-0"
                 >
                   {save.familyPaidToday ? 'Paid' : formatNaira(DAILY_OBLIGATIONS.familyCefane)}
@@ -271,7 +770,7 @@ export function LifePanel({
                     <button
                       type="button"
                       disabled={save.cash < Math.min(DAILY_OBLIGATIONS.hirePurchaseInstallment, save.kekeOwnershipBalance)}
-                      onClick={handlePayOwnership}
+                      onClick={() => onMutate((prev) => payOwnershipInstallment(prev).save)}
                       className="min-h-[42px] px-4 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
                     >
                       Pay {formatNaira(Math.min(DAILY_OBLIGATIONS.hirePurchaseInstallment, save.kekeOwnershipBalance))}
@@ -294,7 +793,7 @@ export function LifePanel({
                 <button
                   type="button"
                   disabled={save.cash < DAILY_OBLIGATIONS.adashiContribution}
-                  onClick={handlePayAdashi}
+                  onClick={() => onMutate((prev) => contributeAdashi(prev).save)}
                   className="min-h-[42px] px-4 rounded-lg text-xs font-semibold bg-[#10b981] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
                 >
                   Save {formatNaira(DAILY_OBLIGATIONS.adashiContribution)}
@@ -315,7 +814,7 @@ export function LifePanel({
                 <button
                   type="button"
                   disabled={save.hasPermit || save.cash < DAILY_OBLIGATIONS.karotaPermitCost}
-                  onClick={handleBuyPermit}
+                  onClick={() => onMutate((prev) => buyKarotaPermit(prev).save)}
                   className="min-h-[42px] px-4 rounded-lg text-xs font-semibold bg-[#38bdf8] text-[#120d0a] disabled:opacity-40 whitespace-nowrap shrink-0"
                 >
                   {save.hasPermit ? 'Active' : formatNaira(DAILY_OBLIGATIONS.karotaPermitCost)}
@@ -342,11 +841,11 @@ export function LifePanel({
                       <span>−{formatNaira(exp.repairs)}</span>
                     </div>
                     <div className="flex justify-between text-[#f7f2e8]/75">
-                      <span>Food (Mai Shayi / Meals)</span>
+                      <span>Food / Health / Clinic</span>
                       <span>−{formatNaira(exp.food)}</span>
                     </div>
                     <div className="flex justify-between text-[#f7f2e8]/75">
-                      <span>Family Upkeep</span>
+                      <span>Family, Partner &amp; Kids</span>
                       <span>−{formatNaira(exp.family)}</span>
                     </div>
                     <div className="flex justify-between text-[#f7f2e8]/75">
@@ -354,7 +853,7 @@ export function LifePanel({
                       <span>−{formatNaira(exp.fines)}</span>
                     </div>
                     <div className="flex justify-between text-[#f7f2e8]/75">
-                      <span>Adashi / Ownership</span>
+                      <span>Adashi / Wedding / Ownership</span>
                       <span>−{formatNaira(exp.savings)}</span>
                     </div>
                     <div className="border-t border-[var(--border-hairline)] pt-2 flex justify-between text-sm font-bold">
