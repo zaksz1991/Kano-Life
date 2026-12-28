@@ -108,6 +108,7 @@ import {
   getFlyoverSlopeRad,
   isFlyoverRampEntrance,
   isPointOnRoad,
+  KANO_ROUNDABOUTS,
   KanoWorld,
   resolveCircleColliderPush,
 } from './world';
@@ -155,6 +156,8 @@ interface PedAgent {
   bobOffset: number;
   role?: KanoCharacterRole;
   isPusher?: boolean;
+  isGlb?: boolean;
+  glbKey?: string;
   leftLeg?: THREE.Mesh;
   rightLeg?: THREE.Mesh;
   leftArm?: THREE.Mesh;
@@ -223,6 +226,7 @@ interface WaitingPickup {
   group: THREE.Group;
   mixer?: THREE.AnimationMixer;
   rightArm?: THREE.Mesh;
+  glbKey?: string;
 }
 
 interface DustParticle {
@@ -433,6 +437,11 @@ export class KanoRunEngine implements GameEngineHandle {
   private sharedShadowGeo = new THREE.PlaneGeometry(1, 1);
   private sharedShadowMat: THREE.MeshBasicMaterial | null = null;
   private raceGateGroup = new THREE.Group();
+  private marketChallengeGroup = new THREE.Group();
+  private adaptiveDpr = 1;
+  private maxPresetDpr = 1.25;
+  private lowFpsAccum = 0;
+  private highFpsAccum = 0;
   private raceCheckpoints: Array<{ x: number; z: number; rotY: number }> = [
     { x: 0, z: 60, rotY: 0 },
     { x: 0, z: 180, rotY: 0 },
@@ -508,7 +517,10 @@ export class KanoRunEngine implements GameEngineHandle {
           : effectivePreset === 'HIGH'
             ? Math.min(window.devicePixelRatio, 1.65)
             : Math.min(window.devicePixelRatio, 2.0);
-    this.renderer.setPixelRatio(this.isMobileDevice ? Math.min(initRawDpr, 1.25) : initRawDpr);
+    const clampedInitDpr = this.isMobileDevice ? Math.min(initRawDpr, 1.25) : initRawDpr;
+    this.maxPresetDpr = clampedInitDpr;
+    this.adaptiveDpr = clampedInitDpr;
+    this.renderer.setPixelRatio(clampedInitDpr);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -593,6 +605,7 @@ export class KanoRunEngine implements GameEngineHandle {
     this.scene.add(this.dropoffBeacon);
     this.scene.add(this.potholeGroup);
     this.scene.add(this.raceGateGroup);
+    this.scene.add(this.marketChallengeGroup);
     this.buildRaceGateMesh();
 
     // 3D ground navigation chevron trail guiding player to nearest pickup or drop-off
@@ -677,7 +690,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.spawnAnimals(lightDevice ? 14 : 24);
       this.spawnPotholeHazards(20);
       this.spawnEnvironmentDust(lightDevice ? 160 : 280);
-      this.ensurePickups(28);
+      this.ensurePickups(42);
 
       if (!this.isSoftwareGl && !this.isMobileDevice) {
         this.renderer.compile(this.scene, this.camera);
@@ -1061,7 +1074,7 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private addDropoffBeaconForJob(job: PassengerJob): void {
-    const b = this.createBeacon(job.isLapping ? 0x38bdf8 : 0x10b981, 3.6, 15);
+    const b = this.createBeacon(job.isLapping ? 0x38bdf8 : 0x10b981, 4.6, 38);
     const sign = this.createRoadSignSprite(
       `DROP-OFF · ${job.seatLabel || 'PAX'}`,
       job.destinationName,
@@ -1069,7 +1082,12 @@ export class KanoRunEngine implements GameEngineHandle {
       job.isLapping ? '#38bdf8' : '#10b981',
       '#052e16',
     );
-    sign.position.set(0, 5.2, 0);
+    const sm = sign.material as THREE.SpriteMaterial;
+    sm.depthTest = false;
+    sm.toneMapped = false;
+    sign.renderOrder = 6;
+    sign.scale.set(5.6, 1.86, 1);
+    sign.position.set(0, 8.2, 0);
     b.add(sign);
     b.position.set(job.destX, 0, job.destZ);
     this.scene.add(b);
@@ -1271,6 +1289,8 @@ export class KanoRunEngine implements GameEngineHandle {
             ? Math.min(window.devicePixelRatio, 1.65)
             : Math.min(window.devicePixelRatio, 2.0);
     const dprCap = this.isMobileDevice ? Math.min(rawDprCap, 1.25) : rawDprCap;
+    this.maxPresetDpr = dprCap;
+    this.adaptiveDpr = dprCap;
     this.renderer.setPixelRatio(dprCap);
     this.composer?.setPixelRatio(dprCap);
 
@@ -1377,7 +1397,7 @@ export class KanoRunEngine implements GameEngineHandle {
     if (mode.id === 'KEKE_RACE') this.positionRaceGate();
     this.spawnPotholeHazards(mode.potholeDensity === 'HIGH' ? 54 : 20);
     this.clearWaitingPickups();
-    this.ensurePickups(28);
+    this.ensurePickups(42);
     this.audio.unlock();
     this.screen = 'PLAYING';
     this.pushNotification('Game Resumed!', `${route.name} · ${mode.name}`, 'positive');
@@ -1563,6 +1583,11 @@ export class KanoRunEngine implements GameEngineHandle {
     } else {
       this.raceGateGroup.visible = false;
     }
+    if (mode.id === 'MARKET_ROAD_CHALLENGE') {
+      this.buildMarketChallengeCorridor();
+    } else {
+      this.clearMarketChallengeCorridor();
+    }
 
     if (mode.startFuel !== null) {
       this.fuelLocal = mode.startFuel;
@@ -1580,7 +1605,7 @@ export class KanoRunEngine implements GameEngineHandle {
 
     this.spawnPotholeHazards(mode.potholeDensity === 'HIGH' ? 54 : 20);
     this.clearWaitingPickups();
-    this.ensurePickups(28);
+    this.ensurePickups(42);
     this.audio.unlock();
     this.screen = 'PLAYING';
     this.saveResumeSnapshot();
@@ -1727,7 +1752,7 @@ export class KanoRunEngine implements GameEngineHandle {
 
     // Refresh waiting pickups near the new route hub & dispose previous sprites cleanly
     this.clearWaitingPickups();
-    this.ensurePickups(28);
+    this.ensurePickups(42);
     this.audio.unlock();
     this.screen = 'PLAYING';
     trackEvent('route_started', { routeId: route.id, multiplier: route.fareMultiplier });
@@ -1945,6 +1970,139 @@ export class KanoRunEngine implements GameEngineHandle {
     return count;
   }
 
+  private clearMarketChallengeCorridor(): void {
+    while (this.marketChallengeGroup.children.length > 0) {
+      const child = this.marketChallengeGroup.children[0];
+      this.marketChallengeGroup.remove(child);
+    }
+    this.marketChallengeGroup.visible = false;
+  }
+
+  /**
+   * Builds a bustling, unmistakable Kasuwar Kurmi Market Road Challenge corridor
+   * directly ahead of the spawn point (-120, -16 facing South along -120):
+   * welcome gantry arch, rows of real .glb stalls + canopies, orange market cones,
+   * and queued market shoppers so the challenge immediately looks and feels like Kano!
+   */
+  private buildMarketChallengeCorridor(): void {
+    this.clearMarketChallengeCorridor();
+    const g = this.marketChallengeGroup;
+    const baseX = -120;
+
+    // 1. Vibrant Kasuwar Kurmi Market Welcome Arch spanning the road cleanly overhead (y=5.4m)
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 });
+    const poleGeo = new THREE.BoxGeometry(0.55, 6.2, 0.55);
+    [-7.8, 7.8].forEach((ox) => {
+      const p = new THREE.Mesh(poleGeo, pillarMat);
+      p.position.set(baseX + ox, 3.1, -26);
+      g.add(p);
+    });
+    const bc = document.createElement('canvas');
+    bc.width = 1024;
+    bc.height = 192;
+    const bctx = bc.getContext('2d');
+    if (bctx) {
+      bctx.fillStyle = '#7c2d12';
+      bctx.fillRect(0, 0, 1024, 192);
+      bctx.fillStyle = '#facc15';
+      bctx.fillRect(0, 0, 1024, 16);
+      bctx.fillRect(0, 176, 1024, 16);
+      bctx.fillStyle = '#ffffff';
+      bctx.font = '900 58px system-ui, -apple-system, sans-serif';
+      bctx.textAlign = 'center';
+      bctx.textBaseline = 'middle';
+      bctx.fillText('KASUWAR KURMI MARKET', 512, 74);
+      bctx.fillStyle = '#fde047';
+      bctx.font = '800 34px system-ui, -apple-system, sans-serif';
+      bctx.fillText('MARKET ROAD CHALLENGE · 1.5x FARES · MAX 5 PAX', 512, 134);
+    }
+    const btex = new THREE.CanvasTexture(bc);
+    btex.colorSpace = THREE.SRGBColorSpace;
+    btex.generateMipmaps = false;
+    btex.minFilter = THREE.LinearFilter;
+    btex.magFilter = THREE.LinearFilter;
+    const bMat = new THREE.MeshBasicMaterial({ map: btex, side: THREE.DoubleSide, toneMapped: false });
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(15.6, 2.7), bMat);
+    banner.position.set(baseX, 5.65, -26);
+    g.add(banner);
+
+    // 2. Dense rows of real .glb market stalls & colorful canopies lining both curbs (-26 .. -94)
+    const stallKeys = ['stall-veg', 'stall-pots', 'stall-fish', 'stall-meat'];
+    const canopyColors = [0xdc2626, 0xea580c, 0x059669, 0x0284c7, 0xca8a04, 0x7c3aed];
+    const canopyGeo = new THREE.BoxGeometry(3.8, 0.14, 3.2);
+    const legGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.5, 6);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+    const canopyMats = canopyColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
+
+    let stallIdx = 0;
+    for (let z = -30; z >= -92; z -= 8.5) {
+      if (Math.abs(z + 60) < 9.5) continue; // Keep cross-street completely clear!
+      [-1, 1].forEach((side) => {
+        const sx = baseX + side * 9.6;
+        const sKey = stallKeys[stallIdx % stallKeys.length];
+        const cloned = this.assets.clone(sKey);
+        if (cloned) {
+          cloned.group.position.set(sx, 0.03, z);
+          cloned.group.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+          cloned.group.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
+          });
+          g.add(cloned.group);
+        } else {
+          const roof = new THREE.Mesh(canopyGeo, canopyMats[stallIdx % canopyMats.length]);
+          roof.position.set(sx, 2.55, z);
+          g.add(roof);
+          const leg = new THREE.Mesh(legGeo, legMat);
+          leg.position.set(sx - side * 1.4, 1.25, z);
+          g.add(leg);
+        }
+        stallIdx++;
+      });
+    }
+
+    // 3. Orange/white market lane cones marking busy pedestrian curb shoulders
+    const coneGeo = new THREE.ConeGeometry(0.28, 0.72, 8);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const stripeGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.14, 8);
+    for (let z = -22; z >= -90; z -= 9) {
+      if (Math.abs(z + 60) < 8.5) continue;
+      [-6.0, 6.0].forEach((ox) => {
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        cone.position.set(baseX + ox, 0.36, z);
+        const band = new THREE.Mesh(stripeGeo, stripeMat);
+        band.position.set(baseX + ox, 0.42, z);
+        g.add(cone, band);
+      });
+    }
+
+    // 4. Lively crowds of real GLB shoppers lining the market stalls
+    const shopperKeys = ['keke-female', 'man-suit', 'hausa-flagging', 'muslim-girl', 'hijab-woman-2', 'hijab-woman'];
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const sz = -28 - (i % 7) * 9.5;
+      if (Math.abs(sz + 60) < 8) continue;
+      const sKey = shopperKeys[i % shopperKeys.length];
+      const sc = this.assets.clone(sKey);
+      if (!sc) continue;
+      sc.group.position.set(baseX + side * (7.2 + (i % 2) * 0.65), 0.04, sz);
+      sc.group.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+      sc.group.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
+      });
+      g.add(sc.group);
+    }
+
+    // Freeze static matrix updates for mobile FPS
+    g.traverse((obj) => {
+      obj.updateMatrix();
+      if ((obj as THREE.Mesh).isMesh || obj === g) {
+        obj.matrixAutoUpdate = false;
+      }
+    });
+    g.visible = true;
+  }
+
   private setStreetChatter(
     kind: 'HOLLER' | 'GIST' | 'NEWS',
     speaker: string,
@@ -2150,8 +2308,31 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private positionTraffic(t: TrafficAgent): void {
-    const tx = t.axis === 'z' ? t.laneCoord : t.pos;
-    const tz = t.axis === 'z' ? t.pos : t.laneCoord;
+    let tx = t.axis === 'z' ? t.laneCoord : t.pos;
+    let tz = t.axis === 'z' ? t.pos : t.laneCoord;
+    let yawOffset = 0;
+
+    // Smoothly deflect ground-level vehicles around the 3 Kano Roundabout center islands
+    for (let r = 0; r < KANO_ROUNDABOUTS.length; r++) {
+      const rb = KANO_ROUNDABOUTS[r];
+      const safeR = rb.islandRadius + t.halfWidth + 2.15;
+      const along = t.axis === 'z' ? tz - rb.z : tx - rb.x;
+      if (Math.abs(along) < safeR + 4.5) {
+        const across = t.axis === 'z' ? tx - rb.x : tz - rb.z;
+        const needSq = safeR * safeR - along * along;
+        if (needSq > 0) {
+          const minAcross = Math.sqrt(needSq);
+          if (Math.abs(across) < minAcross) {
+            const side = across === 0 ? (t.dir >= 0 ? -1 : 1) : Math.sign(across);
+            const push = side * minAcross;
+            if (t.axis === 'z') tx = rb.x + push;
+            else tz = rb.z + push;
+            yawOffset = side * -Math.sign(along || 1) * 0.34;
+          }
+        }
+      }
+    }
+
     // Cross-traffic along X & service-road traffic (|x| > 5.0) ALWAYS stay flat at ground level.
     // Only Z-axis vehicles traveling strictly inside the flyover lanes climb the 200m bridge deck!
     const onBridge =
@@ -2174,10 +2355,10 @@ export class KanoRunEngine implements GameEngineHandle {
     t.mesh.rotation.order = 'YXZ';
     t.mesh.position.set(tx, ty, tz);
     if (t.axis === 'z') {
-      t.mesh.rotation.y = t.dir === 1 ? 0 : Math.PI;
+      t.mesh.rotation.y = (t.dir === 1 ? 0 : Math.PI) + yawOffset;
       t.mesh.rotation.x = onBridge ? pitch : 0;
     } else {
-      t.mesh.rotation.y = t.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      t.mesh.rotation.y = (t.dir === 1 ? Math.PI / 2 : -Math.PI / 2) + yawOffset;
       t.mesh.rotation.x = 0;
     }
   }
@@ -2219,14 +2400,25 @@ export class KanoRunEngine implements GameEngineHandle {
       mixer,
       bobOffset: 0.04,
       role,
+      isGlb: true,
+      glbKey: key,
     });
     return true;
   }
 
   private spawnPedestrians(count: number): void {
-    // Authentic Kano street crowd using real .glb models wherever available:
-    // hijab-woman.glb, muslim-girl-lite.glb, hausa-man-flagging.glb, plus procedural
-    // Almajiris (holding shiny kwano bowls) and Mai Amalanke wheelbarrow pushers.
+    // Authentic Kano street crowd using ALL 6 civilian .glb models on disk
+    // (keke-female, man-suit, hausa-flagging, muslim-girl, hijab-woman-2, hijab-woman),
+    // keeping procedural ONLY for Almajiri squads (shiny kwano bowls) & Mai Amalanke wheelbarrow pushers
+    // because no .glb files exist for them in public/assets/models/.
+    const civilianGlbPool = [
+      'keke-female',
+      'man-suit',
+      'hausa-flagging',
+      'muslim-girl',
+      'hijab-woman-2',
+      'hijab-woman',
+    ];
     const hausaRobePairs: Array<[number, number]> = [
       [0xf5f0e6, 0x065f46],
       [0x1e3a8a, 0xd97706],
@@ -2251,19 +2443,30 @@ export class KanoRunEngine implements GameEngineHandle {
       [0x64748b, 0xd4d4d8],
       [0x78716c, 0xcbd5e1],
       [0x57534e, 0xa8a29e],
+      [0x475569, 0xe2e8f0],
+      [0x6b7280, 0xd1d5db],
     ];
 
-    // Guaranteed natural-pose opening showcase right along Kofar Nassarawa / Zoo Road (zero T-pose!)
+    const pickLoadedCivilian = (idx: number): string | null => {
+      for (let off = 0; off < civilianGlbPool.length; off++) {
+        const k = civilianGlbPool[(idx + off) % civilianGlbPool.length];
+        if (this.assets.has(k)) return k;
+      }
+      return null;
+    };
+
+    // Guaranteed opening showcase right along Kofar Nassarawa / Zoo Road using real GLB characters
     const openingSpots: Array<{ role: KanoCharacterRole; x: number; z: number; dir: 1 | -1; speed: number; idx: number }> = [
       { role: 'hijab-woman', x: -7.6, z: 20, dir: 1, speed: 1.35, idx: 0 },
-      { role: 'hijab-woman', x: 7.6, z: 18, dir: -1, speed: 1.4, idx: 1 },
-      { role: 'hawker-female', x: 20.6, z: 26, dir: -1, speed: 1.28, idx: 2 },
+      { role: 'hausa-man', x: 7.6, z: 18, dir: -1, speed: 1.4, idx: 1 },
+      { role: 'hausa-man', x: 20.6, z: 26, dir: -1, speed: 1.28, idx: 2 },
       { role: 'hijab-woman', x: -20.6, z: 44, dir: 1, speed: 1.35, idx: 3 },
       { role: 'hijab-woman', x: 20.6, z: 52, dir: -1, speed: 1.42, idx: 4 },
-      { role: 'hausa-man', x: 20.6, z: 22, dir: -1, speed: 1.3, idx: 0 },
+      { role: 'hijab-woman', x: 20.6, z: 22, dir: -1, speed: 1.3, idx: 5 },
     ];
     for (const s of openingSpots) {
-      if (s.role === 'hijab-woman' && s.idx % 3 === 1 && this.spawnGlbPed('keke-female', 'z', s.dir, s.x, s.z, s.speed, 'hijab-woman')) {
+      const glbKey = pickLoadedCivilian(s.idx);
+      if (glbKey && this.spawnGlbPed(glbKey, 'z', s.dir, s.x, s.z, s.speed, s.role)) {
         continue;
       }
       const pair =
@@ -2319,32 +2522,38 @@ export class KanoRunEngine implements GameEngineHandle {
       });
     }
 
-    // Guaranteed Almajiri boys holding shiny kwano bowls right along opening sidewalks
-    const openingAlmajiris: Array<{ x: number; z: number; dir: 1 | -1; idx: number }> = [
-      { x: 7.6, z: 24, dir: -1, idx: 0 },
-      { x: -7.6, z: 34, dir: 1, idx: 1 },
-      { x: 20.6, z: 48, dir: -1, idx: 2 },
+    // 5 authentic Almajiri squads walking in tight groups of 5 boys holding shiny kwano bowls
+    const almajiriSquads: Array<{ axis: 'x' | 'z'; fixed: number; pos: number; dir: 1 | -1 }> = [
+      { axis: 'z', fixed: 7.6, pos: 24, dir: -1 },      // Zoo Road / Opening
+      { axis: 'z', fixed: -7.6, pos: -22, dir: 1 },     // Central Mosque
+      { axis: 'x', fixed: -52.2, pos: -98, dir: 1 },    // Kurmi Market
+      { axis: 'x', fixed: -52.2, pos: 96, dir: -1 },    // Sabon Gari Market
+      { axis: 'z', fixed: -127.6, pos: -80, dir: 1 },   // Old City / Kofar Wambai
     ];
-    for (const oa of openingAlmajiris) {
-      const ap = almajiriPairs[oa.idx % almajiriPairs.length];
-      const built = buildKanoCharacter('almajiri', ap[0], ap[1]);
-      this.scene.add(built.group);
-      this.peds.push({
-        group: built.group,
-        axis: 'z',
-        dir: oa.dir,
-        fixedCoord: oa.x,
-        pos: oa.z,
-        speed: 1.02,
-        phase: oa.idx * 0.9,
-        bobOffset: 0.02,
-        role: 'almajiri',
-        leftLeg: built.leftLeg,
-        rightLeg: built.rightLeg,
-        leftArm: built.leftArm,
-        rightArm: built.rightArm,
-      });
-    }
+    almajiriSquads.forEach((sq, si) => {
+      for (let m = 0; m < 5; m++) {
+        const ap = almajiriPairs[(si + m) % almajiriPairs.length];
+        const built = buildKanoCharacter('almajiri', ap[0], ap[1]);
+        this.scene.add(built.group);
+        const latOff = (m % 2 === 0 ? -0.42 : 0.42);
+        const longOff = -m * 1.05 * sq.dir;
+        this.peds.push({
+          group: built.group,
+          axis: sq.axis,
+          dir: sq.dir,
+          fixedCoord: sq.fixed + latOff,
+          pos: sq.pos + longOff,
+          speed: 1.04,
+          phase: si * 1.3 + m * 0.65,
+          bobOffset: 0.02,
+          role: 'almajiri',
+          leftLeg: built.leftLeg,
+          rightLeg: built.rightLeg,
+          leftArm: built.leftArm,
+          rightArm: built.rightArm,
+        });
+      }
+    });
 
     for (let i = 0; i < count; i++) {
       const axis: 'x' | 'z' = i % 2 === 0 ? 'z' : 'x';
@@ -2355,10 +2564,9 @@ export class KanoRunEngine implements GameEngineHandle {
       const sideOffset = (Math.random() > 0.5 ? 1 : -1) * sideMag;
       const speed = 1.25 + Math.random() * 0.85;
       const pos = (Math.random() * 2 - 1) * (i < 28 ? 140 : 260);
-      const roll = (i * 37) % 100;
 
-      // Wheelbarrow pushers (Mai Amalanke) ~18% of sidewalk crowd
-      if (i % 6 === 2) {
+      // Wheelbarrow pushers (Mai Amalanke) ~14% of sidewalk crowd
+      if (i % 7 === 2) {
         const pusherPair = hausaRobePairs[i % hausaRobePairs.length];
         const pusher = buildWheelbarrowPusher(pusherPair[0], pusherPair[1]);
         this.scene.add(pusher.group);
@@ -2381,33 +2589,29 @@ export class KanoRunEngine implements GameEngineHandle {
         continue;
       }
 
-      // Natural-pose GLB walkers only (keke-female & rigged man-suit); avoid static wide-arm T-pose GLBs
-      if (roll < 32 && i % 4 === 0 && this.assets.has('keke-female')) {
-        if (this.spawnGlbPed('keke-female', axis, dir, roadC + sideOffset, pos, speed, 'hijab-woman')) {
+      // Use real .glb models for ALL regular sidewalk walkers (cycling all 6 civilian GLBs)
+      const glbKey = pickLoadedCivilian(i);
+      if (glbKey) {
+        const mappedRole: KanoCharacterRole =
+          glbKey === 'man-suit' || glbKey === 'hausa-flagging' ? 'hausa-man' : 'hijab-woman';
+        if (this.spawnGlbPed(glbKey, axis, dir, roadC + sideOffset, pos, speed, mappedRole)) {
           continue;
         }
       }
 
-      if (roll >= 32 && roll < 54 && i % 5 === 0 && this.assets.has('man-suit')) {
-        if (this.spawnGlbPed('man-suit', axis, dir, roadC + sideOffset, pos, speed, 'hausa-man')) {
-          continue;
-        }
-      }
-
+      // Stage 1 pre-load fallback (automatically upgraded to real GLBs in mountSecondaryGlbShowcase!)
+      const roll = (i * 37) % 100;
       let role: KanoCharacterRole = 'hausa-man';
       let pair: [number, number] = hausaRobePairs[i % hausaRobePairs.length];
-      if (roll < 32) {
+      if (roll < 38) {
         role = 'hijab-woman';
         pair = hijabPairs[i % hijabPairs.length];
-      } else if (roll < 54) {
+      } else if (roll < 74) {
         role = 'hausa-man';
         pair = hausaRobePairs[i % hausaRobePairs.length];
-      } else if (roll < 74) {
+      } else {
         role = 'hawker-female';
         pair = hawkerPairs[i % hawkerPairs.length];
-      } else {
-        role = 'almajiri';
-        pair = almajiriPairs[i % almajiriPairs.length];
       }
 
       const built = buildKanoCharacter(role, pair[0], pair[1]);
@@ -2418,7 +2622,7 @@ export class KanoRunEngine implements GameEngineHandle {
         dir,
         fixedCoord: roadC + sideOffset,
         pos,
-        speed: role === 'hawker-female' ? speed * 0.85 : role === 'almajiri' ? speed * 0.78 : speed,
+        speed: role === 'hawker-female' ? speed * 0.85 : speed,
         phase: Math.random() * Math.PI * 2,
         bobOffset: 0.02,
         role,
@@ -2577,28 +2781,22 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private spawnEnforcementUnits(): void {
-    // 1. REAL GLB KAROTA Officers (`karota-officer.glb`) at every traffic post & 5 officers per market checkpoint!
-    const spawnGlbKarota = (x: number, z: number, rotY: number, axis: 'ns' | 'ew', phase: number, isMarketOfficer: boolean) => {
-      const cloned = this.assets.clone('karota-officer');
-      if (cloned) {
-        cloned.group.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
-        });
-        cloned.group.position.set(x, 0.04, z);
-        cloned.group.rotation.y = rotY;
-        this.scene.add(cloned.group);
-        this.karotaPosts.push({ x, z, axis, group: cloned.group, isGlb: true, phase, isMarketOfficer });
-      } else {
-        const rig = buildKarotaOfficer();
-        rig.group.position.set(x, 0.06, z);
-        rig.group.rotation.y = rotY;
-        this.scene.add(rig.group);
-        this.karotaPosts.push({ x, z, axis, group: rig.group, rig, paddleMat: rig.paddleMat, phase, isMarketOfficer });
-      }
+    // 1. Articulated KAROTA Officers (natural waving/directing stance + red/green STOP/GO baton paddle).
+    // karota-officer.glb on disk has 0 bones & 0 animations (frozen T-pose arms wide open), so we render
+    // our animated buildKarotaOfficer() uniform rig instead so officers look alive and natural.
+    const spawnKarotaUnit = (x: number, z: number, rotY: number, axis: 'ns' | 'ew', phase: number, isMarketOfficer: boolean) => {
+      const rig = buildKarotaOfficer();
+      rig.group.position.set(x, 0.04, z);
+      rig.group.rotation.y = rotY;
+      rig.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+      });
+      this.scene.add(rig.group);
+      this.karotaPosts.push({ x, z, axis, group: rig.group, rig, paddleMat: rig.paddleMat, phase, isMarketOfficer });
     };
 
     KAROTA_TRAFFIC_POSTS.forEach((post, idx) => {
-      spawnGlbKarota(post.x, post.z, post.rotY, post.axis, idx * 0.9, false);
+      spawnKarotaUnit(post.x, post.z, post.rotY, post.axis, idx * 0.9, false);
     });
 
     // 2. Market Checkpoints: ticket booth + 5 REAL GLB KAROTA officers + parked patrol car!
@@ -2609,7 +2807,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.scene.add(prop);
 
       // Market ticket collector standing beside booth (real GLB!)
-      const colGlb = this.assets.clone('hausa-man-flagging') || this.assets.clone('man-suit');
+      const colGlb = this.assets.clone('hausa-flagging') || this.assets.clone('man-suit');
       if (colGlb) {
         colGlb.group.position.set(mp.x + 8.6, 0.04, mp.z + 1.4);
         colGlb.group.rotation.y = -Math.PI / 2;
@@ -2620,7 +2818,7 @@ export class KanoRunEngine implements GameEngineHandle {
       for (let k = 0; k < 5; k++) {
         const ox = mp.x + (k < 3 ? 7.6 : -7.6);
         const oz = mp.z - 3.6 + (k % 3) * 2.6;
-        spawnGlbKarota(ox, oz, k < 3 ? -Math.PI / 2 : Math.PI / 2, 'ns', idx * 1.4 + k * 0.6, true);
+        spawnKarotaUnit(ox, oz, k < 3 ? -Math.PI / 2 : Math.PI / 2, 'ns', idx * 1.4 + k * 0.6, true);
       }
 
       // Parked KAROTA patrol car beside the checkpoint
@@ -3150,6 +3348,101 @@ export class KanoRunEngine implements GameEngineHandle {
         }
       }
     }
+
+    // Upgrade ALL Stage 1 non-GLB regular sidewalk pedestrians (keep Almajiris & Mai Amalanke pushers intact)
+    const civilianGlbPool = [
+      'keke-female',
+      'man-suit',
+      'hausa-flagging',
+      'muslim-girl',
+      'hijab-woman-2',
+      'hijab-woman',
+    ];
+    let pedSwapIdx = 0;
+    for (const p of this.peds) {
+      if (p.isGlb || p.isPusher || p.role === 'almajiri') continue;
+      const key = civilianGlbPool[pedSwapIdx % civilianGlbPool.length];
+      pedSwapIdx++;
+      if (!this.assets.has(key)) continue;
+      const cloned = this.assets.clone(key);
+      if (!cloned) continue;
+      cloned.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+      });
+      let mixer: THREE.AnimationMixer | undefined;
+      if (cloned.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(cloned.group);
+        const walkClip =
+          cloned.animations.find((c) => /walk|run|move/i.test(c.name)) || cloned.animations[0];
+        const action = mixer.clipAction(walkClip);
+        action.timeScale = Math.max(0.6, p.speed * 0.72);
+        action.play();
+        mixer.update(0.08);
+      }
+      cloned.group.position.copy(p.group.position);
+      cloned.group.rotation.copy(p.group.rotation);
+      cloned.group.visible = p.group.visible;
+      this.scene.remove(p.group);
+      this.scene.add(cloned.group);
+      p.group = cloned.group;
+      p.mixer = mixer;
+      p.bobOffset = 0.04;
+      p.leftLeg = undefined;
+      p.rightLeg = undefined;
+      p.leftArm = undefined;
+      p.rightArm = undefined;
+      p.isGlb = true;
+      p.glbKey = key;
+    }
+
+    // Upgrade early waiting pickups to rotate evenly across ALL 6 real civilian GLBs
+    let paxSwapIdx = 0;
+    for (const w of this.waitingPickups) {
+      const targetKey = civilianGlbPool[paxSwapIdx % civilianGlbPool.length];
+      paxSwapIdx++;
+      if (w.glbKey === targetKey || !this.assets.has(targetKey)) continue;
+      const cloned = this.assets.clone(targetKey);
+      if (!cloned) continue;
+      cloned.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+      });
+      let mixer: THREE.AnimationMixer | undefined;
+      if (cloned.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(cloned.group);
+        const wave =
+          cloned.animations.find((c) => /clap|wave|idle/i.test(c.name)) || cloned.animations[0];
+        mixer.clipAction(wave).play();
+        mixer.update(0.08);
+      }
+      cloned.group.position.copy(w.group.position);
+      cloned.group.rotation.copy(w.group.rotation);
+      cloned.group.visible = w.group.visible;
+      this.scene.remove(w.group);
+      this.scene.add(cloned.group);
+      w.group = cloned.group;
+      w.mixer = mixer;
+      w.rightArm = undefined;
+      w.glbKey = targetKey;
+    }
+
+    // Refresh waiting characters at Keke Queue Stops so they also show ALL 6 civilian GLBs
+    this.queueStops.forEach((qs, qi) => {
+      for (let k = 0; k < qs.waitingMeshes.length; k++) {
+        const key = civilianGlbPool[(qi + k) % civilianGlbPool.length];
+        if (!this.assets.has(key)) continue;
+        const cloned = this.assets.clone(key);
+        if (!cloned) continue;
+        cloned.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+        });
+        const old = qs.waitingMeshes[k];
+        cloned.group.position.copy(old.position);
+        cloned.group.rotation.copy(old.rotation);
+        this.scene.remove(old);
+        this.scene.add(cloned.group);
+        qs.waitingMeshes[k] = cloned.group;
+      }
+    });
   }
 
   private updateAnimals(dt: number, elapsed: number): void {
@@ -3303,9 +3596,26 @@ export class KanoRunEngine implements GameEngineHandle {
       let mixer: THREE.AnimationMixer | undefined;
       let rightArm: THREE.Mesh | undefined;
 
-      const paxGlbPool = ['hijab-woman', 'keke-female', 'hijab-woman-2', 'muslim-girl-lite', 'hausa-man-flagging', 'man-suit'];
-      const chosenKey = paxGlbPool[guard % paxGlbPool.length];
-      const cloned = this.assets.clone(chosenKey) || this.assets.clone('hijab-woman') || this.assets.clone('keke-female');
+      const paxGlbPool = [
+        'keke-female',
+        'man-suit',
+        'hausa-flagging',
+        'muslim-girl',
+        'hijab-woman-2',
+        'hijab-woman',
+      ];
+      let chosenKey: string | undefined;
+      let cloned: ReturnType<KanoAssetLibrary['clone']> = null;
+      for (let off = 0; off < paxGlbPool.length; off++) {
+        const candidate = paxGlbPool[(this.nextJobId + guard + off) % paxGlbPool.length];
+        if (this.assets.has(candidate)) {
+          cloned = this.assets.clone(candidate);
+          if (cloned) {
+            chosenKey = candidate;
+            break;
+          }
+        }
+      }
       if (cloned) {
         pGroup = cloned.group;
         pGroup.traverse((obj) => {
@@ -3353,6 +3663,7 @@ export class KanoRunEngine implements GameEngineHandle {
         group: pGroup,
         mixer,
         rightArm,
+        glbKey: chosenKey,
       });
     }
   }
@@ -3406,11 +3717,13 @@ export class KanoRunEngine implements GameEngineHandle {
     this.sunLight.target.position.set(snapX, 0, snapZ);
 
     this.shadowTick++;
-    const moveThreshold = this.isMobileDevice ? 0.75 : 0.35;
-    const movedForShadow = Math.hypot(snapX - this.shadowLastX, snapZ - this.shadowLastZ) >= moveThreshold;
-    const sunMoved = Math.abs(angle - this.shadowLastAngle) >= 0.008;
-    const periodic = this.isMobileDevice ? this.shadowTick % 4 === 0 : this.shadowTick % 2 === 0;
-    if (this.renderer.shadowMap.enabled && (movedForShadow || sunMoved || (Math.abs(this.speed) > 0.25 && periodic))) {
+    const moveThreshold = this.isMobileDevice ? 1.85 : 1.0;
+    const dxSh = snapX - this.shadowLastX;
+    const dzSh = snapZ - this.shadowLastZ;
+    const movedForShadow = dxSh * dxSh + dzSh * dzSh >= moveThreshold * moveThreshold;
+    const sunMoved = Math.abs(angle - this.shadowLastAngle) >= 0.012;
+    const periodic = this.isMobileDevice ? this.shadowTick % 8 === 0 : this.shadowTick % 4 === 0;
+    if (this.renderer.shadowMap.enabled && (movedForShadow || sunMoved || (Math.abs(this.speed) > 0.4 && periodic))) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowLastX = snapX;
       this.shadowLastZ = snapZ;
@@ -3638,7 +3951,7 @@ export class KanoRunEngine implements GameEngineHandle {
 
     // Endless seamless Kano road loop (period = 720m, exact multiple of BLOCK_SIZE 60m!).
     // Zero invisible wall, zero slowdown, zero dead end — drive straight forever!
-    const loopEdge = 390;
+    const loopEdge = 360;
     const loopSpan = 720;
     let bx = nextX;
     let bz = nextZ;
@@ -3655,6 +3968,8 @@ export class KanoRunEngine implements GameEngineHandle {
       this.camera.position.z += dzWrap;
       this.camLookTarget.x += dxWrap;
       this.camLookTarget.z += dzWrap;
+      if (Number.isFinite(this.shadowLastX)) this.shadowLastX += dxWrap;
+      if (Number.isFinite(this.shadowLastZ)) this.shadowLastZ += dzWrap;
     }
 
     // Building, pole & landmark collisions (ALWAYS strictly dissipative — NEVER speeds up!)
@@ -4150,13 +4465,13 @@ export class KanoRunEngine implements GameEngineHandle {
 
     const spacing = 6.2;
     const scroll = (elapsed * 9) % spacing;
-    const pulse = 0.52 + Math.sin(elapsed * 5) * 0.22;
+    const pulse = 0.64 + Math.sin(elapsed * 5) * 0.24;
     this.navChevronMat.opacity = pulse;
 
     for (let i = 0; i < this.navChevrons.length; i++) {
       const m = this.navChevrons[i];
       const s = 4.5 + i * spacing + scroll * 0.55;
-      if (s >= pathLen - 3.5 || s > 78) {
+      if (s >= pathLen - 3.5 || s > 120) {
         m.visible = false;
         continue;
       }
@@ -4244,32 +4559,40 @@ export class KanoRunEngine implements GameEngineHandle {
         // Ignore vehicles on a different vertical deck (flyover vs cross-road underneath!)
         if (Math.abs(t.mesh.position.y - o.mesh.position.y) > 1.8) continue;
         if (o.axis === t.axis && o.dir === t.dir && Math.abs(o.laneCoord - t.laneCoord) < Math.max(2.2, t.halfWidth + o.halfWidth)) {
-          const minSep = t.halfLen + o.halfLen + 2.4;
+          const minSep = t.halfLen + o.halfLen + 2.8;
           const centerGap = (o.pos - t.pos) * t.dir;
           const bumperGap = centerGap - (t.halfLen + o.halfLen);
-          if (centerGap > 0 && bumperGap < 3.6) {
+          if (centerGap > 0 && bumperGap < 4.6) {
             targetSpeed = 0;
             // Hard anti-overlap clamp so vehicles NEVER clip inside one another!
             if (centerGap < minSep) {
               t.pos = o.pos - minSep * t.dir;
-              t.speed = Math.min(t.speed, o.speed);
+              t.speed = 0;
             }
-          } else if (centerGap > 0 && bumperGap < 10.5) {
-            targetSpeed = Math.min(targetSpeed, Math.max(0.8, o.speed * 0.9));
+          } else if (centerGap > 0 && bumperGap < 11.5) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0.8, o.speed * 0.88));
           }
-        } else if (o.axis !== t.axis && !stoppedAtSignal && i > j) {
-          // Cross-intersection yielding with fast AABB rejection before hypot()
+        } else if (o.axis !== t.axis && i > j) {
+          // Cross-intersection yielding & hard physical anti-overlap so cars never glide through each other
           const ox0 = o.axis === 'z' ? o.laneCoord : o.pos;
           const oz0 = o.axis === 'z' ? o.pos : o.laneCoord;
-          const safeCross = t.halfLen + o.halfLen + 3.2;
+          const safeCross = t.halfLen + o.halfLen + 3.4;
           const dxC = ox0 - tx0;
           if (Math.abs(dxC) >= safeCross) continue;
           const dzC = oz0 - tz0;
           if (Math.abs(dzC) >= safeCross) continue;
-          if (dxC * dxC + dzC * dzC < safeCross * safeCross) targetSpeed = 0;
+          const distSq = dxC * dxC + dzC * dzC;
+          if (distSq < safeCross * safeCross) {
+            targetSpeed = 0;
+            const tightCross = t.halfLen + o.halfWidth + 2.2;
+            if (distSq < tightCross * tightCross) {
+              t.speed = 0;
+              t.pos -= t.dir * 0.25;
+            }
+          }
         }
       }
-      t.speed = THREE.MathUtils.damp(t.speed, targetSpeed, stoppedAtSignal || targetSpeed === 0 ? 7.5 : 4.2, dt);
+      t.speed = THREE.MathUtils.damp(t.speed, targetSpeed, stoppedAtSignal || targetSpeed === 0 ? 10.5 : 4.2, dt);
       t.pos += t.speed * t.dir * dt;
       if (t.pos > wrapLimit) t.pos = -wrapLimit;
       if (t.pos < -wrapLimit) t.pos = wrapLimit;
@@ -4451,7 +4774,7 @@ export class KanoRunEngine implements GameEngineHandle {
             `To ${boarded.destinationName} · ₦${boarded.baseFare}${lapNote} · ${loadLabel}`,
             seat.isLapping ? 'warning' : 'positive',
           );
-          this.ensurePickups(28);
+          this.ensurePickups(42);
           nearestHollerPickup = null;
           break;
         }
@@ -4459,8 +4782,8 @@ export class KanoRunEngine implements GameEngineHandle {
     }
 
     // Keep waiting passengers densely populated near the player as they drive across Kano
-    if (this.screen === 'PLAYING' && this.waitingPickups.length < 22) {
-      this.ensurePickups(28);
+    if (this.screen === 'PLAYING' && this.waitingPickups.length < 34) {
+      this.ensurePickups(42);
     }
 
     // Keke NAPEP Queue Stops: fill multiple standing passengers heading to one shared destination!
@@ -4471,7 +4794,9 @@ export class KanoRunEngine implements GameEngineHandle {
           qs.refillTimer += dt;
           if (qs.refillTimer >= 26) {
             qs.refillTimer = 0;
-            const c = this.assets.clone('hijab-woman') || this.assets.clone('keke-female');
+            const qPool = ['keke-female', 'man-suit', 'hausa-flagging', 'muslim-girl', 'hijab-woman-2', 'hijab-woman'];
+            const qKey = qPool[(this.nextJobId + qs.waitingMeshes.length) % qPool.length];
+            const c = this.assets.clone(qKey) || this.assets.clone('keke-female') || this.assets.clone('hijab-woman');
             if (c) {
               c.group.position.set(qs.x + (qs.waitingMeshes.length - 1.5) * 1.15, 0.04, qs.z + 2.1);
               c.group.rotation.y = Math.PI;
@@ -4611,8 +4936,14 @@ export class KanoRunEngine implements GameEngineHandle {
           if (this.onboardJobs.length === 0 && this.streetChatter?.kind === 'GIST') this.streetChatter = null;
           this.syncOnboardVisuals();
           this.audio.playCash();
-          // Spawn real GLB passenger stepping OUT of the Keke onto the destination curb!
-          const dropCloned = this.assets.clone('hijab-woman') || this.assets.clone('keke-female') || this.assets.clone('hausa-flagging');
+          // Spawn real GLB passenger rotating across ALL 6 civilian GLBs stepping OUT onto the destination curb!
+          const dropPool = ['keke-female', 'man-suit', 'hausa-flagging', 'muslim-girl', 'hijab-woman-2', 'hijab-woman'];
+          const dropKey = dropPool[job.id % dropPool.length];
+          const dropCloned =
+            this.assets.clone(dropKey) ||
+            this.assets.clone('keke-female') ||
+            this.assets.clone('hausa-flagging') ||
+            this.assets.clone('hijab-woman');
           if (dropCloned) {
             this.scene.add(dropCloned.group);
             this.boardingAnims.push({
@@ -5008,8 +5339,36 @@ export class KanoRunEngine implements GameEngineHandle {
     this.fpsFrames++;
     if (this.fpsAccum >= 0.5) {
       this.fpsValue = Math.round(this.fpsFrames / this.fpsAccum);
+      const stepDt = this.fpsAccum;
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+
+      // Adaptive DPR governor: keeps low-end Android phones smooth without hurting sharpness on capable GPUs
+      if (!this.isSoftwareGl && this.screen === 'PLAYING' && this.assetsReady) {
+        const floorDpr = this.isMobileDevice ? 0.85 : 1.0;
+        if (this.fpsValue > 0 && this.fpsValue < 34) {
+          this.lowFpsAccum += stepDt;
+          this.highFpsAccum = 0;
+          if (this.lowFpsAccum >= 2.0 && this.adaptiveDpr > floorDpr) {
+            this.adaptiveDpr = Math.max(floorDpr, Number((this.adaptiveDpr - 0.12).toFixed(2)));
+            this.renderer.setPixelRatio(this.adaptiveDpr);
+            this.composer?.setPixelRatio(this.adaptiveDpr);
+            this.lowFpsAccum = 0;
+          }
+        } else if (this.fpsValue >= 52) {
+          this.highFpsAccum += stepDt;
+          this.lowFpsAccum = 0;
+          if (this.highFpsAccum >= 4.0 && this.adaptiveDpr < this.maxPresetDpr) {
+            this.adaptiveDpr = Math.min(this.maxPresetDpr, Number((this.adaptiveDpr + 0.1).toFixed(2)));
+            this.renderer.setPixelRatio(this.adaptiveDpr);
+            this.composer?.setPixelRatio(this.adaptiveDpr);
+            this.highFpsAccum = 0;
+          }
+        } else {
+          this.lowFpsAccum = 0;
+          this.highFpsAccum = 0;
+        }
+      }
     }
 
     if (this.notifTimer > 0) {

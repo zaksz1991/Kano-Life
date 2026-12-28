@@ -99,6 +99,22 @@ export const FLYOVER_CORRIDOR_HALF_W = 19.5;
 export const FLYOVER_BOULEVARD_Z_MIN = 12;
 export const FLYOVER_BOULEVARD_Z_MAX = 228;
 
+export interface KanoRoundabout {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  islandRadius: number;
+  apronRadius: number;
+}
+
+/** Three iconic landscaped Kano roundabouts clear of the Zoo Road flyover corridor. */
+export const KANO_ROUNDABOUTS: KanoRoundabout[] = [
+  { id: 'kofar-nassarawa', name: 'Kofar Nassarawa Roundabout', x: -120, z: 0, islandRadius: 4.1, apronRadius: 13.0 },
+  { id: 'hotoro-sabon-gari', name: 'Hotoro / Sabon Gari Roundabout', x: 120, z: 0, islandRadius: 4.1, apronRadius: 13.0 },
+  { id: 'dangi-state-road', name: 'Dangi / State Road Roundabout', x: 0, z: -120, islandRadius: 4.1, apronRadius: 13.0 },
+];
+
 export function getFlyoverDeckY(z: number): number {
   const base = 0.02;
   if (z <= FLYOVER_Z_START || z >= FLYOVER_Z_END) return base;
@@ -459,6 +475,7 @@ export function buildKanoWorld(
   [-120, -60, 0, 60, 120, 180].forEach((ix) => {
     [-120, -60, 0, 60, 120, 180].forEach((iz) => {
       if (Math.abs(ix) > 120 && Math.abs(iz) > 120) return;
+      if (KANO_ROUNDABOUTS.some((rb) => rb.x === ix && rb.z === iz)) return;
       for (let s = -4.2; s <= 4.2; s += 1.68) {
         dummy.position.set(ix + s, 0.038, iz + ROAD_WIDTH * 0.5 + 1.4);
         dummy.rotation.set(-Math.PI / 2, 0, 0);
@@ -1873,11 +1890,9 @@ export function buildKanoWorld(
     { x: 0, z: -60 },
     { x: 60, z: -60 },
     { x: 120, z: -60 },
-    { x: -120, z: 0 },
     { x: -60, z: 0 },
     { x: 0, z: 0 },
     { x: 60, z: 0 },
-    { x: 120, z: 0 },
     { x: -60, z: 60 },
     { x: 0, z: 60 },
     { x: 60, z: 60 },
@@ -2050,6 +2065,97 @@ export function buildKanoWorld(
   for (let p = -360; p <= 360; p += 120) {
     placeGlb('tree', p + 14, -scenicOffset - 10, rand() * Math.PI * 2, 0.0, 1.05);
     placeGlb('tree', p - 14, scenicOffset + 10, rand() * Math.PI * 2, 0.0, 1.05);
+  }
+
+  // 13. Three Iconic Landscaped Kano Roundabouts (circular asphalt plaza, red/white curb, grass island & monument)
+  {
+    const rbApronMat = new THREE.MeshStandardMaterial({
+      color: 0x333942,
+      roughness: 0.9,
+      metalness: 0.03,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const rbRingLineMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const rbGrassMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.88, metalness: 0.0 });
+    const rbCurbRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 });
+    const rbCurbWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.68 });
+    const rbPlinthMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.78 });
+    const rbGoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.78 });
+    const rbApronGeo = new THREE.CircleGeometry(13.0, 32);
+    const rbLaneGeo = new THREE.RingGeometry(8.1, 8.42, 32);
+    const rbOuterWhiteGeo = new THREE.RingGeometry(12.45, 12.78, 32);
+    const rbIslandGeo = new THREE.CylinderGeometry(4.05, 4.25, 0.42, 24);
+    const rbCurbSegGeo = new THREE.BoxGeometry(1.12, 0.46, 0.42);
+    const rbPlinthGeo = new THREE.CylinderGeometry(1.45, 1.85, 1.15, 10);
+    const rbSpireGeo = new THREE.ConeGeometry(0.92, 3.6, 8);
+    const rbOrbGeo = new THREE.SphereGeometry(0.55, 12, 10);
+
+    for (const rb of KANO_ROUNDABOUTS) {
+      const rg = new THREE.Group();
+      rg.name = `kano-roundabout-${rb.id}`;
+      rg.position.set(rb.x, 0, rb.z);
+
+      const apron = new THREE.Mesh(rbApronGeo, rbApronMat);
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.y = 0.026;
+      apron.receiveShadow = true;
+      rg.add(apron);
+
+      const innerGuide = new THREE.Mesh(rbLaneGeo, rbRingLineMat);
+      innerGuide.rotation.x = -Math.PI / 2;
+      innerGuide.position.y = 0.04;
+      rg.add(innerGuide);
+
+      const outerEdge = new THREE.Mesh(rbOuterWhiteGeo, whiteMat);
+      outerEdge.rotation.x = -Math.PI / 2;
+      outerEdge.position.y = 0.039;
+      rg.add(outerEdge);
+
+      // Raised green central island
+      const grass = new THREE.Mesh(rbIslandGeo, rbGrassMat);
+      grass.position.y = 0.21;
+      grass.receiveShadow = true;
+      rg.add(grass);
+
+      // Red-and-white striped Kano curb ring (20 blocks around perimeter)
+      const curbCount = 20;
+      for (let c = 0; c < curbCount; c++) {
+        const ang = (c / curbCount) * Math.PI * 2;
+        const seg = new THREE.Mesh(rbCurbSegGeo, c % 2 === 0 ? rbCurbRedMat : rbCurbWhiteMat);
+        seg.position.set(Math.sin(ang) * 4.2, 0.23, Math.cos(ang) * 4.2);
+        seg.rotation.y = ang;
+        rg.add(seg);
+      }
+
+      // Traditional Kano monument plinth + golden spire + crowning orb
+      const plinth = new THREE.Mesh(rbPlinthGeo, rbPlinthMat);
+      plinth.position.y = 0.95;
+      plinth.castShadow = true;
+      const spire = new THREE.Mesh(rbSpireGeo, rbGoldMat);
+      spire.position.y = 3.25;
+      spire.castShadow = true;
+      const orb = new THREE.Mesh(rbOrbGeo, rbGoldMat);
+      orb.position.y = 5.3;
+      rg.add(plinth, spire, orb);
+
+      group.add(rg);
+
+      // Solid island collider so vehicles bounce/steer around the center monument instead of clipping through it
+      const half = 2.95;
+      colliders.push({
+        minX: rb.x - half,
+        maxX: rb.x + half,
+        minZ: rb.z - half,
+        maxZ: rb.z + half,
+      });
+    }
   }
 
   return {

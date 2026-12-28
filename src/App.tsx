@@ -863,17 +863,13 @@ export default function App() {
               paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
             }}
           >
-            {/* Dedicated Slim Top Ticker Row (never overlaps wallet, buttons, road, or Keke!) */}
-            {(hud.boardingEvent ||
-              hud.notification ||
-              hud.lastTripSummary ||
-              (hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && hud.screen === 'PLAYING') ||
-              (hud.screen === 'PLAYING' && save.tripsCompleted === 0 && !hud.activeJob)) && (
+            {/* Dedicated Slim Top Objective & Live Event Strip (GTA-style instant clarity!) */}
+            {hud.screen === 'PLAYING' && (
               <div className="w-full flex justify-center pointer-events-none">
                 {hud.boardingEvent ? (
                   <div
                     key={hud.boardingEvent.id}
-                    className="max-w-full sm:max-w-[520px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border-2 text-center shadow-lg truncate"
+                    className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border-2 text-center shadow-lg truncate"
                     style={{
                       borderColor: hud.boardingEvent.kind === 'ENTERING' ? '#f59e0b' : '#10b981',
                     }}
@@ -884,17 +880,17 @@ export default function App() {
                         color: hud.boardingEvent.kind === 'ENTERING' ? '#fbbf24' : '#34d399',
                       }}
                     >
-                      {hud.boardingEvent.kind === 'ENTERING' ? 'ENTERING KEKE' : 'DROPPING OFF'}
+                      {hud.boardingEvent.kind === 'ENTERING' ? 'BOARDED' : 'DROPPED OFF'}
                     </span>
                     <span className="text-[10px] font-semibold text-white">
-                      {hud.boardingEvent.passengerName} ({hud.boardingEvent.seatLabel}) → {hud.boardingEvent.destinationName}
-                      {hud.boardingEvent.amount ? ` · ${formatNaira(hud.boardingEvent.amount)}` : ''}
+                      {hud.boardingEvent.passengerName} → {hud.boardingEvent.destinationName}
+                      {hud.boardingEvent.amount ? ` · +${formatNaira(hud.boardingEvent.amount)}` : ''}
                     </span>
                   </div>
                 ) : hud.notification ? (
                   <div
                     key={hud.notification.id}
-                    className="max-w-full sm:max-w-[520px] px-3 py-1 rounded-lg bg-[#090d16]/96 border border-[#fbbf24] text-center shadow-lg truncate"
+                    className="max-w-full sm:max-w-[540px] px-3 py-1 rounded-lg bg-[#090d16]/96 border border-[#fbbf24] text-center shadow-lg truncate"
                   >
                     <span className="text-[11px] font-extrabold text-[#fde047] mr-1.5">
                       {hud.notification.title}
@@ -904,36 +900,58 @@ export default function App() {
                     </span>
                   </div>
                 ) : hud.lastTripSummary ? (
-                  <div className="max-w-full sm:max-w-[520px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border border-[#34d399] text-center shadow-lg truncate">
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border border-[#34d399] text-center shadow-lg truncate">
                     <span className="font-mono-num text-[11px] font-extrabold text-[#34d399] mr-1.5">
                       +{formatNaira(hud.lastTripSummary.fare + hud.lastTripSummary.tip)}
                     </span>
                     <span className="text-[10px] font-semibold text-white">
-                      {hud.lastTripSummary.passengerName} → {hud.lastTripSummary.destinationName} ({hud.lastTripSummary.rating.toFixed(1)}★)
+                      Trip done! ({hud.lastTripSummary.rating.toFixed(1)}★) · Pick up next waving passenger
                     </span>
                   </div>
-                ) : hud.streetChatter && hud.streetChatter.kind !== 'NEWS' && hud.screen === 'PLAYING' ? (
-                  <div
-                    key={hud.streetChatter.id}
-                    className="max-w-full sm:max-w-[520px] px-3 py-0.5 rounded-lg bg-[#090d16]/94 border shadow-lg truncate"
-                    style={{
-                      borderColor: hud.streetChatter.kind === 'HOLLER' ? '#fbbf24' : '#34d399',
-                    }}
-                  >
-                    <span
-                      className="text-[10px] font-black uppercase mr-1"
-                      style={{ color: hud.streetChatter.kind === 'HOLLER' ? '#fde047' : '#34d399' }}
-                    >
-                      {hud.streetChatter.kind === 'HOLLER' ? 'Hail:' : 'Gist:'}
+                ) : hud.engineOverheated ? (
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#450a0a]/96 border-2 border-[#ef4444] text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#fca5a5] mr-1.5">ENGINE HOT</span>
+                    <span className="text-[10px] font-semibold text-white">
+                      Pull over to the curb &amp; tap Rest/Cool
                     </span>
-                    <span className="text-[10px] font-medium text-white">
-                      {hud.streetChatter.speaker} — “{hud.streetChatter.line}”
+                  </div>
+                ) : hud.fuel < 20 ? (
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#451a03]/96 border-2 border-[#f97316] text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#fdba74] mr-1.5">LOW FUEL</span>
+                    <span className="text-[10px] font-semibold text-white">
+                      Head to the nearest fuel station to refill
+                    </span>
+                  </div>
+                ) : hud.activeJob ? (
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#052e16]/95 border-2 border-[#10b981] text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#6ee7b7] mr-1.5">DROP OFF</span>
+                    <span className="text-[10px] font-bold text-white">
+                      {hud.activeJob.destinationName}
+                      {hud.distanceToTarget > 0 ? ` · ${hud.distanceToTarget}m` : ''}
+                      <span className="text-[#a7f3d0] font-medium"> — slow down inside green ring</span>
+                    </span>
+                  </div>
+                ) : hud.activeModeId === 'KEKE_RACE' ? (
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#2e1065]/95 border-2 border-[#c084fc] text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#fde047] mr-1.5">
+                      POS #{hud.racePosition ?? 4}
+                    </span>
+                    <span className="text-[10px] font-semibold text-white">
+                      Drive through Gate #{(hud.raceCheckpointsHit ?? 0) + 1} · {hud.nextRaceGateDist ?? 0}m ahead
+                    </span>
+                  </div>
+                ) : hud.activeModeId === 'MARKET_ROAD_CHALLENGE' ? (
+                  <div className="max-w-full sm:max-w-[560px] px-3.5 py-1 rounded-lg bg-[#431407]/95 border-2 border-[#fb923c] text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#fde047] mr-1.5">MARKET RUN</span>
+                    <span className="text-[10px] font-semibold text-white">
+                      Pick up market fares · Dodge potholes · Max 5 pax at KAROTA
                     </span>
                   </div>
                 ) : (
-                  <div className="max-w-full sm:max-w-[460px] px-3 py-0.5 rounded-lg bg-[#090d16]/92 border border-[#fbbf24]/80 text-center shadow truncate">
-                    <span className="text-[10px] font-bold text-[#fde047]">
-                      Follow amber arrow → slow near waving passenger
+                  <div className="max-w-full sm:max-w-[540px] px-3.5 py-1 rounded-lg bg-[#090d16]/94 border border-[#fbbf24]/90 text-center shadow-lg truncate">
+                    <span className="text-[10px] font-black uppercase text-[#fde047] mr-1.5">NEXT JOB</span>
+                    <span className="text-[10px] font-semibold text-white">
+                      Follow amber road arrows{hud.distanceToTarget > 0 ? ` (${hud.distanceToTarget}m)` : ''} → slow near waving passenger
                     </span>
                   </div>
                 )}
@@ -958,7 +976,17 @@ export default function App() {
                   <span>Lv{hud.level}</span>
                   <span aria-hidden="true">·</span>
                   <span>{hud.reputation.toFixed(1)}★</span>
-                  {hud.surgeMultiplier > 1 && (
+                  {hud.ticketCount > 0 && (
+                    <span
+                      title={`KAROTA Heat: ${hud.ticketCount}/3 tickets`}
+                      className={`ml-auto font-black tracking-tight ${
+                        hud.ticketCount >= 3 ? 'text-[#f87171] animate-pulse' : 'text-[#fb923c]'
+                      }`}
+                    >
+                      {'▲'.repeat(Math.min(3, hud.ticketCount))}
+                    </span>
+                  )}
+                  {hud.ticketCount === 0 && hud.surgeMultiplier > 1 && (
                     <span className="text-[#fde047] font-semibold ml-auto">
                       {hud.surgeMultiplier.toFixed(1)}x
                     </span>
@@ -1852,6 +1880,7 @@ export default function App() {
               large={save.settings.accessibility.largeTouchTargets}
               onInput={(partial) => engineRef.current?.setTouchInput(partial)}
               onHorn={() => engineRef.current?.honk()}
+              onCycleCamera={() => engineRef.current?.cycleCamera()}
             />
           )}
         </>

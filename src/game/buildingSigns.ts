@@ -500,8 +500,8 @@ function createBuildingSignTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 160;
+  canvas.width = 1024;
+  canvas.height = 212;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     // Rich dark-tinted backdrop with high-contrast architectural border
@@ -510,30 +510,33 @@ function createBuildingSignTexture(
 
     // Subtle top accent strip
     ctx.fillStyle = accentHex;
-    ctx.fillRect(0, 0, canvas.width, 10);
-    ctx.fillRect(0, canvas.height - 8, canvas.width, 8);
+    ctx.fillRect(0, 0, canvas.width, 13);
+    ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
 
     // Inner hairline frame
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(10, 16, canvas.width - 20, canvas.height - 30);
+    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(14, 21, canvas.width - 28, canvas.height - 40);
 
     // Crisp title
     ctx.fillStyle = '#fffdf8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const fontSize = title.length > 22 ? 40 : title.length > 16 ? 46 : 52;
+    const fontSize = title.length > 22 ? 54 : title.length > 16 ? 62 : 70;
     ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.fillText(title, canvas.width / 2, 66);
+    ctx.fillText(title, canvas.width / 2, 88);
 
     // Crisp subtitle
     ctx.fillStyle = accentHex;
-    ctx.font = '700 26px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(subtitle, canvas.width / 2, 118);
+    ctx.font = '700 35px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(subtitle, canvas.width / 2, 158);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
   tex.needsUpdate = true;
   return tex;
 }
@@ -569,7 +572,11 @@ export function mountKanoBuildingTitles(
       spec.accentHex,
       maxAnisotropy,
     );
-    const faceMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+    const faceMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
 
     // Solid slim backing plate for physical presence from both sides
     const plate = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.18), backingMat);

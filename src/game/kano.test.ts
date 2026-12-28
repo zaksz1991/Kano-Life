@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { CORE_ASSET_KEYS, KANO_ASSET_SPECS } from './assets';
 import {
@@ -22,6 +24,7 @@ import {
 import { runDiagnostics } from './diagnostics';
 import { KANO_BUILDING_SIGNS } from './buildingSigns';
 import { RUFFNECK_BILLBOARD_PLACEMENTS, RUFFNECK_CONTACT } from './ruffneckAds';
+import { KANO_ROUNDABOUTS } from './world';
 import {
   applyEnforcementCharge,
   applyScenarioOutcome,
@@ -744,5 +747,145 @@ test('commercial readiness: 20 unique RuffNeck billboards, contact details, flyo
   assert.equal(720 % BLOCK_SIZE, 0);
 });
 
+test('foundation readiness: PWA PNG icons, separate maskable purpose, SW shell assets, SEO OG image & GPU diagnostics', () => {
+  const manifestRaw = fs.readFileSync(path.resolve('public/manifest.webmanifest'), 'utf8');
+  const manifest = JSON.parse(manifestRaw) as {
+    id?: string;
+    start_url?: string;
+    scope?: string;
+    display?: string;
+    icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+  };
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some((i) => i.sizes === '192x192' && i.type === 'image/png' && i.purpose === 'any'));
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.type === 'image/png' && i.purpose === 'any'));
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.type === 'image/png' && i.purpose === 'maskable'));
+  for (const icon of manifest.icons) {
+    assert.notEqual(icon.purpose, 'any maskable', 'Icons must keep any and maskable purposes separate');
+    assert.ok(fs.existsSync(path.resolve('public', icon.src.replace(/^\//, ''))), `Missing icon file: ${icon.src}`);
+  }
 
+  assert.ok(fs.existsSync(path.resolve('public/apple-touch-icon.png')));
+  assert.ok(fs.existsSync(path.resolve('public/og-kano-run.png')));
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('/apple-touch-icon.png'));
+  assert.ok(html.includes('/og-kano-run.png'));
+  assert.ok(html.includes('application/ld+json'));
+
+  const sw = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+  assert.ok(sw.includes('MAX_RUNTIME_ENTRIES'));
+  assert.ok(sw.includes('Promise.allSettled'));
+
+  const perfReport = runDiagnostics(createDefaultSave(), {
+    initialized: true,
+    rendererMode: 'WEBGL',
+    webglAvailable: true,
+    isSoftwareGl: false,
+    assetsReady: true,
+    assetsLoaded: 40,
+    assetsTotal: 40,
+    trafficCount: 44,
+    pedestrianCount: 26,
+    pickupCount: 20,
+    fps: 60,
+    drawCalls: 210,
+    triangles: 145000,
+    textures: 38,
+    geometries: 92,
+    audioUnlocked: true,
+    gamepadConnected: false,
+    lastError: null,
+  });
+  const perfCheck = perfReport.checks.find((c) => c.id === 'performance');
+  assert.ok(perfCheck);
+  assert.equal(perfCheck.status, 'PASS');
+});
+
+test('roundabouts, SW byte-range audio bypass, sharp billboards/signs, full GLB coverage & Camera View button', () => {
+  // 3 iconic landscaped Kano roundabouts clear of flyover deck
+  assert.equal(KANO_ROUNDABOUTS.length, 3);
+  const rbCoords = KANO_ROUNDABOUTS.map((r) => `${r.x},${r.z}`);
+  assert.ok(rbCoords.includes('-120,0'));
+  assert.ok(rbCoords.includes('120,0'));
+  assert.ok(rbCoords.includes('0,-120'));
+
+  // Service worker must bypass byte-range audio requests so MP3 radio streams never clip
+  const sw = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+  assert.ok(sw.includes("req.headers.has('range')"));
+
+  // Audio end margin tightened so tracks play all the way to the end
+  const audioSrc = fs.readFileSync(path.resolve('src/game/audio.ts'), 'utf8');
+  assert.ok(audioSrc.includes('el.duration - 0.08'));
+
+  // Billboards and building signboards stay razor-sharp without mipmap blur or ACES tone mapping washout
+  const adsSrc = fs.readFileSync(path.resolve('src/game/ruffneckAds.ts'), 'utf8');
+  assert.ok(adsSrc.includes('generateMipmaps = false'));
+  assert.ok(adsSrc.includes('toneMapped: false'));
+  const signsSrc = fs.readFileSync(path.resolve('src/game/buildingSigns.ts'), 'utf8');
+  assert.ok(signsSrc.includes('generateMipmaps = false'));
+  assert.ok(signsSrc.includes('toneMapped: false'));
+
+  // ALL 7 character GLB keys and ALL 12 vehicle/keke GLB keys exist in KANO_ASSET_SPECS
+  const specKeys = new Set(Object.keys(KANO_ASSET_SPECS));
+  for (const key of [
+    'keke-female',
+    'man-suit',
+    'hausa-flagging',
+    'muslim-girl',
+    'hijab-woman-2',
+    'hijab-woman',
+    'karota-officer',
+    'keke-3',
+    'keke-4',
+    'keke-5',
+    'okada',
+    'car-1190',
+    'suv-1402',
+    'bmw',
+    'kia',
+    'city_bus',
+    'truck-box',
+    'ambulance',
+    'karota',
+  ]) {
+    assert.ok(specKeys.has(key), `Missing real GLB asset spec key: ${key}`);
+  }
+
+  // Ensure engine.ts no longer references broken GLB keys for waiting pickups
+  const engineSrc = fs.readFileSync(path.resolve('src/game/engine.ts'), 'utf8');
+  assert.equal(engineSrc.includes("'muslim-girl-lite'"), false);
+  assert.equal(engineSrc.includes("'hausa-man-flagging'"), false);
+
+  // TouchControls replaced Drift button with Camera View toggle
+  const touchSrc = fs.readFileSync(path.resolve('src/components/TouchControls.tsx'), 'utf8');
+  assert.ok(touchSrc.includes('onCycleCamera'));
+  assert.ok(touchSrc.includes('Switch Camera View'));
+  assert.equal(touchSrc.includes('Handbrake Drift'), false);
+});
+
+test('Market Road Challenge corridor, animated KAROTA officers, adaptive DPR & always-on objective HUD', () => {
+  // Kurmi Market Challenge spawns straight down the paved avenue (-120, -16 facing South)
+  const kurmi = KANO_ROUTES.find((r) => r.id === 'kurmi-rush');
+  assert.ok(kurmi);
+  assert.equal(kurmi.spawnX, -120);
+  assert.equal(kurmi.spawnZ, -16);
+  assert.equal(kurmi.spawnHeading, Math.PI);
+
+  // KAROTA officers use articulated animated rig (no frozen T-pose karota-officer.glb spawn)
+  const engineSrc = fs.readFileSync(path.resolve('src/game/engine.ts'), 'utf8');
+  assert.equal(engineSrc.includes("this.assets.clone('karota-officer')"), false);
+  assert.ok(engineSrc.includes('buildMarketChallengeCorridor'));
+  assert.ok(engineSrc.includes('KASUWAR KURMI MARKET'));
+  assert.ok(engineSrc.includes('adaptiveDpr'));
+
+  // Always-on GTA-style objective strip & heat triangles in HUD
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('NEXT JOB'));
+  assert.ok(appSrc.includes('MARKET RUN'));
+  assert.ok(appSrc.includes('DROP OFF'));
+  assert.ok(appSrc.includes('KAROTA Heat:'));
+});
 

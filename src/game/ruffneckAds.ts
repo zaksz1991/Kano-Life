@@ -304,29 +304,33 @@ export function mountRuffNeckBillboardsAndSigns(
 
   const createFallbackSignTex = (service: string): THREE.CanvasTexture => {
     const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
+    c.width = 1024;
+    c.height = 512;
     const ctx = c.getContext('2d');
     if (ctx) {
       ctx.fillStyle = '#081c38';
-      ctx.fillRect(0, 0, 512, 256);
+      ctx.fillRect(0, 0, 1024, 512);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(0, 0, 512, 14);
-      ctx.fillRect(0, 242, 512, 14);
+      ctx.fillRect(0, 0, 1024, 28);
+      ctx.fillRect(0, 484, 1024, 28);
       ctx.fillStyle = '#fde68a';
-      ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+      ctx.font = '900 64px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('RUFFNECK ENTERTAINMENT', 256, 68);
+      ctx.fillText('RUFFNECK ENTERTAINMENT', 512, 136);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+      ctx.font = '700 44px system-ui, -apple-system, sans-serif';
       const label = service.length > 42 ? `${service.slice(0, 40)}…` : service;
-      ctx.fillText(label, 256, 134);
+      ctx.fillText(label, 512, 268);
       ctx.fillStyle = '#38bdf8';
-      ctx.font = '700 20px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${RUFFNECK_CONTACT.whatsapp}  ·  ruffneck-entertainment.vercel.app`, 256, 200);
+      ctx.font = '700 38px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${RUFFNECK_CONTACT.whatsapp}  ·  ruffneck-entertainment.vercel.app`, 512, 400);
     }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
     t.needsUpdate = true;
     return t;
   };
@@ -337,16 +341,20 @@ export function mountRuffNeckBillboardsAndSigns(
 
     // Instant branded texture so signs are crisp from frame 1, upgraded smoothly when WebP loads
     const fallbackTex = createFallbackSignTex(ad.service);
-    const faceMat = new THREE.MeshBasicMaterial({ map: fallbackTex, side: THREE.DoubleSide });
+    const faceMat = new THREE.MeshBasicMaterial({
+      map: fallbackTex,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
     loader.load(
       ad.file,
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAnisotropy;
+        tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
         tex.wrapS = THREE.ClampToEdgeWrapping;
         tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
         tex.magFilter = THREE.LinearFilter;
         faceMat.color.setHex(0xffffff);
         faceMat.map = tex;

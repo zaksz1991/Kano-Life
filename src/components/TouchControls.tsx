@@ -1,12 +1,13 @@
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Camera, ChevronDown, Volume2 } from 'lucide-react';
 
 interface TouchControlsProps {
   large: boolean;
   onInput: (partial: { throttle?: number; steer?: number; brake?: number; drift?: boolean }) => void;
   onHorn: () => void;
+  onCycleCamera: () => void;
 }
 
-export function TouchControls({ large, onInput, onHorn }: TouchControlsProps) {
+export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchControlsProps) {
   const steerSize = large ? 'w-[60px] h-[60px] sm:w-16 sm:h-16' : 'w-[52px] h-[52px] sm:w-14 sm:h-14';
   const pedalSize = large ? 'w-[56px] h-[56px] sm:w-16 sm:h-16' : 'w-[48px] h-[48px] sm:w-14 sm:h-14';
   const gasSize = large ? 'w-[64px] h-[72px] sm:w-18 sm:h-20' : 'w-[58px] h-[66px] sm:w-16 sm:h-[72px]';
@@ -63,14 +64,12 @@ export function TouchControls({ large, onInput, onHorn }: TouchControlsProps) {
           </button>
           <button
             type="button"
-            aria-label="Handbrake Drift"
-            className={`${utilBtn} ${baseBtn} text-[11px] font-semibold`}
-            onPointerDown={() => onInput({ drift: true })}
-            onPointerUp={() => onInput({ drift: false })}
-            onPointerCancel={() => onInput({ drift: false })}
-            onPointerLeave={() => onInput({ drift: false })}
+            aria-label="Switch Camera View"
+            onClick={onCycleCamera}
+            className={`${utilBtn} ${baseBtn} gap-1 text-[11px] font-semibold`}
           >
-            Drift
+            <Camera className="w-4 h-4" />
+            <span className="hidden min-[400px]:inline">Cam</span>
           </button>
         </div>
         <div className="flex items-end gap-2 sm:gap-2.5">

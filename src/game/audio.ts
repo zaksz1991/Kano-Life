@@ -66,7 +66,7 @@ export class KanoAudioEngine {
   private isTrackTrulyFinished(el: HTMLAudioElement): boolean {
     if (!el.ended) return false;
     if (!Number.isFinite(el.duration) || el.duration <= 0) return true;
-    return el.currentTime >= el.duration - 0.35;
+    return el.currentTime >= el.duration - 0.08;
   }
 
   private ensureRadioEl(): void {
