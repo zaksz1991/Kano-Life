@@ -34,7 +34,7 @@ export class KanoAudioEngine {
   private radioStationIndex = Math.floor(Math.random() * KANO_RADIO_STATIONS.length);
   private radioEl: HTMLAudioElement | null = null;
   private radioRetryCooldown = 0;
-  private radioErrorRetried = false;
+  private radioErrorRetries = 0;
   private marketChatterAccum = 0;
 
   // Real SFX audio elements + instant decoded horn buffer
@@ -65,7 +65,7 @@ export class KanoAudioEngine {
 
   private isTrackTrulyFinished(el: HTMLAudioElement): boolean {
     if (!el.ended) return false;
-    if (!Number.isFinite(el.duration) || el.duration <= 0) return true;
+    if (!Number.isFinite(el.duration) || el.duration <= 0) return false;
     return el.currentTime >= el.duration - 0.08;
   }
 
@@ -93,8 +93,8 @@ export class KanoAudioEngine {
     });
     el.addEventListener('error', () => {
       // Retry current station from saved timestamp — NEVER cut off or skip to another track!
-      if (!this.enabled || !this.radioEnabled || this.radioErrorRetried) return;
-      this.radioErrorRetried = true;
+      if (!this.enabled || !this.radioEnabled || this.radioErrorRetries >= 3) return;
+      this.radioErrorRetries++;
       const resumeAt = Number.isFinite(el.currentTime) ? el.currentTime : 0;
       window.setTimeout(() => {
         if (!this.enabled || !this.radioEnabled || !this.radioEl) return;
@@ -109,7 +109,7 @@ export class KanoAudioEngine {
         };
         this.radioEl.addEventListener('canplay', onReady);
         void this.radioEl.play().catch(() => {});
-      }, 1000);
+      }, 900 * this.radioErrorRetries);
     });
     this.radioEl = el;
   }
@@ -172,7 +172,7 @@ export class KanoAudioEngine {
 
     const currentPath = this.radioEl.getAttribute('data-station-url');
     if (forceReload || currentPath !== station.audioUrl) {
-      this.radioErrorRetried = false;
+      this.radioErrorRetries = 0;
       this.radioRetryCooldown = 2.0;
       this.radioEl.setAttribute('data-station-url', station.audioUrl);
       this.radioEl.src = station.audioUrl;
@@ -199,6 +199,13 @@ export class KanoAudioEngine {
   public unlock(): void {
     this.ensureSfxEls();
     this.ensureRadioEl();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.getVoices();
+      } catch {
+        // Ignore browsers that restrict voice lookup
+      }
+    }
 
     if (this.initialized) {
       if (this.ctx?.state === 'suspended') {
@@ -548,21 +555,48 @@ export class KanoAudioEngine {
     }
   }
 
+  private playStreetCallChime(isDropoff = false): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const freqs = isDropoff ? [784, 587] : [523, 698];
+    freqs.forEach((freq, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const st = t + idx * 0.11;
+      osc.frequency.setValueAtTime(freq, st);
+      gain.gain.setValueAtTime(0.001, st);
+      gain.gain.linearRampToValueAtTime(0.09, st + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.24);
+    });
+  }
+
   /**
-   * Calls ONLY the destination name when a roadside passenger hails the Keke.
-   * Zero extra dialogue or chatter sentences.
+   * Calls out the passenger's destination name (and a soft street chime fallback for Android WebViews)
+   * when approaching a waiting passenger or nearing their drop-off stop.
    */
-  public speakDestination(destinationName: string): void {
-    if (!this.enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  public speakDestination(destinationName: string, isDropoff = false): void {
+    if (!this.enabled) return;
     const clean = destinationName.trim();
     if (!clean) return;
+    this.playStreetCallChime(isDropoff);
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
-      synth.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
-      u.rate = 0.96;
-      u.pitch = 1.04;
-      u.volume = Math.max(0.15, Math.min(0.85, this.masterVol * 0.85));
+      if (synth.speaking || synth.pending) synth.cancel();
+      const text = isDropoff ? `Stop here! ${clean}!` : clean;
+      const u = new SpeechSynthesisUtterance(text);
+      const voices = synth.getVoices?.() || [];
+      const enVoice = voices.find((v) => /^en-(NG|GH|ZA|GB|US)/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang));
+      if (enVoice) u.voice = enVoice;
+      u.rate = isDropoff ? 1.02 : 0.94;
+      u.pitch = isDropoff ? 1.08 : 1.04;
+      u.volume = Math.max(0.25, Math.min(0.95, this.masterVol * 0.92));
       synth.speak(u);
     } catch {
       // Gracefully ignore browsers without speech synthesis

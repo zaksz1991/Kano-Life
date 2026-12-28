@@ -1653,31 +1653,36 @@ export function buildKanoWorld(
     bGroup.add(leftP, rightP);
 
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 112;
+    canvas.width = 1024;
+    canvas.height = 224;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.fillStyle = bgHex;
-      ctx.fillRect(0, 0, 512, 112);
+      ctx.fillRect(0, 0, 1024, 224);
       ctx.fillStyle = accentHex;
-      ctx.fillRect(0, 0, 512, 12);
-      ctx.fillRect(0, 100, 512, 12);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '800 36px system-ui, -apple-system, sans-serif';
+      ctx.fillRect(0, 0, 1024, 22);
+      ctx.fillRect(0, 202, 1024, 22);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 72px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 256, 46);
+      ctx.fillText(text, 512, 92, 960);
       ctx.fillStyle = accentHex;
-      ctx.font = '600 22px system-ui, -apple-system, sans-serif';
-      ctx.fillText(sub, 256, 80);
+      ctx.font = '800 42px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sub, 512, 160, 960);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    tex.needsUpdate = true;
     const board = new THREE.Mesh(
-      new THREE.BoxGeometry(15.2, 2.2, 0.25),
-      new THREE.MeshBasicMaterial({ map: tex }),
+      new THREE.BoxGeometry(15.6, 2.5, 0.25),
+      new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false }),
     );
-    board.position.set(0, 6.2, 0);
+    board.position.set(0, 6.45, 0);
     bGroup.add(board);
     bGroup.position.set(x, 0, z);
     bGroup.rotation.y = rotY;

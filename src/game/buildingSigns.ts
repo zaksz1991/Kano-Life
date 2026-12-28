@@ -576,6 +576,7 @@ export function mountKanoBuildingTitles(
       map: tex,
       side: THREE.DoubleSide,
       toneMapped: false,
+      fog: false,
     });
 
     // Solid slim backing plate for physical presence from both sides

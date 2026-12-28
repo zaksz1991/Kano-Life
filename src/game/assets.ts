@@ -95,7 +95,6 @@ export const CORE_ASSET_KEYS = [
 ];
 
 export class KanoAssetLibrary {
-  private loader = new GLTFLoader();
   private cache = new Map<string, LoadedAsset>();
   private loading = new Set<string>();
 
@@ -103,7 +102,10 @@ export class KanoAssetLibrary {
     if (this.cache.has(key) || this.loading.has(key)) return;
     this.loading.add(key);
     try {
-      const gltf = await this.loader.loadAsync(spec.url);
+      const loader = new GLTFLoader();
+      const baseDir = spec.url.slice(0, spec.url.lastIndexOf('/') + 1);
+      if (baseDir) loader.setResourcePath(baseDir);
+      const gltf = await loader.loadAsync(spec.url);
       const normalized = this.normalizeModel(gltf.scene, spec);
       this.cache.set(key, {
         template: normalized.root,

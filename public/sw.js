@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kano-run-shell-v10';
-const RUNTIME_CACHE = 'kano-run-runtime-v10';
+const CACHE_NAME = 'kano-run-shell-v11';
+const RUNTIME_CACHE = 'kano-run-runtime-v11';
 const MAX_RUNTIME_ENTRIES = 90;
 
 const SHELL_ASSETS = [

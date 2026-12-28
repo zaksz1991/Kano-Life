@@ -24,6 +24,17 @@ import {
 import { runDiagnostics } from './diagnostics';
 import { KANO_BUILDING_SIGNS } from './buildingSigns';
 import { RUFFNECK_BILLBOARD_PLACEMENTS, RUFFNECK_CONTACT } from './ruffneckAds';
+import {
+  buildWhatsAppEnquiryUrl,
+  resolveActiveCampaign,
+  RUFFNECK_CAMPAIGNS,
+  RUFFNECK_DIGITAL_PRODUCTS,
+  RUFFNECK_FALLBACK_CAMPAIGN,
+  RUFFNECK_HUB_SECTIONS,
+  RUFFNECK_PLATFORMS,
+  RUFFNECK_SERVICE_CATEGORIES,
+  saveSponsorSubmission,
+} from './ruffneckCatalog';
 import { KANO_ROUNDABOUTS } from './world';
 import {
   applyEnforcementCharge,
@@ -888,4 +899,56 @@ test('Market Road Challenge corridor, animated KAROTA officers, adaptive DPR & a
   assert.ok(appSrc.includes('DROP OFF'));
   assert.ok(appSrc.includes('KAROTA Heat:'));
 });
+
+test('RuffNeck services commerce integration: 9 categories, 12 hub sections, 20 WebP campaigns, WhatsApp attribution & sponsor lifecycle', () => {
+  assert.equal(RUFFNECK_SERVICE_CATEGORIES.length, 9);
+  assert.equal(RUFFNECK_HUB_SECTIONS.length, 12);
+  assert.equal(RUFFNECK_CAMPAIGNS.length, 20);
+  assert.ok(RUFFNECK_PLATFORMS.length >= 5);
+
+  const publicDir = path.resolve('public');
+  for (const camp of RUFFNECK_CAMPAIGNS) {
+    assert.ok(camp.campaignId.startsWith('RN-'));
+    assert.ok(camp.cta.length > 0);
+    assert.ok(camp.deliverables.length > 0);
+    assert.ok(camp.targetCustomers.length > 0);
+    assert.ok(camp.destinationUrl.startsWith('https://'));
+    assert.ok(camp.artwork.endsWith('.webp'));
+    assert.ok(fs.existsSync(path.join(publicDir, camp.artwork.replace(/^\//, ''))), `Missing artwork: ${camp.artwork}`);
+  }
+
+  // WhatsApp link uses official +2348033807856 and identifies both service and Kano Run source
+  const wa = buildWhatsAppEnquiryUrl('ATS-Optimised CV', 'RN-01-ATS-CV-RESUME');
+  assert.ok(wa.startsWith('https://wa.me/2348033807856?text='));
+  const decoded = decodeURIComponent(wa);
+  assert.ok(decoded.includes('ATS-Optimised CV'));
+  assert.ok(decoded.includes('Kano Run'));
+
+  // Fallback resolves safely on unknown IDs
+  assert.equal(resolveActiveCampaign('non-existent-ad-id').campaignId, RUFFNECK_FALLBACK_CAMPAIGN.campaignId);
+
+  // Digital products use external Flutterwave checkout — never fake internal payment success
+  for (const prod of RUFFNECK_DIGITAL_PRODUCTS) {
+    assert.equal(prod.paymentProvider, 'Flutterwave');
+    assert.equal(prod.checkoutStatus, 'external_checkout');
+    assert.ok(prod.destinationUrl.startsWith('https://ruffneck-entertainment.vercel.app'));
+  }
+
+  // Third-party sponsor draft starts strictly unapproved & unpaid
+  const draft = saveSponsorSubmission({
+    companyName: 'Kano Test Traders',
+    logoUrl: '',
+    artworkUrl: '',
+    campaignMessage: 'Quality textiles across Kantin Kwari',
+    website: 'https://example.com',
+    whatsapp: '+2348000000000',
+    durationDays: 30,
+    preferredZone: 'Market & Commercial Street',
+    budgetNote: 'Request quote',
+  });
+  assert.equal(draft.approvalStatus, 'pending_review');
+  assert.equal(draft.paymentStatus, 'unpaid');
+  assert.ok(draft.id.startsWith('SP-'));
+});
+
 

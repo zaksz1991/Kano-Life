@@ -345,6 +345,7 @@ export function mountRuffNeckBillboardsAndSigns(
       map: fallbackTex,
       side: THREE.DoubleSide,
       toneMapped: false,
+      fog: false,
     });
     loader.load(
       ad.file,
@@ -382,9 +383,11 @@ export function mountRuffNeckBillboardsAndSigns(
       backing.castShadow = true;
       const frontFace = new THREE.Mesh(bbFaceGeo, faceMat);
       frontFace.position.set(0, 4.9, 0.2);
+      frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(bbFaceGeo, faceMat);
       backFace.position.set(0, 4.9, -0.2);
       backFace.rotation.y = Math.PI;
+      backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, frontFace, backFace);
     } else if (ad.format === 'terminal') {
       [-2.1, 2.1].forEach((px) => {
@@ -398,12 +401,20 @@ export function mountRuffNeckBillboardsAndSigns(
       });
       const backing = new THREE.Mesh(termBackingGeo, frameMat);
       backing.position.y = 3.95;
+      const termTopTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      termTopTrim.scale.set(0.88, 1, 1.02);
+      termTopTrim.position.y = 5.82;
+      const termBotTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      termBotTrim.scale.set(0.88, 1, 1.02);
+      termBotTrim.position.y = 2.08;
       const frontFace = new THREE.Mesh(termFaceGeo, faceMat);
       frontFace.position.set(0, 3.95, 0.17);
+      frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(termFaceGeo, faceMat);
       backFace.position.set(0, 3.95, -0.17);
       backFace.rotation.y = Math.PI;
-      bbGroup.add(backing, frontFace, backFace);
+      backFace.userData.ruffneckAdId = ad.id;
+      bbGroup.add(backing, termTopTrim, termBotTrim, frontFace, backFace);
     } else if (ad.format === 'shop-sign') {
       [-1.9, 1.9].forEach((px) => {
         const post = new THREE.Mesh(shopPostGeo, postMat);
@@ -418,9 +429,11 @@ export function mountRuffNeckBillboardsAndSigns(
       backing.position.y = 3.65;
       const frontFace = new THREE.Mesh(shopFaceGeo, faceMat);
       frontFace.position.set(0, 3.65, 0.16);
+      frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(shopFaceGeo, faceMat);
       backFace.position.set(0, 3.65, -0.16);
       backFace.rotation.y = Math.PI;
+      backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, frontFace, backFace);
     } else {
       // Wall/building-facade commercial signboard (elevated clean commercial board with subtle gold top/bottom trim)
@@ -438,9 +451,11 @@ export function mountRuffNeckBillboardsAndSigns(
       botTrim.position.y = 2.32;
       const frontFace = new THREE.Mesh(facadeFaceGeo, faceMat);
       frontFace.position.set(0, 4.4, 0.15);
+      frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(facadeFaceGeo, faceMat);
       backFace.position.set(0, 4.4, -0.15);
       backFace.rotation.y = Math.PI;
+      backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, topTrim, botTrim, frontFace, backFace);
     }
 

@@ -81,14 +81,32 @@ export const db = initializeFirestore(
   app,
   {
     ignoreUndefinedProperties: true,
-    experimentalAutoDetectLongPolling: true,
+    experimentalForceLongPolling: true,
+    experimentalLongPollingOptions: {
+      timeoutSeconds: 15,
+    },
   },
   firebaseConfig.firestoreDatabaseId,
 );
 export const auth = getAuth(app);
 
-let connectionChecked = false;
-let firestoreOffline = false;
+let connectionPromise: Promise<boolean> | null = null;
+let firestoreOfflineUntil = 0;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    firestoreOfflineUntil = 0;
+    connectionPromise = null;
+  });
+}
+
+function isFirestoreOfflineNow(): boolean {
+  return Date.now() < firestoreOfflineUntil;
+}
+
+function markFirestoreOffline(): void {
+  firestoreOfflineUntil = Date.now() + 15_000;
+}
 
 function isOfflineFirestoreError(error: unknown): boolean {
   const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
@@ -97,26 +115,44 @@ function isOfflineFirestoreError(error: unknown): boolean {
     msg.includes('could not reach cloud firestore') ||
     msg.includes('unavailable') ||
     msg.includes('network') ||
-    msg.includes('failed to fetch')
+    msg.includes('failed to fetch') ||
+    msg.includes('timed out')
   );
 }
 
-export async function testConnection(): Promise<void> {
-  if (connectionChecked) return;
-  connectionChecked = true;
+const CONNECTION_TIMEOUT_MS = 6_000;
+
+export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    firestoreOffline = true;
-    return;
+    markFirestoreOffline();
+    return false;
   }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    firestoreOffline = false;
-  } catch (error) {
-    if (isOfflineFirestoreError(error)) {
-      firestoreOffline = true;
-      console.warn('Firestore unavailable — running with local offline save.');
+  if (isFirestoreOfflineNow()) return false;
+  if (connectionPromise) return connectionPromise;
+
+  connectionPromise = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Firestore connection timed out')), CONNECTION_TIMEOUT_MS);
+      });
+      await Promise.race([getDocFromServer(doc(db, 'stats', 'global')), timeout]);
+      firestoreOfflineUntil = 0;
+      return true;
+    } catch (error) {
+      if (isOfflineFirestoreError(error)) {
+        markFirestoreOffline();
+        console.warn('Firestore unavailable — running with local offline save.');
+        return false;
+      }
+      return true;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      connectionPromise = null;
     }
-  }
+  })();
+
+  return connectionPromise;
 }
 
 export function handleFirestoreError(
@@ -179,11 +215,12 @@ export async function signOutPlayer(): Promise<void> {
 }
 
 export async function fetchGlobalStats(): Promise<GlobalStatsSnapshot | null> {
-  if (firestoreOffline) return null;
+  if (isFirestoreOfflineNow()) return null;
   const path = 'stats/global';
   try {
     const snap = await getDoc(doc(db, 'stats', 'global'));
     if (!snap.exists()) return null;
+    firestoreOfflineUntil = 0;
     const data = snap.data() as Partial<GlobalStatsSnapshot>;
     return {
       totalPlayers: typeof data.totalPlayers === 'number' && data.totalPlayers >= 0 ? Math.floor(data.totalPlayers) : 0,
@@ -191,7 +228,7 @@ export async function fetchGlobalStats(): Promise<GlobalStatsSnapshot | null> {
     };
   } catch (error) {
     if (isOfflineFirestoreError(error)) {
-      firestoreOffline = true;
+      markFirestoreOffline();
       return null;
     }
     handleFirestoreError(error, OperationType.GET, path);
@@ -204,7 +241,7 @@ export async function fetchGlobalStats(): Promise<GlobalStatsSnapshot | null> {
  */
 export async function registerPlayerOnce(uid: string): Promise<boolean> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified || user.uid !== uid) return false;
+  if (!user || !user.emailVerified || user.uid !== uid || isFirestoreOfflineNow()) return false;
   const regRef = doc(db, 'players', uid);
   const statsRef = doc(db, 'stats', 'global');
   try {
@@ -230,15 +267,20 @@ export async function registerPlayerOnce(uid: string): Promise<boolean> {
       });
     }
     await batch.commit();
+    firestoreOfflineUntil = 0;
     return true;
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+      return false;
+    }
     handleFirestoreError(error, OperationType.WRITE, `players/${uid}`);
   }
 }
 
 export async function incrementGlobalRuns(): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user || !user.emailVerified || isFirestoreOfflineNow()) return;
   const statsRef = doc(db, 'stats', 'global');
   try {
     const snap = await getDoc(statsRef);
@@ -251,14 +293,19 @@ export async function incrementGlobalRuns(): Promise<void> {
       },
       { merge: true },
     );
+    firestoreOfflineUntil = 0;
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, 'stats/global');
   }
 }
 
 export async function syncCloudCareerSave(save: CareerSave): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user || !user.emailVerified || isFirestoreOfflineNow()) return;
   const uid = user.uid;
   const ref = doc(db, 'users', uid);
   try {
@@ -312,18 +359,24 @@ export async function syncCloudCareerSave(save: CareerSave): Promise<void> {
     } else {
       await setDoc(ref, payload);
     }
+    firestoreOfflineUntil = 0;
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
 }
 
 export async function loadCloudCareerSave(): Promise<Partial<CareerSave> | null> {
   const user = auth.currentUser;
-  if (!user) return null;
+  if (!user || isFirestoreOfflineNow()) return null;
   const uid = user.uid;
   const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', uid));
+    firestoreOfflineUntil = 0;
     if (!snap.exists()) return null;
     const d = snap.data() as Record<string, unknown>;
     const sj = (d.saveJson && typeof d.saveJson === 'object' ? d.saveJson : {}) as Record<string, unknown>;
@@ -368,13 +421,17 @@ export async function loadCloudCareerSave(): Promise<Partial<CareerSave> | null>
           : undefined,
     };
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+      return null;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
 export async function submitCloudLeaderboardScore(save: CareerSave): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user || !user.emailVerified || isFirestoreOfflineNow()) return;
   const uid = user.uid;
   const ref = doc(db, 'leaderboard', uid);
   try {
@@ -403,13 +460,18 @@ export async function submitCloudLeaderboardScore(save: CareerSave): Promise<voi
     } else {
       await setDoc(ref, payload);
     }
+    firestoreOfflineUntil = 0;
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, `leaderboard/${uid}`);
   }
 }
 
 export async function fetchTribeTopLeaderboard(tribe?: NaijaCulture): Promise<PublicLeaderboardRow[]> {
-  if (firestoreOffline) return [];
+  if (isFirestoreOfflineNow()) return [];
   const path = 'leaderboard';
   try {
     const q = tribe
@@ -428,6 +490,7 @@ export async function fetchTribeTopLeaderboard(tribe?: NaijaCulture): Promise<Pu
           limit(3),
         );
     const snap = await getDocs(q);
+    firestoreOfflineUntil = 0;
     return snap.docs.map((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;
       return {
@@ -444,7 +507,7 @@ export async function fetchTribeTopLeaderboard(tribe?: NaijaCulture): Promise<Pu
     });
   } catch (error) {
     if (isOfflineFirestoreError(error)) {
-      firestoreOffline = true;
+      markFirestoreOffline();
       return [];
     }
     handleFirestoreError(error, OperationType.LIST, path);

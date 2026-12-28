@@ -44,8 +44,9 @@ import { DriverProfileModal } from './components/DriverProfileModal';
 import type { LeaderboardDisplayRow } from './components/GamePanels';
 import { Minimap } from './components/Minimap';
 import { TouchControls } from './components/TouchControls';
-import { trackEvent } from './game/analytics';
+import { trackAdClick, trackEvent } from './game/analytics';
 import { formatNaira, KANO_ROUTES, xpRequiredForLevel } from './game/data';
+import { resolveActiveCampaign, type RuffNeckHubSectionId } from './game/ruffneckCatalog';
 import { claimNaijaChallenge } from './game/economy';
 import { KanoRunEngine } from './game/engine';
 import {
@@ -89,6 +90,12 @@ const GamePanels = lazy(() =>
 );
 const LifePanel = lazy(() =>
   import('./components/LifePanel').then((m) => ({ default: m.LifePanel })),
+);
+const RuffNeckAdCard = lazy(() =>
+  import('./components/RuffNeckHubModal').then((m) => ({ default: m.RuffNeckAdCard })),
+);
+const RuffNeckBusinessHubModal = lazy(() =>
+  import('./components/RuffNeckHubModal').then((m) => ({ default: m.RuffNeckBusinessHubModal })),
 );
 const ScenarioModal = lazy(() =>
   import('./components/ScenarioModal').then((m) => ({ default: m.ScenarioModal })),
@@ -188,6 +195,8 @@ export default function App() {
   const [assetsReady, setAssetsReady] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileModalEdit, setProfileModalEdit] = useState(false);
+  const [activeAdId, setActiveAdId] = useState<string | null>(null);
+  const [ruffneckHubSection, setRuffneckHubSection] = useState<RuffNeckHubSectionId | null>(null);
   const pendingLaunchRef = useRef<null | (() => void)>(null);
   const [cloudUser, setCloudUser] = useState<{ uid: string; displayName: string; emailVerified: boolean } | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -243,8 +252,14 @@ export default function App() {
 
   // Boot Firebase connection check, auth listener, and one-time leaderboard read
   useEffect(() => {
-    void testConnection();
-    void refreshLeaderboards();
+    let cancelled = false;
+    const bootCloud = () => {
+      void testConnection().then((online) => {
+        if (!cancelled && online) void refreshLeaderboards();
+      });
+    };
+    bootCloud();
+    window.addEventListener('online', bootCloud);
     const unsub = subscribeAuth((user) => {
       if (user) {
         setCloudUser({
@@ -304,6 +319,8 @@ export default function App() {
       }
     });
     return () => {
+      cancelled = true;
+      window.removeEventListener('online', bootCloud);
       unsub();
       if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
     };
@@ -416,6 +433,10 @@ export default function App() {
       onLoadProgress: (pct: number, ready: boolean) => {
         setLoadPct(pct);
         if (ready) setAssetsReady(true);
+      },
+      onAdTap: (adId: string) => {
+        engineRef.current?.setScreen('PAUSED');
+        setActiveAdId(adId);
       },
     };
     let engine: KanoRunEngine | null = null;
@@ -583,169 +604,147 @@ export default function App() {
         </div>
       )}
 
-      {/* TITLE SCREEN OVERLAY */}
+      {/* TITLE SCREEN OVERLAY — clean, high-contrast, unobstructed 3D showcase */}
       {hud.screen === 'TITLE' && !panel && (
         <div
           className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none"
           style={{
-            paddingTop: 'max(1rem, env(safe-area-inset-top))',
-            paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))',
-            paddingLeft: 'max(1rem, env(safe-area-inset-left))',
-            paddingRight: 'max(1rem, env(safe-area-inset-right))',
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom))',
+            paddingLeft: 'max(0.9rem, env(safe-area-inset-left))',
+            paddingRight: 'max(0.9rem, env(safe-area-inset-right))',
           }}
         >
-          {/* Subtle top/bottom contrast scrims leaving the live 3D city bright in center */}
-          <div className="fixed inset-x-0 top-0 h-28 sm:h-32 bg-gradient-to-b from-[#120d0a]/62 to-transparent pointer-events-none -z-10" />
-          <div className="fixed inset-x-0 bottom-0 h-56 sm:h-48 bg-gradient-to-t from-[#120d0a]/72 via-[#120d0a]/34 to-transparent pointer-events-none -z-10" />
+          {/* Strong editorial scrims keep typography razor-sharp while leaving the live Keke bright in the middle */}
+          <div className="fixed inset-x-0 top-0 h-24 bg-gradient-to-b from-[#0b0704]/90 via-[#0b0704]/50 to-transparent pointer-events-none -z-10" />
+          <div className="fixed inset-x-0 bottom-0 h-[56vh] max-h-[430px] bg-gradient-to-t from-[#0b0704]/96 via-[#0b0704]/78 to-transparent pointer-events-none -z-10" />
 
-          {/* Clean top row — wraps neatly on narrow phones */}
-          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pointer-events-auto sm:px-4 sm:pt-2">
-            <span className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#f7f2e8] whitespace-nowrap">
-              Kano Run
-            </span>
-            <nav className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-medium text-[#f7f2e8]/90 overflow-x-auto max-w-full">
-              <button
-                type="button"
-                onClick={() => openPanel('MODES')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
-              >
+          {/* Clean single-row Top Header — zero overflow or clipping on narrow phones */}
+          <header className="flex items-center justify-between gap-2 pointer-events-auto sm:px-4 sm:pt-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#fffdf8] drop-shadow whitespace-nowrap">
+                Kano Run
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#fde68a]/90 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#10b981]" aria-hidden="true" />
+                Kano 3D
+              </span>
+            </div>
+
+            {/* Desktop full nav links */}
+            <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-[#f7f2e8]/90">
+              <button type="button" onClick={() => openPanel('MODES')} className="hover:text-[#f59e0b] transition-colors whitespace-nowrap">
                 {t.gameModes}
               </button>
-              <button
-                type="button"
-                onClick={() => openPanel('ROUTES')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
-              >
+              <button type="button" onClick={() => openPanel('ROUTES')} className="hover:text-[#f59e0b] transition-colors whitespace-nowrap">
                 {t.routes}
               </button>
-              <button
-                type="button"
-                onClick={() => openPanel('GARAGE')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
-              >
+              <button type="button" onClick={() => openPanel('GARAGE')} className="hover:text-[#f59e0b] transition-colors whitespace-nowrap">
                 {t.garage}
               </button>
-              <button
-                type="button"
-                onClick={() => openPanel('LIFE')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap font-semibold text-[#f9a8d4]"
-              >
+              <button type="button" onClick={() => openPanel('LIFE')} className="hover:text-[#f59e0b] transition-colors whitespace-nowrap text-[#f9a8d4]">
                 My Life
               </button>
-              <button
-                type="button"
-                onClick={() => openPanel('CHALLENGES')}
-                className="min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
-              >
+              <button type="button" onClick={() => openPanel('CHALLENGES')} className="hover:text-[#f59e0b] transition-colors whitespace-nowrap">
                 Missions
               </button>
+            </nav>
+
+            {/* Right compact controls — always fits comfortably inside mobile width */}
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => openPanel('SHOP')}
-                className="hidden min-[460px]:inline-block min-h-[36px] hover:text-[#f59e0b] transition-colors whitespace-nowrap"
+                onClick={() => {
+                  pendingLaunchRef.current = null;
+                  setProfileModalEdit(true);
+                  setProfileModalOpen(true);
+                }}
+                className="h-9 px-2.5 rounded-lg bg-[#140e0a]/90 border border-[#f59e0b]/45 text-[11px] font-semibold text-[#fdf8ef] inline-flex items-center gap-1.5 hover:border-[#f59e0b] transition-colors max-w-[140px]"
               >
-                {t.shop}
+                <User className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+                <span className="truncate">{save.playerName || 'Driver'}</span>
               </button>
               <button
                 type="button"
+                aria-label={t.settings}
                 onClick={() => openPanel('SETTINGS')}
-                className="relative min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#140e0a]/90 border border-[#f59e0b]/70 text-[#fde68a] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap shrink-0"
+                className="relative h-9 w-9 inline-flex items-center justify-center rounded-lg bg-[#140e0a]/90 border border-[#f59e0b]/55 text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors shrink-0"
               >
-                <Settings className="w-3.5 h-3.5" />
-                <span>{t.settings}</span>
+                <Settings className="w-4 h-4" />
                 {!settingsSeen && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-[#f59e0b] animate-pulse"
-                    aria-hidden="true"
-                  />
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#f59e0b]" aria-hidden="true" />
                 )}
               </button>
-            </nav>
+            </div>
           </header>
 
-          {/* Hero Bottom Anchor leaving live animated 3D Keke & Kano traffic unobstructed */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6 pointer-events-auto sm:px-4 sm:pb-2">
+          {/* Compact Bottom Hero Launch Dock — leaves the entire center 3D Keke showcase clear */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 md:gap-6 pointer-events-auto sm:px-4">
             <div className="max-w-lg">
-              <div className="inline-flex items-center gap-2 text-[11px] sm:text-xs font-medium tracking-wide text-[#fde68a] mb-1.5 sm:mb-2">
-                <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" aria-hidden="true" />
-                <span>Kofar Nassarawa · Kurmi Market · Sabon Gari</span>
+              <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-[#fde68a] mb-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#10b981] animate-pulse" aria-hidden="true" />
+                <span>Kofar Nassarawa · Kurmi · Sabon Gari</span>
               </div>
-              <h1 className="font-display text-4xl sm:text-6xl font-extrabold leading-[0.96] text-[#f7f2e8] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+              <h1 className="font-display text-[1.95rem] sm:text-5xl font-extrabold leading-[1.02] text-[#fffdf8] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
                 {t.tagline}
               </h1>
-              <p className="text-xs sm:text-sm text-[#f7f2e8]/85 mt-2 sm:mt-3 max-w-md drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
+              <p className="hidden sm:block text-sm text-[#f7f2e8]/85 mt-2 max-w-md drop-shadow">
                 {t.subtitle}
               </p>
             </div>
 
-            <div className="flex flex-col sm:items-end gap-2.5 shrink-0">
-              {/* Driver Identity & Total Players Counter Strip */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    pendingLaunchRef.current = null;
-                    setProfileModalEdit(true);
-                    setProfileModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/55 text-[11px] font-semibold text-[#fdf8ef] hover:border-[#f59e0b]"
-                >
-                  <User className="w-3 h-3 text-[#f59e0b]" />
-                  <span className="truncate max-w-[140px]">
-                    {save.playerName ? `${save.playerName} · ${save.playerLocation || 'Kano'}` : 'Set Name & Location'}
-                  </span>
-                </button>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#140e0a]/92 border border-[#10b981]/50 text-[11px] font-mono-num font-bold text-[#6ee7b7]">
-                  <Users className="w-3 h-3 text-[#10b981]" />
-                  <span>{totalPlayers.toLocaleString()} Drivers Played</span>
-                </div>
-              </div>
-
-              {/* Naija Challenge Group (Hausa · Yoruba · Igbo nested under Naija Challenge) */}
-              <div className="rounded-xl bg-[#140e0a]/88 border border-[#f59e0b]/45 px-2.5 py-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-[#fde68a]">
-                  <span className="inline-flex items-center gap-1">
-                    <Crown className="w-3 h-3 text-[#f59e0b]" />
-                    Naija Challenge
-                  </span>
+            <div className="flex flex-col gap-2 w-full md:w-[390px] shrink-0">
+              {/* Primary CTA row */}
+              <div className="flex items-stretch gap-2">
+                {hasSavedGame && (
                   <button
                     type="button"
-                    onClick={() => openPanel('CHALLENGES')}
-                    className="text-[#38bdf8] hover:underline normal-case tracking-normal"
+                    disabled={!assetsReady}
+                    onClick={handleResumeSaved}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-[#10b981] text-[#09150f] font-extrabold text-sm hover:bg-[#34d399] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-lg"
                   >
-                    Top 3 Boards →
+                    <Play className="w-4 h-4 fill-current" />
+                    Resume
                   </button>
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
-                  {(['Hausa', 'Yoruba', 'Igbo'] as NaijaCulture[]).map((cul) => {
-                    const col = cul === 'Hausa' ? '#10b981' : cul === 'Yoruba' ? '#f59e0b' : '#38bdf8';
-                    const routeId = cul === 'Hausa' ? 'kurmi-rush' : cul === 'Yoruba' ? 'eko-owambe' : 'sabon-gari';
-                    const isActive = (save.activeNaijaCulture || 'Hausa') === cul;
-                    return (
-                      <button
-                        key={cul}
-                        type="button"
-                        disabled={!assetsReady}
-                        onClick={() => {
-                          mutateSave((prev) => ({ ...prev, activeNaijaCulture: cul }));
-                          handleStartRoute(routeId);
-                        }}
-                        className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-transform active:scale-95 disabled:opacity-50"
-                        style={{
-                          backgroundColor: isActive ? col : 'rgba(20, 14, 10, 0.9)',
-                          borderColor: col,
-                          color: isActive ? '#120d0a' : '#fdf8ef',
-                        }}
-                      >
-                        {cul}
-                      </button>
-                    );
-                  })}
-                </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={startGame}
+                  className="btn-cta flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-display text-lg sm:text-xl font-extrabold tracking-wide disabled:opacity-80 whitespace-nowrap shadow-xl"
+                >
+                  <Play className="w-5 h-5 fill-current" />
+                  {assetsReady ? t.startDriving : `${t.loadingCity} ${loadPct}%`}
+                </button>
               </div>
 
-              {/* Quick Feature Modes: Market Road Challenge · Keke Race · Free Roam · Road Flow */}
-              <div className="flex items-center gap-1.5 flex-wrap sm:justify-end">
+              {!assetsReady && (
+                <div className="w-full h-1 rounded-full bg-[#f7f2e8]/20 overflow-hidden">
+                  <div
+                    className="h-full bg-[#f59e0b] transition-all duration-150"
+                    style={{ width: `${loadPct}%` }}
+                  />
+                </div>
+              )}
+
+              {/* Single clean 3-item quick-play row */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => handleStartMode('MARKET_ROAD_CHALLENGE')}
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#f97316]/55 text-[11px] font-bold text-[#fed7aa] hover:bg-[#ea580c] hover:text-[#120d0a] transition-colors disabled:opacity-50 truncate px-1.5"
+                >
+                  Market Run
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => handleStartMode('KEKE_RACE')}
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#a855f7]/55 text-[11px] font-bold text-[#e9d5ff] hover:bg-[#a855f7] hover:text-[#120d0a] transition-colors disabled:opacity-50 truncate px-1.5"
+                >
+                  Keke Race
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -753,98 +752,80 @@ export default function App() {
                     engineRef.current?.setRoadTrafficMode(next);
                     mutateSave((prev) => ({ ...prev, settings: { ...prev.settings, roadTrafficMode: next } }));
                   }}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#140e0a]/92 border border-[#f59e0b]/60 text-[10px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors inline-flex items-center gap-1"
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#f59e0b]/45 text-[11px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors inline-flex items-center justify-center gap-1 truncate px-1.5"
                 >
-                  <ArrowLeftRight className="w-3 h-3" />
-                  {(save.settings.roadTrafficMode || 'TWO_WAY') === 'ONE_WAY' ? 'Road: One-Way' : 'Road: Two-Way'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!assetsReady}
-                  onClick={() => handleStartMode('MARKET_ROAD_CHALLENGE')}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#431407]/90 border border-[#ea580c] text-[10px] font-bold text-[#fed7aa] hover:bg-[#ea580c] hover:text-[#120d0a] transition-colors disabled:opacity-50"
-                >
-                  Market Road
-                </button>
-                <button
-                  type="button"
-                  disabled={!assetsReady}
-                  onClick={() => handleStartMode('KEKE_RACE')}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#3b0764]/90 border border-[#a855f7] text-[10px] font-bold text-[#e9d5ff] hover:bg-[#a855f7] hover:text-[#120d0a] transition-colors disabled:opacity-50"
-                >
-                  Keke Race
-                </button>
-                <button
-                  type="button"
-                  disabled={!assetsReady}
-                  onClick={() => handleStartMode('FREE_ROAM')}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#082f49]/90 border border-[#38bdf8] text-[10px] font-bold text-[#bae6fd] hover:bg-[#38bdf8] hover:text-[#120d0a] transition-colors disabled:opacity-50"
-                >
-                  Free Roam
+                  <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                  <span>{(save.settings.roadTrafficMode || 'TWO_WAY') === 'ONE_WAY' ? '1-Way' : '2-Way'}</span>
                 </button>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              {/* Clean 5-column secondary hub row */}
+              <div className="grid grid-cols-5 gap-1.5">
                 <button
                   type="button"
                   disabled={!assetsReady}
                   onClick={() => openPanel('MODES')}
-                  className="hud-card inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3.5 rounded-xl text-[#f7f2e8] font-semibold text-xs sm:text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  className="h-11 sm:h-10 rounded-lg bg-[#140e0a]/88 border border-[#f7f2e8]/18 text-[10px] font-semibold text-[#f7f2e8]/92 hover:border-[#f59e0b] transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 disabled:opacity-50 px-1"
                 >
-                  <Gamepad2 className="w-4 h-4 text-[#f59e0b]" />
-                  {t.gameModes}
+                  <Gamepad2 className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+                  <span>Modes</span>
                 </button>
                 <button
                   type="button"
                   disabled={!assetsReady}
                   onClick={() => openPanel('ROUTES')}
-                  className="hud-card inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3.5 rounded-xl text-[#f7f2e8] font-semibold text-xs sm:text-sm hover:border-[#f59e0b] disabled:opacity-60 transition-colors whitespace-nowrap"
+                  className="h-11 sm:h-10 rounded-lg bg-[#140e0a]/88 border border-[#f7f2e8]/18 text-[10px] font-semibold text-[#f7f2e8]/92 hover:border-[#f59e0b] transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 disabled:opacity-50 px-1"
                 >
-                  <MapPin className="w-4 h-4 text-[#f59e0b]" />
-                  {KANO_ROUTES.length} Routes
+                  <MapPin className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+                  <span>Routes</span>
                 </button>
-                {hasSavedGame && (
-                  <button
-                    type="button"
-                    disabled={!assetsReady}
-                    onClick={handleResumeSaved}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-3.5 rounded-xl bg-[#10b981] text-[#120d0a] font-bold text-xs sm:text-sm hover:bg-[#34d399] disabled:opacity-60 transition-colors whitespace-nowrap"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    Resume Saved
-                  </button>
-                )}
                 <button
                   type="button"
-                  disabled={!assetsReady}
-                  onClick={startGame}
-                  className="btn-cta inline-flex items-center justify-center gap-2 px-6 py-3 sm:px-7 sm:py-3.5 rounded-xl font-display text-lg sm:text-2xl font-extrabold tracking-wide disabled:opacity-75 whitespace-nowrap"
+                  onClick={() => openPanel('GARAGE')}
+                  className="h-11 sm:h-10 rounded-lg bg-[#140e0a]/88 border border-[#f7f2e8]/18 text-[10px] font-semibold text-[#f7f2e8]/92 hover:border-[#f59e0b] transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 px-1"
                 >
-                  <Play className="w-5 h-5 fill-current" />
-                  {assetsReady ? t.startDriving : `${t.loadingCity} ${loadPct}%`}
+                  <Wrench className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                  <span>Garage</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPanel('LIFE')}
+                  className="h-11 sm:h-10 rounded-lg bg-[#140e0a]/88 border border-[#f7f2e8]/18 text-[10px] font-semibold text-[#f7f2e8]/92 hover:border-[#f472b6] transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 px-1"
+                >
+                  <Coffee className="w-3.5 h-3.5 text-[#f9a8d4] shrink-0" />
+                  <span>Life</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPanel('CHALLENGES')}
+                  className="h-11 sm:h-10 rounded-lg bg-[#140e0a]/88 border border-[#f7f2e8]/18 text-[10px] font-semibold text-[#f7f2e8]/92 hover:border-[#f59e0b] transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 px-1"
+                >
+                  <Crown className="w-3.5 h-3.5 text-[#10b981] shrink-0" />
+                  <span>Boards</span>
                 </button>
               </div>
-              {!assetsReady && (
-                <div className="w-full sm:w-48 h-1.5 rounded bg-[#f7f2e8]/18 overflow-hidden">
-                  <div
-                    className="h-full bg-[#f59e0b] transition-all duration-150"
-                    style={{ width: `${loadPct}%` }}
-                  />
-                </div>
-              )}
-              <div className="text-[11px] sm:text-xs text-[#f7f2e8]/80 font-mono-num text-center sm:text-right">
-                Day {save.dayNumber} · {formatNaira(save.cash)} · Lv {save.level} · {save.tripsCompleted} trips · {save.claimedAchievements.length} badges
-              </div>
-              <div className="text-[10px] sm:text-[11px] text-[#fde68a]/90 text-center sm:text-right">
-                Developed by <span className="font-bold">Hassan Zakariya</span> ·{' '}
-                <a
-                  href="https://ruffneck-entertainment.vercel.app"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline decoration-[#f59e0b]/60 hover:text-[#f59e0b]"
+
+              {/* Quiet single footer line */}
+              <div className="flex items-center justify-between gap-2 text-[10px] text-[#f7f2e8]/75 font-mono-num px-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingLaunchRef.current = null;
+                    setProfileModalEdit(true);
+                    setProfileModalOpen(true);
+                  }}
+                  title="Global cloud counter tracks Google-signed-in drivers — tap to sign in or edit profile"
+                  className="truncate hover:text-[#fde68a] transition-colors text-left"
                 >
-                  RuffNeck Entertainment
-                </a>
+                  {totalPlayers.toLocaleString()} {totalPlayers === 1 ? 'Driver' : 'Drivers'} · D{save.dayNumber} · {formatNaira(save.cash)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRuffneckHubSection('all')}
+                  className="text-[#fde68a]/85 hover:text-[#f59e0b] shrink-0 font-semibold"
+                >
+                  RuffNeck Hub ↗
+                </button>
               </div>
             </div>
           </div>
@@ -955,6 +936,31 @@ export default function App() {
                     </span>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Live Roadside Passenger Callout Banner (pickup hailing & drop-off stop shouts) */}
+            {hud.screen === 'PLAYING' && hud.streetChatter && (
+              <div className="w-full flex justify-center pointer-events-none">
+                <div
+                  key={hud.streetChatter.id}
+                  className="max-w-full sm:max-w-[520px] px-3.5 py-1 rounded-lg bg-[#090d16]/96 border-2 text-center shadow-lg truncate"
+                  style={{
+                    borderColor: hud.streetChatter.kind === 'NEWS' ? '#10b981' : '#f59e0b',
+                  }}
+                >
+                  <span
+                    className="text-[10px] font-black uppercase mr-1.5"
+                    style={{
+                      color: hud.streetChatter.kind === 'NEWS' ? '#34d399' : '#fbbf24',
+                    }}
+                  >
+                    {hud.streetChatter.kind === 'NEWS' ? 'DROP-OFF CALL' : 'PASSENGER'}
+                  </span>
+                  <span className="text-[11px] font-bold text-white">
+                    {hud.streetChatter.speaker}: &ldquo;{hud.streetChatter.line}&rdquo;
+                  </span>
+                </div>
               </div>
             )}
 
@@ -1450,6 +1456,34 @@ export default function App() {
                   </div>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hud.screen === 'PLAYING') engineRef.current?.setScreen('PAUSED');
+                  setRuffneckHubSection('all');
+                }}
+                className="pointer-events-auto self-end inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#090d16]/90 border border-[#f59e0b]/55 text-[9px] sm:text-[10px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors shadow whitespace-nowrap"
+                title="Open RuffNeck Entertainment Business Hub"
+              >
+                <span>RuffNeck Ent.</span>
+                <span aria-hidden="true">↗</span>
+              </button>
+              {hud.nearbyAdId && hud.screen === 'PLAYING' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = hud.nearbyAdId!;
+                    const camp = resolveActiveCampaign(id);
+                    trackAdClick(camp.campaignId, camp.categoryLabel, 'nearby_chip');
+                    engineRef.current?.setScreen('PAUSED');
+                    setActiveAdId(id);
+                  }}
+                  className="pointer-events-auto self-end inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10b981]/92 text-[#051a12] text-[9px] font-extrabold shadow hover:bg-[#34d399] transition-colors max-w-[130px] truncate"
+                  title="Inspect nearby billboard service"
+                >
+                  <span className="truncate">Sign: {hud.nearbyAdLabel || 'View'}</span>
+                </button>
+              )}
             </div>
             </div>
           </div>
@@ -2117,6 +2151,38 @@ export default function App() {
             setProfileModalOpen(false);
           }}
         />
+      )}
+      {/* Interactive RuffNeck Billboard Service Card */}
+      {activeAdId && (
+        <Suspense fallback={null}>
+          <RuffNeckAdCard
+            adId={activeAdId}
+            onClose={() => {
+              setActiveAdId(null);
+              if (hud.screen === 'PAUSED' && !panel && !ruffneckHubSection) {
+                engineRef.current?.setScreen('PLAYING');
+              }
+            }}
+            onOpenHub={(sec) => {
+              setActiveAdId(null);
+              setRuffneckHubSection(sec);
+            }}
+          />
+        </Suspense>
+      )}
+      {/* 12-Section RuffNeck Entertainment Business Hub */}
+      {ruffneckHubSection && (
+        <Suspense fallback={null}>
+          <RuffNeckBusinessHubModal
+            initialSection={ruffneckHubSection}
+            onClose={() => {
+              setRuffneckHubSection(null);
+              if (hud.screen === 'PAUSED' && !panel) {
+                engineRef.current?.setScreen('PLAYING');
+              }
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

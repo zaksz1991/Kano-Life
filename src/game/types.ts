@@ -598,6 +598,8 @@ export interface HudSnapshot {
   raceCheckpointsHit?: number;
   racePosition?: number;
   nextRaceGateDist?: number;
+  nearbyAdId?: string | null;
+  nearbyAdLabel?: string | null;
   gameOver: GameOverSummary | null;
 }
 
