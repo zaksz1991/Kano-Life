@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   type User,
@@ -12,7 +13,6 @@ import {
   doc,
   documentId,
   getDoc,
-  getDocFromServer,
   getDocs,
   initializeFirestore,
   increment,
@@ -23,7 +23,7 @@ import {
   setDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { CareerSave, NaijaCulture } from './types';
 
@@ -77,16 +77,17 @@ const MAX_LIST_LEN = 50;
 const VALID_TRIBES: NaijaCulture[] = ['Hausa', 'Yoruba', 'Igbo'];
 
 const app = initializeApp(firebaseConfig);
+// REST-only Firestore Lite SDK avoids persistent WebChannel Listen/channel streams that stall on mobile/proxy networks
+const FIRESTORE_DATABASE_ID =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-kanorun-ce16b79f-5762-4535-9e2e-6f1b197233c9';
+
 export const db = initializeFirestore(
   app,
   {
     ignoreUndefinedProperties: true,
-    experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: {
-      timeoutSeconds: 15,
-    },
   },
-  firebaseConfig.firestoreDatabaseId,
+  FIRESTORE_DATABASE_ID,
 );
 export const auth = getAuth(app);
 
@@ -120,7 +121,7 @@ function isOfflineFirestoreError(error: unknown): boolean {
   );
 }
 
-const CONNECTION_TIMEOUT_MS = 6_000;
+const CONNECTION_TIMEOUT_MS = 10_000;
 
 export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -136,7 +137,7 @@ export async function testConnection(): Promise<boolean> {
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Firestore connection timed out')), CONNECTION_TIMEOUT_MS);
       });
-      await Promise.race([getDocFromServer(doc(db, 'stats', 'global')), timeout]);
+      await Promise.race([getDoc(doc(db, 'stats', 'global')), timeout]);
       firestoreOfflineUntil = 0;
       return true;
     } catch (error) {
@@ -241,7 +242,7 @@ export async function fetchGlobalStats(): Promise<GlobalStatsSnapshot | null> {
  */
 export async function registerPlayerOnce(uid: string): Promise<boolean> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified || user.uid !== uid || isFirestoreOfflineNow()) return false;
+  if (!user || user.uid !== uid || isFirestoreOfflineNow()) return false;
   const regRef = doc(db, 'players', uid);
   const statsRef = doc(db, 'stats', 'global');
   try {
@@ -278,9 +279,30 @@ export async function registerPlayerOnce(uid: string): Promise<boolean> {
   }
 }
 
+/**
+ * Ensures guest players are counted once in Firestore stats/global via anonymous auth
+ * (falls back silently if anonymous sign-in is disabled in the Firebase console).
+ */
+export async function ensureGuestPlayerCounted(): Promise<GlobalStatsSnapshot | null> {
+  if (isFirestoreOfflineNow()) return null;
+  try {
+    let user = auth.currentUser;
+    if (!user) {
+      const cred = await signInAnonymously(auth);
+      user = cred.user;
+    }
+    if (user?.uid) {
+      await registerPlayerOnce(user.uid);
+    }
+    return await fetchGlobalStats();
+  } catch {
+    return null;
+  }
+}
+
 export async function incrementGlobalRuns(): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified || isFirestoreOfflineNow()) return;
+  if (!user || isFirestoreOfflineNow()) return;
   const statsRef = doc(db, 'stats', 'global');
   try {
     const snap = await getDoc(statsRef);

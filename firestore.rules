@@ -185,7 +185,7 @@ service cloud.firestore {
       allow get: if isValidId(statId) && statId == 'global';
       allow list: if false;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(statId)
         && statId == 'global'
         && isValidGlobalStats(incoming())
@@ -195,7 +195,7 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/players/$(request.auth.uid))
         && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid));
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(statId)
         && statId == 'global'
         && isValidGlobalStats(incoming())
@@ -222,7 +222,7 @@ service cloud.firestore {
       allow get: if isValidId(playerId) && isOwner(playerId);
       allow list: if false;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(playerId)
         && isOwner(playerId)
         && isValidPlayerRegistration(incoming(), playerId)

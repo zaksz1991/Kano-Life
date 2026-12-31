@@ -1480,3 +1480,75 @@ export const SOCIAL_STORIES: SocialStory[] = [
     ],
   },
 ];
+
+export interface HustlerCareerTier {
+  tier: number;
+  title: string;
+  minLevel: number;
+  targetWealth: number;
+  perk: string;
+  accentHex: string;
+}
+
+export const CAREER_TIERS_8: HustlerCareerTier[] = [
+  { tier: 1, title: 'Rented-Keke Hustler', minLevel: 1, targetWealth: 0, perk: 'Daily rental shift & park basics', accentHex: '#94a3b8' },
+  { tier: 2, title: 'Experienced Street Driver', minLevel: 2, targetWealth: 15000, perk: 'Better passenger tipping instincts', accentHex: '#38bdf8' },
+  { tier: 3, title: 'Hire-Purchase Climber', minLevel: 4, targetWealth: 40000, perk: 'Reduced remittance stress & steady routes', accentHex: '#f59e0b' },
+  { tier: 4, title: 'Full Keke Owner', minLevel: 6, targetWealth: 90000, perk: 'Zero owner remittance — pure daily profit', accentHex: '#10b981' },
+  { tier: 5, title: '2-Keke Small Operator', minLevel: 8, targetWealth: 180000, perk: 'Passive income from a hired rider', accentHex: '#14b8a6' },
+  { tier: 6, title: 'Sabon Gari Fleet Owner', minLevel: 11, targetWealth: 350000, perk: 'Multi-Keke maintenance discounts', accentHex: '#eab308' },
+  { tier: 7, title: 'Kano Transport Boss', minLevel: 14, targetWealth: 700000, perk: 'Priority VIP fares & union respect', accentHex: '#f97316' },
+  { tier: 8, title: 'Arewa Mobility Tycoon', minLevel: 18, targetWealth: 1500000, perk: 'Ready to expand business to Lagos', accentHex: '#a855f7' },
+];
+
+export interface OwnershipModeMeta {
+  id: 'RENTED' | 'HIRE_PURCHASE' | 'OWNED';
+  title: string;
+  subtitle: string;
+  dailyRemittance: number;
+  tip: string;
+  accentHex: string;
+}
+
+export const OWNERSHIP_MODES: OwnershipModeMeta[] = [
+  {
+    id: 'RENTED',
+    title: 'Rented Keke',
+    subtitle: 'Daily remittance to owner',
+    dailyRemittance: 2500,
+    tip: 'Lowest upfront risk, hardest daily grind. Great for pure survival.',
+    accentHex: '#ef4444',
+  },
+  {
+    id: 'HIRE_PURCHASE',
+    title: 'Hire-Purchase',
+    subtitle: 'Pay installments toward ownership',
+    dailyRemittance: 1500,
+    tip: 'Balanced Kano hustle — every installment builds real equity.',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'OWNED',
+    title: 'Owned Keke',
+    subtitle: 'Keep 100% of every fare',
+    dailyRemittance: 0,
+    tip: 'Full freedom to save, invest in extra Kekes, and build family life.',
+    accentHex: '#10b981',
+  },
+];
+
+export interface CityComparisonRow {
+  category: string;
+  kano: string;
+  lagos: string;
+}
+
+export const KANO_VS_LAGOS_COMPARISON: CityComparisonRow[] = [
+  { category: 'Core Hustle', kano: 'Adaidaita Sahu (Keke) & city gates', lagos: 'Danfo, Keke & Lekki-Mainland corridors' },
+  { category: 'Traffic Flow', kano: 'Roundabouts, Sabon Gari & Zoo Rd jams', lagos: 'Third Mainland & intense rush-hour gridlock' },
+  { category: 'Economy & Cost', kano: 'Affordable food, steady Adashi culture', lagos: 'Higher fares offset by steep rent & fuel' },
+  { category: 'Culture & Vibe', kano: 'Hausa greetings, Emir’s Palace, Kurmi Market', lagos: 'Yoruba/Pidgin blend, beach & nightlife bustle' },
+  { category: 'Weather', kano: 'Harmattan dust, bright heat, seasonal rain', lagos: 'Coastal humidity & heavy tropical downpours' },
+  { category: 'Play Status', kano: 'LIVE 3D OPEN WORLD (Current)', lagos: 'MODULAR FUTURE EXPANSION (Planned)' },
+];
+

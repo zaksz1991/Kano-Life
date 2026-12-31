@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import {
   BLOCK_SIZE,
   FUEL_STATIONS,
+  KANO_ROUTES,
   KANO_TOP_MARKETS,
   KEKE_QUEUE_STOPS,
   REPAIR_GARAGES,
   ROAD_CENTERS,
   ROAD_WIDTH,
+  STREET_STOPS,
   WORLD_HALF_SIZE,
 } from './data';
 import { KanoAssetLibrary } from './assets';
@@ -58,7 +60,10 @@ export interface KanoWorld {
   colliders: ColliderBox[];
   flyoverObjects: THREE.Object3D[];
   lampBulbMat: THREE.MeshStandardMaterial;
+  lampGlowMat: THREE.MeshBasicMaterial;
   roadMat: THREE.MeshStandardMaterial;
+  roadMatH: THREE.MeshStandardMaterial;
+  padMat: THREE.MeshStandardMaterial;
   pickupPoints: SpawnPoint[];
   signalIntersections: Array<{ x: number; z: number }>;
   signalMats: SignalMaterials;
@@ -641,6 +646,22 @@ export function buildKanoWorld(
     'muslim-girl-lite',
     'hausa-man-flagging',
     'man-suit',
+    'hausa-man',
+    'bald-man',
+    'man-long-sleeves',
+    'man-casual',
+    'female',
+    'lady-hijab',
+    'full-hijab',
+    'hijab-a',
+    'hijab-b',
+    'hijab-c',
+    'dancing-man',
+    'mama-trader',
+    'woman-crossed',
+    'pedestrian',
+    'workers',
+    'child-seller',
   ];
 
   // 5. Raised Sidewalk Blocks + Real 3D GLB City Architecture
@@ -678,10 +699,22 @@ export function buildKanoWorld(
         dummy.updateMatrix();
         sidewalkInst.setMatrixAt(swIdx++, dummy.matrix);
 
-        const label = bz > 60 ? 'Zoo Road' : 'Kofar Nassarawa';
         const curbX = bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 1.15 : -FLYOVER_CORRIDOR_HALF_W - 1.15;
-        pickupPoints.push({ x: curbX, z: bz + (rand() - 0.5) * 18, label });
-        pickupPoints.push({ x: narrowCx + (rand() - 0.5) * 8, z: bz + blockSpan * 0.48 + 1.2, label });
+        const nearestLabel = (() => {
+          let best = 'Kofar Nassarawa';
+          let bestD = Infinity;
+          for (const mk of KANO_TOP_MARKETS) {
+            const d = Math.hypot(mk.x - curbX, mk.z - bz);
+            if (d < bestD) { bestD = d; best = mk.name; }
+          }
+          for (const rt of KANO_ROUTES) {
+            const d = Math.hypot(rt.spawnX - curbX, rt.spawnZ - bz) * 0.96;
+            if (d < bestD) { bestD = d; best = rt.name; }
+          }
+          return best;
+        })();
+        pickupPoints.push({ x: curbX, z: bz + (rand() - 0.5) * 18, label: nearestLabel });
+        pickupPoints.push({ x: narrowCx + (rand() - 0.5) * 8, z: bz + blockSpan * 0.48 + 1.2, label: nearestLabel });
 
         // Streetlamps along pulled-back outer sidewalk curb
         [bz - blockSpan * 0.4, bz + blockSpan * 0.4].forEach((lz) => {
@@ -724,23 +757,24 @@ export function buildKanoWorld(
       dummy.updateMatrix();
       sidewalkInst.setMatrixAt(swIdx++, dummy.matrix);
 
-      // Roadside passenger pickup spots
-      const label =
-        bx < -60 && bz < 0
-          ? 'Kurmi Market'
-          : bx > 60 && bz < 0
-            ? 'Sabon Gari'
-            : bz < -60
-              ? "Emir's Palace"
-              : bx > 60 && bz > 60
-                ? 'Bompai'
-                : bz > 60
-                  ? 'Zoo Road'
-                  : bx > 0 && bz > 0
-                    ? 'Nassarawa GRA'
-                    : bx < -60
-                      ? 'Dala Hill Gate'
-                      : 'Kofar Nassarawa';
+      // Roadside passenger pickup spots dynamically named across all 60 Kano routes & 10 top markets
+      const label = (() => {
+        const idxPool = KANO_ROUTES.length;
+        // Blend nearest real landmark with route diversity so all 60 route names appear naturally
+        let best = KANO_ROUTES[Math.abs(Math.round(bx * 0.13 + bz * 0.29)) % idxPool].name;
+        let bestD = Infinity;
+        for (const mk of KANO_TOP_MARKETS) {
+          const d = Math.hypot(mk.x - bx, mk.z - bz);
+          if (d < 95 && d < bestD) { bestD = d; best = mk.name; }
+        }
+        if (bestD === Infinity) {
+          for (const rt of KANO_ROUTES) {
+            const d = Math.hypot(rt.spawnX - bx, rt.spawnZ - bz);
+            if (d < 90 && d < bestD) { bestD = d; best = rt.name; }
+          }
+        }
+        return best;
+      })();
       pickupPoints.push({ x: bx - blockSpan * 0.48 - 1.2, z: bz + (rand() - 0.5) * 14, label });
       pickupPoints.push({ x: bx + (rand() - 0.5) * 14, z: bz + blockSpan * 0.48 + 1.2, label });
 
@@ -757,13 +791,81 @@ export function buildKanoWorld(
         lampMatrices.push(dummy.matrix.clone());
       });
 
-      // Block (-90, -90): Emirate Mosque Landmark
+      // Block (-90, -90): Emirate Mosque Landmark + glowing emerald prayer entrance pad
       if (bx === -90 && bz === -90) {
         if (!placeGlb('mosque', bx, bz, 0, 0.18, 1.15, true)) {
           colliders.push({ minX: bx - 15, maxX: bx + 15, minZ: bz - 13, maxZ: bz + 13 });
         }
+        const prayerRing = new THREE.Mesh(
+          new THREE.RingGeometry(2.6, 3.6, 28),
+          new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.85, toneMapped: false }),
+        );
+        prayerRing.rotation.x = -Math.PI / 2;
+        prayerRing.position.set(bx, 0.08, bz + 24);
+        group.add(prayerRing);
+        placeGlb('hausa-man', bx - 5, bz + 18, 0, 0.18, 1.0, false);
+        placeGlb('full-hijab', bx + 5, bz + 18, Math.PI, 0.18, 1.0, false);
         placeGlb('tree', bx - 17, bz + 16, rand() * 6, 0.18, 0.95);
         placeGlb('tree', bx + 17, bz + 16, rand() * 6, 0.18, 0.95);
+        continue;
+      }
+
+      // Block (90, 90): St. George's Kano Church Landmark (Sabon Gari) + prayer entrance pad
+      if (bx === 90 && bz === 90) {
+        const church = new THREE.Group();
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xf7efe1, roughness: 0.72 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
+        const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.25, emissive: 0xb45309, emissiveIntensity: 0.45 });
+        const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+
+        const nave = new THREE.Mesh(new THREE.BoxGeometry(15, 7.8, 22), wallMat);
+        nave.position.set(0, 3.9, 1);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(12.8, 4.4, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(0.9, 1, 1.32);
+        roof.position.set(0, 9.8, 1);
+
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 15.5, 5.6), wallMat);
+        tower.position.set(0, 7.75, -10.5);
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(3.8, 6.2, 4), roofMat);
+        spire.rotation.y = Math.PI / 4;
+        spire.position.set(0, 18.6, -10.5);
+
+        const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.1, 0.45), goldMat);
+        crossV.position.set(0, 22.8, -10.5);
+        const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.42), goldMat);
+        crossH.position.set(0, 23.3, -10.5);
+
+        const door = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.0, 0.5), new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 }));
+        door.position.set(0, 2.0, -13.3);
+        const archWin = new THREE.Mesh(new THREE.CircleGeometry(1.45, 16), glassMat);
+        archWin.position.set(0, 9.6, -13.35);
+        archWin.rotation.y = Math.PI;
+        [-7.55, 7.55].forEach((wx) => {
+          [-5, 1, 7].forEach((wz) => {
+            const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.8, 1.4), glassMat);
+            win.position.set(wx, 4.2, wz);
+            church.add(win);
+          });
+        });
+
+        church.add(nave, roof, tower, spire, crossV, crossH, door, archWin);
+        church.position.set(bx, 0.18, bz);
+        group.add(church);
+        colliders.push({ minX: bx - 8.5, maxX: bx + 8.5, minZ: bz - 14, maxZ: bz + 12.5 });
+
+        const cRing = new THREE.Mesh(
+          new THREE.RingGeometry(2.6, 3.6, 28),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85, toneMapped: false }),
+        );
+        cRing.rotation.x = -Math.PI / 2;
+        cRing.position.set(bx, 0.08, bz - 24);
+        group.add(cRing);
+
+        placeGlb('female', bx - 5.5, bz - 16, 0, 0.18, 1.0, false);
+        placeGlb('man-casual', bx + 5.5, bz - 16, Math.PI, 0.18, 1.0, false);
+        placeGlb('tree', bx - 16, bz + 12, 0.5, 0.18, 0.95);
+        placeGlb('tree', bx + 16, bz + 12, 2.1, 0.18, 0.92);
         continue;
       }
 
@@ -907,7 +1009,68 @@ export function buildKanoWorld(
       if (bx === 30 && bz === -30) {
         placeGlb('keke-station', bx, bz + 6, Math.PI, 0.18, 1.05, true);
         placeGlb('kirana', bx, bz - 12, 0, 0.18, 1.05, true);
-        placeGlb('traffic-light', bx - lo + 0.5, bz + lo - 0.5, 0, 0.18, 1.0);
+        placeGlb('keke-stop', bx - 12, bz + 12, Math.PI / 2, 0.18, 1.0, true);
+        placeGlb('vespa-rider', bx + 12, bz + 11, -Math.PI / 3, 0.18, 1.0, true);
+        placeGlb('traffic-light', bx - lo + 0.5, bz + lo - 0.5, 0, 0.18, 1.0, true);
+        continue;
+      }
+
+      // Block (-30, 30): Kano City Police Station HQ (LifeStyle GLB)
+      if (bx === -30 && bz === 30) {
+        if (!placeGlb('city-police-station', bx, bz - 2, 0, 0.18, 1.15, true)) {
+          colliders.push({ minX: bx - 11, maxX: bx + 11, minZ: bz - 9, maxZ: bz + 6 });
+        }
+        placeGlb('police-man', bx - 5, bz + 8.5, 0.2, 0.18, 1.0, true);
+        placeGlb('police-man', bx + 5, bz + 8.5, -0.25, 0.18, 1.0, true);
+        placeGlb('karota-lifestyle', bx - 10, bz + 9.2, 0.4, 0.18, 1.0, true);
+        placeGlb('police-truck', bx + 11.5, bz + 8.5, Math.PI / 2, 0.18, 1.0, true);
+        placeGlb('motorcycle-low-poly', bx - 12.5, bz + 5.5, Math.PI / 2, 0.18, 1.0, true);
+        placeGlb('cell-phone', bx - 1.4, bz + 9.2, 0.4, 0.18, 0.9, false);
+        placeGlb('weapon-set', bx + 0.8, bz + 9.2, 0, 0.18, 0.85, false);
+        placeGlb('cannabis-joints', bx + 2.4, bz + 9.2, 0.6, 0.18, 0.85, false);
+        placeGlb('bottle-pills', bx + 3.6, bz + 9.2, 0.1, 0.18, 0.95, false);
+        placeGlb('tree', bx - 16, bz + 14, 1.2, 0.18, 0.9, true);
+        placeGlb('tree', bx + 16, bz - 14, 2.5, 0.18, 0.92, true);
+        continue;
+      }
+
+      // Block (90, 30): Nassarawa Motel & Lodge (LifeStyle GLB)
+      if (bx === 90 && bz === 30) {
+        if (!placeGlb('motel', bx, bz - 2, 0, 0.18, 1.12, true)) {
+          colliders.push({ minX: bx - 10, maxX: bx + 10, minZ: bz - 9, maxZ: bz + 5 });
+        }
+        placeGlb('vespa-rider', bx - 9, bz + 10, Math.PI / 3, 0.18, 1.0, true);
+        placeGlb('vespa-riders', bx - 4, bz + 10.5, Math.PI / 6, 0.18, 1.0, true);
+        placeGlb('classic-motorcycle', bx + 4.5, bz + 10, -Math.PI / 4, 0.18, 1.0, true);
+        placeGlb('honda-motorcycle', bx + 9.5, bz + 10, -Math.PI / 2, 0.18, 1.0, true);
+        placeGlb('tree', bx - 16, bz + 14, rand() * 6, 0.18, 0.92, true);
+        placeGlb('tree', bx + 16, bz + 14, rand() * 6, 0.18, 0.88, true);
+        continue;
+      }
+
+      // Block (30, 90): Kofar Nassarawa Police Outpost (LifeStyle GLB)
+      if (bx === 30 && bz === 90) {
+        if (!placeGlb('low-poly-police-station', bx, bz - 1, Math.PI, 0.18, 1.15, true)) {
+          colliders.push({ minX: bx - 9.5, maxX: bx + 9.5, minZ: bz - 8.5, maxZ: bz + 6.5 });
+        }
+        placeGlb('police-man', bx - 4, bz + 9, 0.1, 0.18, 1.0, true);
+        placeGlb('police-truck', bx + 7.5, bz + 9.2, Math.PI / 2, 0.18, 0.95, true);
+        placeGlb('riding-motorcycle', bx - 9, bz + 9.5, -Math.PI / 3, 0.18, 1.0, true);
+        placeGlb('tree', bx - 15, bz - 13, 0.8, 0.18, 0.9, true);
+        continue;
+      }
+
+      // Block (-90, 90): Zoo Road LifeStyle Fuel & Service Hub
+      if (bx === -90 && bz === 90) {
+        if (!placeGlb('lifestyle-fuel-station', bx, bz - 2, 0, 0.18, 1.1, true)) {
+          colliders.push({ minX: bx - 10, maxX: bx + 10, minZ: bz - 9, maxZ: bz + 5 });
+        }
+        placeGlb('fuel-pump', bx - 5, bz + 5.5, 0, 0.18, 1.0, true);
+        placeGlb('fuel-pump', bx + 5, bz + 5.5, 0, 0.18, 1.0, true);
+        placeGlb('repair-kits', bx + 11, bz + 4, Math.PI / 4, 0.18, 1.0, true);
+        placeGlb('workers', bx - 9.5, bz + 4.5, 0.5, 0.18, 1.0, true);
+        placeGlb('honda-motorcycle', bx + 11, bz + 9.2, -Math.PI / 2, 0.18, 1.0, true);
+        placeGlb('vespa-rider', bx - 11, bz + 9, -Math.PI / 4, 0.18, 1.0, true);
         continue;
       }
 
@@ -1090,15 +1253,44 @@ export function buildKanoWorld(
   });
   const lampBulbs = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, lampMatrices.length);
 
+  // Soft golden additive lamp halo pools on the asphalt (zero dynamic PointLights for smooth Android FPS!)
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = 64;
+  haloCanvas.height = 64;
+  const hctx = haloCanvas.getContext('2d');
+  if (hctx) {
+    const grad = hctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 205, 110, 0.92)');
+    grad.addColorStop(0.45, 'rgba(245, 158, 11, 0.34)');
+    grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    hctx.fillStyle = grad;
+    hctx.fillRect(0, 0, 64, 64);
+  }
+  const lampGlowTex = new THREE.CanvasTexture(haloCanvas);
+  const lampGlowGeo = new THREE.PlaneGeometry(7.2, 7.2);
+  lampGlowGeo.rotateX(-Math.PI / 2);
+  lampGlowGeo.translate(0, 0.09, 0);
+  const lampGlowMat = new THREE.MeshBasicMaterial({
+    map: lampGlowTex,
+    transparent: true,
+    opacity: 0.06,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const lampGlows = new THREE.InstancedMesh(lampGlowGeo, lampGlowMat, lampMatrices.length);
+
   lampMatrices.forEach((m, i) => {
     lampPoles.setMatrixAt(i, m);
     lampBulbs.setMatrixAt(i, m);
+    lampGlows.setMatrixAt(i, m);
   });
   lampPoles.instanceMatrix.needsUpdate = true;
   lampBulbs.instanceMatrix.needsUpdate = true;
+  lampGlows.instanceMatrix.needsUpdate = true;
   lampPoles.computeBoundingSphere();
   lampBulbs.computeBoundingSphere();
-  group.add(lampPoles, lampBulbs);
+  lampGlows.computeBoundingSphere();
+  group.add(lampPoles, lampBulbs, lampGlows);
 
   // 7. Iconic Kofar Nassarawa City Gate spanning the main boulevard
   const gate = buildKanoCityGate(textures);
@@ -1106,6 +1298,97 @@ export function buildKanoWorld(
   group.add(gate);
   colliders.push({ minX: -12.6, maxX: -7.0, minZ: -27.2, maxZ: -20.8 });
   colliders.push({ minX: 7.0, maxX: 12.6, minZ: -27.2, maxZ: -20.8 });
+
+  // 7b. Iconic Gidan Rumfa (Emir's Palace) Royal Mud-Brick Gateway & Zanko Pinnacles
+  {
+    const palace = new THREE.Group();
+    const plasterMat = new THREE.MeshStandardMaterial({ color: 0xe7d3b7, roughness: 0.88 });
+    const ochreMat = new THREE.MeshStandardMaterial({ color: 0xc27b48, roughness: 0.9 });
+    const royalGreenMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.7 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.5 });
+
+    // Main fortified palace facade block
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(22, 7.6, 5.2), plasterMat);
+    wall.position.set(0, 3.8, 0);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    palace.add(wall);
+
+    // Ornate royal green gateway arch trim
+    const portalFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 5.4, 5.6), royalGreenMat);
+    portalFrame.position.set(0, 2.7, 0);
+    const innerArch = new THREE.Mesh(
+      new THREE.BoxGeometry(4.0, 4.1, 5.8),
+      new THREE.MeshStandardMaterial({ color: 0x1e140d, roughness: 0.95 }),
+    );
+    innerArch.position.set(0, 2.05, 0);
+    palace.add(portalFrame, innerArch);
+
+    // Traditional Hausa Zanko roof pinnacles
+    const pinnacleGeo = new THREE.ConeGeometry(0.65, 2.6, 4);
+    [-9.8, -5.8, -2.8, 0, 2.8, 5.8, 9.8].forEach((px, idx) => {
+      const p = new THREE.Mesh(pinnacleGeo, idx % 2 === 0 ? ochreMat : plasterMat);
+      p.position.set(px, 8.8 + (idx === 3 ? 0.9 : 0), 0);
+      p.rotation.y = Math.PI / 4;
+      palace.add(p);
+    });
+
+    // Gold crescent finial above royal gate
+    const finial = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.14, 8, 18, Math.PI * 1.45), goldMat);
+    finial.position.set(0, 11.4, 0);
+    finial.rotation.z = -Math.PI * 0.25;
+    palace.add(finial);
+
+    // Flanking royal courtyard lanterns (glow via lampBulbMat — zero extra dynamic lights!)
+    [-4.6, 4.6].forEach((lx) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 3.6, 6), ochreMat);
+      post.position.set(lx, 1.8, 3.4);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), lampBulbMat);
+      orb.position.set(lx, 3.75, 3.4);
+      palace.add(post, orb);
+    });
+
+    palace.position.set(-60, 0.16, -138);
+    group.add(palace);
+    colliders.push({ minX: -71.5, maxX: -48.5, minZ: -141.0, maxZ: -135.0 });
+  }
+
+  // 7c. Iconic Dutsen Dala (Dala Hill) Stepped Laterite Rock Landmark + Crest Beacon
+  {
+    const dala = new THREE.Group();
+    const rockDark = new THREE.MeshStandardMaterial({ color: 0x7c4427, roughness: 0.96 });
+    const rockMid = new THREE.MeshStandardMaterial({ color: 0x9b5a34, roughness: 0.94 });
+    const rockTop = new THREE.MeshStandardMaterial({ color: 0xb67042, roughness: 0.92 });
+
+    const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(24, 34, 14, 10), rockDark);
+    tier1.position.y = 7;
+    const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(16, 23, 13, 9), rockMid);
+    tier2.position.set(2, 19.5, -1);
+    const tier3 = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 15, 9, 8), rockTop);
+    tier3.position.set(-1.5, 29, 0.5);
+    dala.add(tier1, tier2, tier3);
+
+    // Summit heritage beacon mast & glowing marker
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.28, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.6 }),
+    );
+    mast.position.set(-1.5, 37.5, 0.5);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 10), lampBulbMat);
+    beacon.position.set(-1.5, 41.7, 0.5);
+    dala.add(mast, beacon);
+
+    // Classic Kano green/white heritage pennant at summit
+    const flag = new THREE.Mesh(
+      new THREE.BoxGeometry(3.4, 1.8, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.7 }),
+    );
+    flag.position.set(0.3, 40.3, 0.5);
+    dala.add(flag);
+
+    dala.position.set(-282, -0.5, 120);
+    group.add(dala);
+  }
 
   // 8. EXTENDED 200m Kano Urban Flyover (Z ∈ [20..220]) + WIDE 12.8m Flanking Service Roads!
   // Built directly from getFlyoverDeckY(z) so 3D geometry & driving physics match to the millimeter.
@@ -1401,11 +1684,23 @@ export function buildKanoWorld(
 
     // Crisp yellow center dashes & white edge lines hugging the exact 200m deck elevation
     const deckDashGeo = new THREE.PlaneGeometry(0.24, 3.2);
-    const deckDashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
-    const deckEdgeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+    const deckDashMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const deckEdgeMat = new THREE.MeshBasicMaterial({
+      color: 0xf8fafc,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
     for (let z = FLYOVER_Z_START + 2.5; z <= FLYOVER_Z_END - 2.5; z += 6.8) {
       const slope = getFlyoverSlopeRad(z);
-      const y = getFlyoverDeckY(z) + 0.045;
+      const y = getFlyoverDeckY(z) + 0.05;
       const d = new THREE.Mesh(deckDashGeo, deckDashMat);
       d.position.set(0, y, z);
       d.rotation.x = -Math.PI / 2 - slope;
@@ -1470,9 +1765,10 @@ export function buildKanoWorld(
       }
     });
 
-    // Iconic Hotoro / NNPC "I ❤ KANO" Brick-Clad Clock Tower Flyover Gate (clear of bridge & wide service roads!)
+    // Iconic Hotoro / NNPC "I ❤ KANO" Brick-Clad Clock Tower Gate placed cleanly NORTH of the flyover exit (Z=252)
+    // so its blue truss & brick towers never slice behind the Kofar Nassarawa red portal arch pillars!
     const clockGate = buildKanoClockTowerGate();
-    clockGate.position.set(0, 0, 120);
+    clockGate.position.set(0, 0, 252);
     flyGroup.add(clockGate);
 
     // Kofar Nassarawa Iconic Red-and-White Overhead Portal Arch (matching uploaded Kano flyover photo!)
@@ -1497,30 +1793,45 @@ export function buildKanoWorld(
       const redTrim = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 2.3, 0.28, 1.32), portalMatRed);
       redTrim.position.set(0, dy + 7.02, az);
       pg.add(redTrim);
-      // Crisp arch label canvas
+      // Crisp high-res POT arch label canvas with trilinear mipmaps + anisotropy
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 96;
+      c.width = 1024;
+      c.height = 256;
       const ctx = c.getContext('2d');
       if (ctx) {
         ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(0, 0, 512, 96);
+        ctx.fillRect(0, 0, 1024, 256);
         ctx.fillStyle = '#991b1b';
-        ctx.fillRect(0, 0, 512, 10);
-        ctx.fillRect(0, 86, 512, 10);
-        ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+        ctx.fillRect(0, 0, 1024, 26);
+        ctx.fillRect(0, 230, 1024, 26);
+        ctx.font = '900 66px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('KOFAR NASSARAWA FLYOVER', 256, 48);
+        ctx.fillText('KOFAR NASSARAWA FLYOVER', 512, 128, 960);
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
-      const signMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.25), signMat);
-      front.position.set(0, dy + 6.25, az - 0.66);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+      tex.needsUpdate = true;
+      const signMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.FrontSide,
+        toneMapped: false,
+        fog: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 1.32), signMat);
+      front.position.set(0, dy + 6.25, az - 0.68);
       front.rotation.y = Math.PI;
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.25), signMat);
-      back.position.set(0, dy + 6.25, az + 0.66);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 1.32), signMat);
+      back.position.set(0, dy + 6.25, az + 0.68);
       pg.add(front, back);
       flyGroup.add(pg);
     };
@@ -1654,27 +1965,29 @@ export function buildKanoWorld(
 
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
-    canvas.height = 224;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.fillStyle = bgHex;
-      ctx.fillRect(0, 0, 1024, 224);
+      ctx.fillRect(0, 0, 1024, 256);
       ctx.fillStyle = accentHex;
-      ctx.fillRect(0, 0, 1024, 22);
-      ctx.fillRect(0, 202, 1024, 22);
+      ctx.fillRect(0, 0, 1024, 24);
+      ctx.fillRect(0, 232, 1024, 24);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '900 72px system-ui, -apple-system, sans-serif';
+      ctx.font = '900 78px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 512, 92, 960);
+      ctx.fillText(text, 512, 104, 960);
       ctx.fillStyle = accentHex;
-      ctx.font = '800 42px system-ui, -apple-system, sans-serif';
-      ctx.fillText(sub, 512, 160, 960);
+      ctx.font = '800 46px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sub, 512, 184, 960);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
     tex.needsUpdate = true;
@@ -1688,9 +2001,9 @@ export function buildKanoWorld(
     bGroup.rotation.y = rotY;
     group.add(bGroup);
   };
-  makeOverheadBanner('KANO RUN · BARKA DA ZUWA', 'BY HASSAN ZAKARIYA · RUFFNECK ENTERTAINMENT', '#064e3b', '#facc15', 0, 4, 0);
-  makeOverheadBanner('ZOO ROAD FLYOVER (200m)', 'CENTER LANE: BRIDGE  ·  SIDES: WIDE SERVICE ROADS', '#7c2d12', '#fbbf24', 0, 18.5, 0);
-  makeOverheadBanner('ZOO ROAD FLYOVER (200m)', 'CENTER LANE: BRIDGE  ·  SIDES: WIDE SERVICE ROADS', '#7c2d12', '#fbbf24', 0, 221.5, Math.PI);
+  makeOverheadBanner('KANO RUN · BARKA DA ZUWA', 'BY HASSAN ZAKARIYA · RUFFNECK ENTERTAINMENT', '#064e3b', '#facc15', 0, -2, 0);
+  // Flyover approaches are marked cleanly by the red-and-white KOFAR NASSARAWA FLYOVER portal arches (Z=58, Z=182)
+  // without low brown banners blocking the ramp or title-screen sky!
   makeOverheadBanner('SABON GARI · NNỌỌ', 'RUFFNECK-ENTERTAINMENT.VERCEL.APP', '#0c4a6e', '#38bdf8', 120, -24, 0);
   makeOverheadBanner('KURMI MARKET · KASUWA', 'SLOW DOWN · PICK UP PASSENGERS', '#78350f', '#f59e0b', -120, -24, 0);
   makeOverheadBanner('KANO · ANCIENT CITY', 'MODERN VISION · CENTER OF COMMERCE', '#14532d', '#facc15', 0, -180, 0);
@@ -1966,24 +2279,328 @@ export function buildKanoWorld(
   // 10b. Kano Building, Top 10 Market & Landmark Title Signboards
   mountKanoBuildingTitles(group, maxAnisotropy);
 
-  // 11. Roadside Fuel Stations (with real Shell Canopy GLB!) & Off-Road Repair Workshop Bays
+  // Reusable high-contrast overhead signboard builder (sharp at distance in sunlit or dusk fog)
+  const makeStopSign = (
+    title: string,
+    subtitle: string,
+    bgHex: string,
+    borderHex: string,
+    accentHex: string,
+  ): THREE.MeshBasicMaterial => {
+    const sc = document.createElement('canvas');
+    sc.width = 512;
+    sc.height = 128;
+    const ctx = sc.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = bgHex;
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = borderHex;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, 502, 118);
+      ctx.fillStyle = accentHex;
+      ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title, 256, 46, 470);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 26px system-ui, -apple-system, sans-serif';
+      ctx.fillText(subtitle, 256, 90, 470);
+    }
+    const tex = new THREE.CanvasTexture(sc);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    tex.needsUpdate = true;
+    return new THREE.MeshBasicMaterial({
+      map: tex,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      fog: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+  };
+
+  // 11. Roadside Fuel Stations (6 unmistakable stations with canopy, pumps, tall pylon & Shell GLB) & Repair Garages
   FUEL_STATIONS.forEach((fs) => {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(3.4, 4.4, 28),
+      new THREE.RingGeometry(3.6, 4.75, 28),
       new THREE.MeshBasicMaterial({
         color: 0xf59e0b,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.92,
         polygonOffset: true,
         polygonOffsetFactor: -3,
+        toneMapped: false,
       }),
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(fs.x, 0.055, fs.z);
+    ring.position.set(fs.x, 0.06, fs.z);
     group.add(ring);
 
-    placeGlb('fuel-station', fs.x + 8.5, fs.z, 0, 0.05, 0.68, false);
+    // Tall glowing roadside station pylon (visible well above traffic)
+    const stationGroup = new THREE.Group();
+    stationGroup.position.set(fs.x, 0, fs.z - 5.2);
+    const pylonPole = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 7.2, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }),
+    );
+    pylonPole.position.set(-4.1, 3.6, 0);
+    const pylonHead = new THREE.Mesh(
+      new THREE.BoxGeometry(3.6, 1.55, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.4, metalness: 0.3 }),
+    );
+    pylonHead.position.set(-4.1, 7.35, 0);
+    const pylonSignMat = makeStopSign(
+      'FUEL STATION',
+      'PETROL · CNG · GAS',
+      '#78350f',
+      '#fbbf24',
+      '#fde047',
+    );
+    const pylonFace = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 1.05), pylonSignMat);
+    pylonFace.position.set(-4.1, 7.35, 0.18);
+    const pylonBack = pylonFace.clone();
+    pylonBack.position.z = -0.18;
+    pylonBack.rotation.y = Math.PI;
+    stationGroup.add(pylonPole, pylonHead, pylonFace, pylonBack);
+
+    // Compact lit pump island canopy behind the open drive-in ring
+    const canopyRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(6.6, 0.48, 3.2),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.25 }),
+    );
+    canopyRoof.position.set(0.4, 3.9, 0);
+    const canopyTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(6.72, 0.18, 3.32),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false }),
+    );
+    canopyTrim.position.set(0.4, 3.66, 0);
+    const colGeo = new THREE.CylinderGeometry(0.16, 0.18, 3.9, 8);
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const colL = new THREE.Mesh(colGeo, colMat);
+    colL.position.set(-2.3, 1.95, 0);
+    const colR = new THREE.Mesh(colGeo, colMat);
+    colR.position.set(3.1, 1.95, 0);
+
+    // Twin dispenser pumps + island curb
+    const island = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 0.22, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 }),
+    );
+    island.position.set(0.4, 0.11, 0);
+    const pumpMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.2 });
+    const pumpScreenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+    [-0.9, 1.7].forEach((px) => {
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.58, 0.56), pumpMat);
+      pump.position.set(px, 1.0, 0);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.32), pumpScreenMat);
+      scr.position.set(px, 1.38, 0.29);
+      const scrB = scr.clone();
+      scrB.position.z = -0.29;
+      scrB.rotation.y = Math.PI;
+      stationGroup.add(pump, scr, scrB);
+    });
+
+    const fasciaMat = makeStopSign(
+      fs.name.toUpperCase(),
+      'DRIVE UP TO REFUEL',
+      '#1e293b',
+      '#f59e0b',
+      '#fde047',
+    );
+    const fascia = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.05), fasciaMat);
+    fascia.position.set(0.4, 4.75, 1.55);
+    const fasciaB = fascia.clone();
+    fasciaB.position.z = -1.55;
+    fasciaB.rotation.y = Math.PI;
+    stationGroup.add(canopyRoof, canopyTrim, colL, colR, island, fascia, fasciaB);
+    group.add(stationGroup);
+
+    addPoleCollider(fs.x - 4.1, fs.z - 5.2, 0.45);
+    colliders.push({
+      minX: fs.x - 2.3,
+      maxX: fs.x + 3.1,
+      minZ: fs.z - 6.0,
+      maxZ: fs.z - 4.4,
+    });
+
+    // Keep real GLB canopy neatly tucked further back without overlapping the new pad
+    placeGlb('fuel-station', fs.x + 9.5, fs.z - 6.5, 0, 0.05, 0.68, true);
+    placeGlb('fuel-pump', fs.x + 5.2, fs.z - 5.2, 0, 0.05, 1.0, true);
+    placeGlb('motorcycle-low-poly', fs.x - 6.2, fs.z - 4.4, Math.PI / 3, 0.05, 1.0, true);
+  });
+
+  // 11a. Interactive Real-Life Kano Street Stops (Eat, Shop, POS Cash-Out, Bank ATM)
+  STREET_STOPS.forEach((ss) => {
+    const colorHex = new THREE.Color(ss.accentHex).getHex();
+    const padRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.8, 3.65, 24),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        toneMapped: false,
+      }),
+    );
+    padRing.rotation.x = -Math.PI / 2;
+    padRing.position.set(ss.x, 0.06, ss.z);
+    group.add(padRing);
+
+    const stopGroup = new THREE.Group();
+    const backDist = 3.8;
+    const bx = ss.x - Math.sin(ss.rotY) * backDist;
+    const bz = ss.z - Math.cos(ss.rotY) * backDist;
+    stopGroup.position.set(bx, 0, bz);
+    stopGroup.rotation.y = ss.rotY;
+
+    const kindLabel =
+      ss.kind === 'food'
+        ? `EAT · ${ss.name.toUpperCase()}`
+        : ss.kind === 'shop'
+          ? `SHOP · ${ss.name.toUpperCase()}`
+          : ss.kind === 'pos'
+            ? `POS · ${ss.name.toUpperCase()}`
+            : `ATM · ${ss.name.toUpperCase()}`;
+    const bgHex =
+      ss.kind === 'food'
+        ? '#431407'
+        : ss.kind === 'shop'
+          ? '#052e16'
+          : ss.kind === 'pos'
+            ? '#083344'
+            : '#172554';
+    const signMat = makeStopSign(kindLabel, ss.subtitle.toUpperCase(), bgHex, ss.accentHex, '#fef08a');
+    const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.15), signMat);
+    signBoard.position.set(0, 3.75, 0.55);
+    const signBoardBack = signBoard.clone();
+    signBoardBack.position.z = -0.55;
+    signBoardBack.rotation.y = Math.PI;
+    stopGroup.add(signBoard, signBoardBack);
+
+    if (ss.kind === 'food') {
+      const foodVisual = new THREE.Group();
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 1.05, 1.1),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 }),
+      );
+      counter.position.set(0, 0.525, 0);
+      const cloth = new THREE.Mesh(
+        new THREE.BoxGeometry(3.48, 0.14, 1.18),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 }),
+      );
+      cloth.position.set(0, 1.06, 0);
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(4.2, 0.18, 2.5),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.65 }),
+      );
+      canopy.position.set(0, 2.85, 0.15);
+      canopy.rotation.x = 0.08;
+      const postGeo = new THREE.CylinderGeometry(0.08, 0.09, 2.9, 6);
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+      [-1.7, 1.7].forEach((px) => {
+        const p = new THREE.Mesh(postGeo, postMat);
+        p.position.set(px, 1.45, -0.5);
+        foodVisual.add(p);
+      });
+      const lantern = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, toneMapped: false }),
+      );
+      lantern.position.set(0, 2.52, 0.65);
+      foodVisual.add(counter, cloth, canopy, lantern);
+      if (!placeGlb('roadside-food-stall', bx, bz, ss.rotY, 0.02, 1.0, true)) {
+        stopGroup.add(foodVisual);
+        const slot = deferredSlots[deferredSlots.length - 1];
+        if (slot && slot.key === 'roadside-food-stall') slot.fallbackObj = foodVisual;
+      }
+      const pxPoster = bx + Math.cos(ss.rotY) * 2.9;
+      const pzPoster = bz - Math.sin(ss.rotY) * 2.9;
+      placeGlb('fast-food-poster', pxPoster, pzPoster, ss.rotY, 0.02, 0.9, true);
+    } else if (ss.kind === 'shop') {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(3.8, 2.75, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 }),
+      );
+      body.position.set(0, 1.375, -0.2);
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(4.1, 0.22, 1.4),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.48 }),
+      );
+      awning.position.set(0, 2.65, 0.95);
+      awning.rotation.x = 0.22;
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.95, 0.72),
+        new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.55 }),
+      );
+      counter.position.set(0, 0.475, 0.85);
+      stopGroup.add(body, awning, counter);
+      placeGlb('vespa-rider', bx + Math.cos(ss.rotY) * 3.2, bz - Math.sin(ss.rotY) * 3.2, ss.rotY + 0.5, 0.02, 1.0, false);
+    } else if (ss.kind === 'pos') {
+      const desk = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.0, 0.9),
+        new THREE.MeshStandardMaterial({ color: 0x0891b2, roughness: 0.42 }),
+      );
+      desk.position.set(0, 0.5, 0);
+      const posBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.14, 0.22),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee, toneMapped: false }),
+      );
+      posBox.position.set(0.35, 1.07, 0.12);
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.09, 3.1, 6),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.4 }),
+      );
+      pole.position.set(0, 1.55, -0.2);
+      const umbrella = new THREE.Mesh(
+        new THREE.ConeGeometry(2.15, 0.82, 8),
+        new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.5 }),
+      );
+      umbrella.position.set(0, 2.95, -0.2);
+      stopGroup.add(desk, posBox, pole, umbrella);
+      placeGlb('motorcycle-low-poly', bx - Math.cos(ss.rotY) * 3.0, bz + Math.sin(ss.rotY) * 3.0, ss.rotY - 0.6, 0.02, 1.0, false);
+    } else {
+      // Bank ATM gallery booth (upgrades smoothly to real LifeStyle ATM GLB when hydrated)
+      const atmFallback = new THREE.Group();
+      const booth = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 2.95, 1.55),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.35, metalness: 0.4 }),
+      );
+      booth.position.set(0, 1.475, -0.15);
+      const machine = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 1.85, 0.35),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.72 }),
+      );
+      machine.position.set(0, 1.25, 0.65);
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.76, 0.52),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false }),
+      );
+      screen.position.set(0, 1.62, 0.84);
+      const headerGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(2.7, 0.24, 1.65),
+        new THREE.MeshBasicMaterial({ color: 0x60a5fa, toneMapped: false }),
+      );
+      headerGlow.position.set(0, 2.98, -0.15);
+      atmFallback.add(booth, machine, screen, headerGlow);
+      if (!placeGlb('atm', bx, bz, ss.rotY, 0.02, 1.12, false)) {
+        stopGroup.add(atmFallback);
+        const slot = deferredSlots[deferredSlots.length - 1];
+        if (slot && slot.key === 'atm') slot.fallbackObj = atmFallback;
+      }
+    }
+
+    group.add(stopGroup);
+    addPoleCollider(bx, bz, 1.1);
   });
 
   REPAIR_GARAGES.forEach((rg) => {
@@ -2013,6 +2630,8 @@ export function buildKanoWorld(
       minZ: rg.z - 7.8,
       maxZ: rg.z - 4.0,
     });
+    placeGlb('repair-kits', rg.x + 3.8, rg.z - 3.6, -Math.PI / 5, 0.04, 1.0, false);
+    placeGlb('motorcycle-low-poly', rg.x - 5.2, rg.z - 3.4, Math.PI / 4, 0.04, 1.0, false);
   });
 
   // 11b. Official Keke NAPEP Queue Stops (roadside bays where multiple passengers line up per destination)
@@ -2051,17 +2670,25 @@ export function buildKanoWorld(
     }
     const sTex = new THREE.CanvasTexture(sc);
     sTex.colorSpace = THREE.SRGBColorSpace;
+    sTex.wrapS = THREE.ClampToEdgeWrapping;
+    sTex.wrapT = THREE.ClampToEdgeWrapping;
+    sTex.generateMipmaps = true;
+    sTex.minFilter = THREE.LinearMipmapLinearFilter;
+    sTex.magFilter = THREE.LinearFilter;
+    sTex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    sTex.needsUpdate = true;
     const poleMatQ = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.5, metalness: 0.6 });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 6), poleMatQ);
     post.position.set(qs.x, 1.9, qs.z - 2.6);
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(4.6, 1.15),
-      new THREE.MeshBasicMaterial({ map: sTex, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: sTex, side: THREE.DoubleSide, toneMapped: false, fog: false }),
     );
     board.position.set(qs.x, 3.65, qs.z - 2.6);
     board.rotation.y = qs.rotY;
     group.add(post, board);
     addPoleCollider(qs.x, qs.z - 2.6, 0.34);
+    placeGlb('keke-stop', qs.x, qs.z - 4.8, qs.rotY, 0.04, 0.92, false);
   });
 
   // 12. Open Horizon — no hard perimeter wall! Traffic & player seamlessly loop through Kano's avenues.
@@ -2168,7 +2795,10 @@ export function buildKanoWorld(
     colliders,
     flyoverObjects,
     lampBulbMat,
+    lampGlowMat,
     roadMat,
+    roadMatH,
+    padMat,
     pickupPoints,
     signalIntersections,
     signalMats,
@@ -2192,22 +2822,20 @@ export function buildKanoWorld(
           s.allowShadow,
         );
         if (ok) {
-          if (s.fallbackObj) group.remove(s.fallbackObj);
+          if (s.fallbackObj) s.fallbackObj.parent?.remove(s.fallbackObj);
           if (bldgSet.has(s.key)) hydratedBldgs++;
           deferredSlots.splice(i, 1);
           hydrated++;
         }
       }
-      // Once real 3D GLB buildings replace the temporary box placeholders, remove fbInst cleanly
-      if (fbInst && (hydratedBldgs > 0 || !deferredSlots.some((d) => bldgSet.has(d.key)))) {
+      // Keep fallback blocks visible until ALL deferred building GLBs hydrate so blocks never vanish mid-drive
+      if (fbInst) {
         const remainingBldgSlots = deferredSlots.filter((d) => bldgSet.has(d.key)).length;
         if (remainingBldgSlots === 0) {
           group.remove(fbInst);
           fbInst.geometry.dispose();
           (fbInst.material as THREE.Material).dispose();
           fbInst = null;
-        } else {
-          fbInst.visible = false;
         }
       }
       return hydrated;
@@ -2216,6 +2844,7 @@ export function buildKanoWorld(
       asphaltV.dispose();
       asphaltH.dispose();
       asphaltPad.dispose();
+      lampGlowTex.dispose();
       Object.values(signalMats).forEach((m) => m.dispose());
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {

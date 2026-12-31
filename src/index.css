@@ -165,3 +165,307 @@ html[data-reduced-motion="true"] *::after {
   animation-duration: 0.82s;
 }
 
+@keyframes keke-3d-float {
+  0%, 100% {
+    transform: perspective(1100px) rotateY(-4deg) rotateX(2deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(1100px) rotateY(4deg) rotateX(-1.5deg) translateY(-7px);
+  }
+}
+
+.keke-3d-hero {
+  animation: keke-3d-float 5.4s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
+@keyframes coin-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.08);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-28px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.85);
+  }
+}
+
+.coin-float,
+.money-float {
+  animation: coin-float-up 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.coin-pile-bob {
+  animation: coin-pile-bounce 2.4s ease-in-out infinite;
+}
+
+@keyframes coin-pile-bounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.04);
+  }
+}
+
+@keyframes phone-ring-shake {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(-11deg); }
+  30% { transform: rotate(11deg); }
+  45% { transform: rotate(-8deg); }
+  60% { transform: rotate(8deg); }
+  75% { transform: rotate(-4deg); }
+}
+
+.phone-ring {
+  animation: phone-ring-shake 1.3s ease-in-out infinite;
+}
+
+@keyframes call-ripple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.call-ripple {
+  animation: call-ripple 1.6s ease-out infinite;
+}
+
+/* Arcade 3D Loading & Start Banner Animations (compositor-only) */
+@keyframes arcade-bg-pan {
+  0%, 100% {
+    transform: scale(1.04) translate3d(-1%, 0, 0) rotate(-0.4deg);
+  }
+  50% {
+    transform: scale(1.1) translate3d(1%, -1%, 0) rotate(0.4deg);
+  }
+}
+
+.arcade-bg-pan {
+  animation: arcade-bg-pan 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes arcade-logo-pop {
+  0%, 100% {
+    transform: perspective(900px) rotate(-5deg) rotateY(-4deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(900px) rotate(-3.2deg) rotateY(4deg) translateY(-5px) scale(1.03);
+  }
+}
+
+.arcade-logo-pop {
+  animation: arcade-logo-pop 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes arcade-wheel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.arcade-wheel-spin {
+  animation: arcade-wheel-spin 8s linear infinite;
+  transform-origin: center;
+}
+
+@keyframes arcade-sign-sway {
+  0%, 100% {
+    transform: perspective(700px) rotate(-7deg) rotateY(8deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(700px) rotate(-5deg) rotateY(2deg) translateY(-3px);
+  }
+}
+
+.arcade-sign-sway {
+  animation: arcade-sign-sway 4.4s ease-in-out infinite;
+}
+
+@keyframes arcade-driver-bob {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2.5deg) scale(1.04);
+  }
+}
+
+.arcade-driver-bob {
+  animation: arcade-driver-bob 2.8s ease-in-out infinite;
+}
+
+@keyframes arcade-bill-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) rotate(-18deg) scale(0.8);
+  }
+  18% {
+    opacity: 0.96;
+  }
+  55% {
+    transform: translate3d(18px, -18px, 0) rotate(14deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-10px, -68px, 0) rotate(-22deg) scale(0.88);
+  }
+}
+
+.arcade-bill-float {
+  animation: arcade-bill-float 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes arcade-coin-spin {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) rotateY(0deg) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(-12px, -22px, 0) rotateY(360deg) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10px, -64px, 0) rotateY(720deg) scale(0.8);
+  }
+}
+
+.arcade-coin-spin {
+  animation: arcade-coin-spin 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes arcade-play-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+.arcade-play-btn {
+  animation: arcade-play-pulse 2.2s ease-in-out infinite;
+  background: linear-gradient(180deg, #9ef01a 0%, #38b000 50%, #1b7a00 100%);
+  border: 3px solid #f8fafc;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -5px 0 rgba(6, 56, 0, 0.45),
+    0 10px 26px rgba(0, 0, 0, 0.55),
+    0 0 22px rgba(132, 204, 22, 0.45);
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.arcade-play-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: scale(1.06);
+}
+
+.arcade-play-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+@keyframes arcade-shine-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  55%, 100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+.arcade-play-shine {
+  animation: arcade-shine-sweep 3.2s ease-in-out infinite;
+}
+
+/* Commercial-grade loading screen polish (compositor-only) */
+@keyframes loading-sunbeam {
+  0%, 100% {
+    opacity: 0.14;
+    transform: translate3d(-12%, 0, 0) rotate(-18deg);
+  }
+  50% {
+    opacity: 0.28;
+    transform: translate3d(14%, 0, 0) rotate(-16deg);
+  }
+}
+
+.loading-sunbeam {
+  animation: loading-sunbeam 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes loading-mote {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.7);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  75% {
+    opacity: 0.48;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, -44px, 0) scale(1.1);
+  }
+}
+
+.loading-mote {
+  animation: loading-mote 6.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes loading-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.loading-sheen {
+  animation: loading-sheen 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes loading-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.loading-tip-in {
+  animation: loading-tip-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+

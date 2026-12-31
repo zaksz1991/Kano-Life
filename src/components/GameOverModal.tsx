@@ -1,4 +1,4 @@
-import { Fuel, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
+import { Flame, Fuel, Ghost, Home, RotateCcw, Star, Trophy, Wrench } from 'lucide-react';
 import { formatNaira, GAME_MODES } from '../game/data';
 import { getTranslations } from '../game/i18n';
 import { CareerSave, GameOverSummary } from '../game/types';
@@ -25,7 +25,7 @@ export function GameOverModal({ summary, save, onRestart, onRecover, onTitle }: 
       aria-labelledby="gameover-heading"
     >
       <div className="w-full max-w-md rounded-2xl bg-[#160f0b] border border-[#f59e0b]/45 p-6 space-y-5 shadow-2xl">
-        <div className="text-center space-y-1.5">
+        <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#fde68a]">
             {summary.reason === 'OUT_OF_FUEL' ? (
               <Fuel className="w-4 h-4 text-[#f59e0b]" />
@@ -34,12 +34,55 @@ export function GameOverModal({ summary, save, onRestart, onRecover, onTitle }: 
             ) : (
               <Trophy className="w-4 h-4 text-[#f59e0b]" />
             )}
-            <span>{mode?.name || summary.modeId}</span>
+            <span>{summary.chapterTitle || mode?.name || summary.modeId}</span>
           </div>
+          {typeof summary.podiumRank === 'number' && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#3b0764] border border-[#c084fc] text-[11px] font-black uppercase tracking-wide text-[#fde047] mx-auto">
+              <Trophy className="w-3.5 h-3.5" />
+              <span>
+                {summary.podiumRank === 1
+                  ? 'Gold Trophy · 1st / 4'
+                  : summary.podiumRank === 2
+                    ? 'Silver Podium · 2nd / 4'
+                    : summary.podiumRank === 3
+                      ? 'Bronze Podium · 3rd / 4'
+                      : `Finished #${summary.podiumRank} / 4`}
+              </span>
+            </div>
+          )}
           <h2 id="gameover-heading" className="font-display text-4xl font-extrabold text-[#f7f2e8]">
             {summary.title}
           </h2>
           <p className="text-xs text-[#f7f2e8]/70">{summary.detail}</p>
+          {typeof summary.starsEarned === 'number' && (
+            <div className="flex items-center justify-center gap-1.5 pt-1" aria-label={`${summary.starsEarned} of 3 stars`}>
+              {[1, 2, 3].map((idx) => {
+                const filled = idx <= (summary.starsEarned ?? 0);
+                return (
+                  <Star
+                    key={idx}
+                    className={`w-6 h-6 ${filled ? 'text-[#facc15] fill-[#facc15]' : 'text-[#f7f2e8]/25'}`}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {(summary.beatGhost || (summary.streakDays && summary.streakDays > 0)) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+              {summary.beatGhost && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#422006] border border-[#facc15]/60 text-[10px] font-bold text-[#fde047]">
+                  <Ghost className="w-3 h-3" />
+                  New Ghost Record!
+                </span>
+              )}
+              {summary.streakDays !== undefined && summary.streakDays > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#431407] border border-[#fb923c]/60 text-[10px] font-bold text-[#fdba74]">
+                  <Flame className="w-3 h-3" />
+                  Day {summary.streakDays} Streak
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Separated Score vs Earnings vs Wallet */}

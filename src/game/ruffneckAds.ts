@@ -92,9 +92,9 @@ export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
     locationLabel: 'Kofar Nassarawa Southbound Junction (East)',
     zoneType: 'Major Road & Junction',
     format: 'billboard',
-    x: 11.4,
+    x: 13.8,
     z: -24,
-    rotY: 0.25,
+    rotY: -0.34,
     reusesExistingSlot: true,
   },
   {
@@ -163,7 +163,7 @@ export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
     locationLabel: 'Ado Bayero Mall Commercial Strip',
     zoneType: 'Market & Commercial Street',
     format: 'shop-sign',
-    x: 32,
+    x: 24,
     z: 146,
     rotY: -Math.PI / 2,
   },
@@ -218,7 +218,7 @@ export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
     locationLabel: 'Zoo Road Keke NAPEP Transport Terminal',
     zoneType: 'Transport Terminal',
     format: 'terminal',
-    x: 31,
+    x: 24.5,
     z: 72,
     rotY: -Math.PI / 2,
   },
@@ -251,7 +251,7 @@ export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
     locationLabel: 'Mai GYARA Garage & Service Bay',
     zoneType: 'Garage & Vehicle Service',
     format: 'shop-sign',
-    x: 34,
+    x: 16.5,
     z: -46,
     rotY: -Math.PI / 2,
   },
@@ -262,9 +262,9 @@ export const RUFFNECK_BILLBOARD_PLACEMENTS: RuffNeckAdPlacement[] = [
     locationLabel: 'Kofar Nassarawa Southbound Junction (West)',
     zoneType: 'Major Road & Junction',
     format: 'billboard',
-    x: -11.8,
+    x: -14.2,
     z: -26,
-    rotY: Math.PI,
+    rotY: Math.PI - 0.28,
   },
 ];
 
@@ -285,22 +285,43 @@ export function mountRuffNeckBillboardsAndSigns(
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x081c38, roughness: 0.48, metalness: 0.55 });
   const trimGoldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.65 });
 
-  // Shared geometries across all 20 signs for minimal draw memory on mobile
-  const bbPostGeo = new THREE.CylinderGeometry(0.18, 0.24, 6.8, 8);
-  const bbBackingGeo = new THREE.BoxGeometry(9.6, 4.9, 0.36);
-  const bbFaceGeo = new THREE.PlaneGeometry(9.2, 4.6);
+  // Shared geometries across all 20 signs for minimal draw memory on mobile.
+  // Exact 2:1 face aspect ratios match the 1024x512 WebP textures so text is never stretched.
+  const bbPostGeo = new THREE.CylinderGeometry(0.18, 0.24, 7.2, 8);
+  const bbBackingGeo = new THREE.BoxGeometry(10.5, 5.45, 0.36);
+  const bbFaceGeo = new THREE.PlaneGeometry(10.0, 5.0);
 
-  const shopPostGeo = new THREE.CylinderGeometry(0.12, 0.16, 4.4, 7);
-  const shopBackingGeo = new THREE.BoxGeometry(6.6, 3.35, 0.28);
-  const shopFaceGeo = new THREE.PlaneGeometry(6.3, 3.15);
+  const shopPostGeo = new THREE.CylinderGeometry(0.12, 0.16, 4.6, 7);
+  const shopBackingGeo = new THREE.BoxGeometry(7.3, 3.7, 0.28);
+  const shopFaceGeo = new THREE.PlaneGeometry(6.9, 3.45);
 
-  const termPostGeo = new THREE.CylinderGeometry(0.14, 0.18, 4.9, 7);
-  const termBackingGeo = new THREE.BoxGeometry(7.2, 3.65, 0.3);
-  const termFaceGeo = new THREE.PlaneGeometry(6.9, 3.45);
+  const termPostGeo = new THREE.CylinderGeometry(0.14, 0.18, 5.1, 7);
+  const termBackingGeo = new THREE.BoxGeometry(8.0, 4.1, 0.3);
+  const termFaceGeo = new THREE.PlaneGeometry(7.6, 3.8);
 
-  const facadeBackingGeo = new THREE.BoxGeometry(8.2, 4.15, 0.26);
-  const facadeTrimGeo = new THREE.BoxGeometry(8.36, 0.14, 0.32);
-  const facadeFaceGeo = new THREE.PlaneGeometry(7.9, 3.95);
+  const facadeBackingGeo = new THREE.BoxGeometry(9.0, 4.55, 0.28);
+  const facadeTrimGeo = new THREE.BoxGeometry(9.18, 0.16, 0.36);
+  const facadeFaceGeo = new THREE.PlaneGeometry(8.6, 4.3);
+
+  const maxAniso = Math.min(16, Math.max(1, maxAnisotropy));
+
+  const wrapTitleLines = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let current = '';
+    for (const w of words) {
+      const candidate = current ? `${current} ${w}` : w;
+      if (ctx.measureText(candidate).width > maxWidth && current) {
+        lines.push(current);
+        current = w;
+        if (lines.length === 2) break;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current && lines.length < 2) lines.push(current);
+    return lines;
+  };
 
   const createFallbackSignTex = (service: string): THREE.CanvasTexture => {
     const c = document.createElement('canvas');
@@ -308,29 +329,67 @@ export function mountRuffNeckBillboardsAndSigns(
     c.height = 512;
     const ctx = c.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#081c38';
+      // Official RuffNeck deep navy gradient backdrop
+      ctx.fillStyle = '#061630';
       ctx.fillRect(0, 0, 1024, 512);
+      // High-contrast top cyan & bottom gold brand framing bars
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, 0, 1024, 18);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(0, 0, 1024, 28);
-      ctx.fillRect(0, 484, 1024, 28);
-      ctx.fillStyle = '#fde68a';
-      ctx.font = '900 64px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('RUFFNECK ENTERTAINMENT', 512, 136);
+      ctx.fillRect(0, 494, 1024, 18);
+      ctx.fillStyle = '#0b2752';
+      ctx.fillRect(0, 18, 1024, 92);
+      ctx.fillStyle = '#030d1f';
+      ctx.fillRect(0, 392, 1024, 102);
+
+      // Official RN hexagon badge mark
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(36, 30, 68, 68);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 44px system-ui, -apple-system, sans-serif';
-      const label = service.length > 42 ? `${service.slice(0, 40)}…` : service;
-      ctx.fillText(label, 512, 268);
+      ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RN', 70, 65);
+
+      // Brand header
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+      ctx.fillText('RUFFNECK ', 126, 65);
+      const wOff = ctx.measureText('RUFFNECK ').width;
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('ENTERTAINMENT', 126 + wOff, 65);
+
+      // Wrapped ultra-bold service headline (never mid-word truncated)
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 54px system-ui, -apple-system, sans-serif';
+      const lines = wrapTitleLines(ctx, service.toUpperCase(), 920);
+      if (lines.length === 1) {
+        ctx.fillText(lines[0], 512, 248);
+      } else {
+        ctx.fillText(lines[0], 512, 212);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText(lines[1], 512, 286);
+      }
+
+      // Crisp footer contact strip
       ctx.fillStyle = '#38bdf8';
-      ctx.font = '700 38px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${RUFFNECK_CONTACT.whatsapp}  ·  ruffneck-entertainment.vercel.app`, 512, 400);
+      ctx.font = '800 34px system-ui, -apple-system, sans-serif';
+      ctx.fillText('ruffneck-entertainment.vercel.app', 512, 424);
+      ctx.fillStyle = '#facc15';
+      ctx.font = '800 34px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`WhatsApp: ${RUFFNECK_CONTACT.whatsapp}  ·  ${RUFFNECK_CONTACT.email}`, 512, 468);
     }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.generateMipmaps = false;
-    t.minFilter = THREE.LinearFilter;
+    t.wrapS = THREE.ClampToEdgeWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
-    t.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    t.anisotropy = maxAniso;
     t.needsUpdate = true;
     return t;
   };
@@ -339,24 +398,29 @@ export function mountRuffNeckBillboardsAndSigns(
     const bbGroup = new THREE.Group();
     bbGroup.name = `ruffneck-ad-${ad.id}`;
 
-    // Instant branded texture so signs are crisp from frame 1, upgraded smoothly when WebP loads
+    // Instant high-contrast branded texture upgraded seamlessly when 1024x512 WebP loads.
+    // Trilinear mipmaps + max anisotropy keep text crisp at both close range and far driving distance.
     const fallbackTex = createFallbackSignTex(ad.service);
     const faceMat = new THREE.MeshBasicMaterial({
       map: fallbackTex,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       toneMapped: false,
       fog: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     loader.load(
       ad.file,
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+        tex.anisotropy = maxAniso;
         tex.wrapS = THREE.ClampToEdgeWrapping;
         tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.generateMipmaps = false;
-        tex.minFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
         faceMat.color.setHex(0xffffff);
         faceMat.map = tex;
         faceMat.needsUpdate = true;
@@ -369,91 +433,97 @@ export function mountRuffNeckBillboardsAndSigns(
     );
 
     if (ad.format === 'billboard') {
-      [-2.8, 2.8].forEach((px) => {
+      [-2.9, 2.9].forEach((px) => {
         const post = new THREE.Mesh(bbPostGeo, postMat);
         post.scale.set(1, 0.72, 1);
-        post.position.set(px, 2.45, 0);
+        post.position.set(px, 2.6, 0);
         bbGroup.add(post);
         const wx = ad.x + px * Math.cos(ad.rotY);
         const wz = ad.z - px * Math.sin(ad.rotY);
         addPoleCollider(wx, wz, 0.44);
       });
       const backing = new THREE.Mesh(bbBackingGeo, frameMat);
-      backing.position.y = 4.9;
+      backing.position.y = 5.25;
       backing.castShadow = true;
+      const topTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      topTrim.scale.set(1.16, 1, 1.15);
+      topTrim.position.y = 8.02;
+      const botTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
+      botTrim.scale.set(1.16, 1, 1.15);
+      botTrim.position.y = 2.48;
       const frontFace = new THREE.Mesh(bbFaceGeo, faceMat);
-      frontFace.position.set(0, 4.9, 0.2);
+      frontFace.position.set(0, 5.25, 0.24);
       frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(bbFaceGeo, faceMat);
-      backFace.position.set(0, 4.9, -0.2);
+      backFace.position.set(0, 5.25, -0.24);
       backFace.rotation.y = Math.PI;
       backFace.userData.ruffneckAdId = ad.id;
-      bbGroup.add(backing, frontFace, backFace);
+      bbGroup.add(backing, topTrim, botTrim, frontFace, backFace);
     } else if (ad.format === 'terminal') {
-      [-2.1, 2.1].forEach((px) => {
+      [-2.2, 2.2].forEach((px) => {
         const post = new THREE.Mesh(termPostGeo, postMat);
         post.scale.set(1, 0.78, 1);
-        post.position.set(px, 1.9, 0);
+        post.position.set(px, 2.0, 0);
         bbGroup.add(post);
         const wx = ad.x + px * Math.cos(ad.rotY);
         const wz = ad.z - px * Math.sin(ad.rotY);
         addPoleCollider(wx, wz, 0.36);
       });
       const backing = new THREE.Mesh(termBackingGeo, frameMat);
-      backing.position.y = 3.95;
+      backing.position.y = 4.15;
       const termTopTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
-      termTopTrim.scale.set(0.88, 1, 1.02);
-      termTopTrim.position.y = 5.82;
+      termTopTrim.scale.set(0.89, 1, 1.0);
+      termTopTrim.position.y = 6.24;
       const termBotTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
-      termBotTrim.scale.set(0.88, 1, 1.02);
-      termBotTrim.position.y = 2.08;
+      termBotTrim.scale.set(0.89, 1, 1.0);
+      termBotTrim.position.y = 2.06;
       const frontFace = new THREE.Mesh(termFaceGeo, faceMat);
-      frontFace.position.set(0, 3.95, 0.17);
+      frontFace.position.set(0, 4.15, 0.21);
       frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(termFaceGeo, faceMat);
-      backFace.position.set(0, 3.95, -0.17);
+      backFace.position.set(0, 4.15, -0.21);
       backFace.rotation.y = Math.PI;
       backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, termTopTrim, termBotTrim, frontFace, backFace);
     } else if (ad.format === 'shop-sign') {
-      [-1.9, 1.9].forEach((px) => {
+      [-2.0, 2.0].forEach((px) => {
         const post = new THREE.Mesh(shopPostGeo, postMat);
         post.scale.set(1, 0.78, 1);
-        post.position.set(px, 1.72, 0);
+        post.position.set(px, 1.8, 0);
         bbGroup.add(post);
         const wx = ad.x + px * Math.cos(ad.rotY);
         const wz = ad.z - px * Math.sin(ad.rotY);
         addPoleCollider(wx, wz, 0.34);
       });
       const backing = new THREE.Mesh(shopBackingGeo, frameMat);
-      backing.position.y = 3.65;
+      backing.position.y = 3.85;
       const frontFace = new THREE.Mesh(shopFaceGeo, faceMat);
-      frontFace.position.set(0, 3.65, 0.16);
+      frontFace.position.set(0, 3.85, 0.2);
       frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(shopFaceGeo, faceMat);
-      backFace.position.set(0, 3.65, -0.16);
+      backFace.position.set(0, 3.85, -0.2);
       backFace.rotation.y = Math.PI;
       backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, frontFace, backFace);
     } else {
       // Wall/building-facade commercial signboard (elevated clean commercial board with subtle gold top/bottom trim)
-      [-2.8, 2.8].forEach((px) => {
+      [-2.9, 2.9].forEach((px) => {
         const post = new THREE.Mesh(shopPostGeo, postMat);
         post.scale.set(1, 0.85, 1);
-        post.position.set(px, 1.85, -0.05);
+        post.position.set(px, 1.9, -0.05);
         bbGroup.add(post);
       });
       const backing = new THREE.Mesh(facadeBackingGeo, frameMat);
-      backing.position.y = 4.4;
+      backing.position.y = 4.6;
       const topTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
-      topTrim.position.y = 6.48;
+      topTrim.position.y = 6.92;
       const botTrim = new THREE.Mesh(facadeTrimGeo, trimGoldMat);
-      botTrim.position.y = 2.32;
+      botTrim.position.y = 2.28;
       const frontFace = new THREE.Mesh(facadeFaceGeo, faceMat);
-      frontFace.position.set(0, 4.4, 0.15);
+      frontFace.position.set(0, 4.6, 0.2);
       frontFace.userData.ruffneckAdId = ad.id;
       const backFace = new THREE.Mesh(facadeFaceGeo, faceMat);
-      backFace.position.set(0, 4.4, -0.15);
+      backFace.position.set(0, 4.6, -0.2);
       backFace.rotation.y = Math.PI;
       backFace.userData.ruffneckAdId = ad.id;
       bbGroup.add(backing, topTrim, botTrim, frontFace, backFace);
@@ -461,6 +531,11 @@ export function mountRuffNeckBillboardsAndSigns(
 
     bbGroup.position.set(ad.x, 0, ad.z);
     bbGroup.rotation.y = ad.rotY;
+    bbGroup.updateMatrixWorld(true);
+    bbGroup.traverse((child) => {
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
+    });
     parentGroup.add(bbGroup);
   }
 }

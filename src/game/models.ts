@@ -192,18 +192,26 @@ export function buildPlayerKeke(
     bodyGroup.add(s);
   });
 
-  // 7. Curved Adaidaita Sahu canopy roof
-  const roofGeo = new THREE.BoxGeometry(1.44 * widthScale, 0.12, 2.04);
+  // 7. Curved Adaidaita Sahu canopy roof with dark perimeter frame & crowned top ridge
+  const roofFrame = new THREE.Mesh(new THREE.BoxGeometry(1.48 * widthScale, 0.09, 2.08), trimMat);
+  roofFrame.position.set(0, 1.81, -0.15);
+  bodyGroup.add(roofFrame);
+
+  const roofGeo = new THREE.BoxGeometry(1.42 * widthScale, 0.1, 2.02);
   const roof = new THREE.Mesh(roofGeo, canopyMat);
-  roof.position.set(0, 1.86, -0.15);
+  roof.position.set(0, 1.88, -0.15);
   roof.castShadow = true;
   roof.receiveShadow = true;
   bodyGroup.add(roof);
 
-  // Roof trim stripe & crest ridge
-  const roofStripeGeo = new THREE.BoxGeometry(1.48 * widthScale, 0.055, 1.98);
+  // Sculpted crowned canopy cap + side valence stripe so the roof never looks like a flat slab
+  const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.12 * widthScale, 0.07, 1.82), canopyMat);
+  roofCrown.position.set(0, 1.95, -0.15);
+  bodyGroup.add(roofCrown);
+
+  const roofStripeGeo = new THREE.BoxGeometry(1.46 * widthScale, 0.06, 2.04);
   const roofStripe = new THREE.Mesh(roofStripeGeo, bodyMat);
-  roofStripe.position.set(0, 1.92, -0.15);
+  roofStripe.position.set(0, 1.84, -0.15);
   bodyGroup.add(roofStripe);
 
   // Optional sport/royal roof spoiler or crown rail
@@ -408,20 +416,113 @@ export function buildTrafficVehicle(
   g.add(shadow);
 
   if (kind === 'keke') {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.72, 2.2), bodyMat);
-    hull.position.set(0, 0.68, 0);
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72, metalness: 0.06 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.72, metalness: 0.3 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.85 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.78 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.9 });
+
+    // Lower floorboard chassis & rear passenger tub
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.14, 2.26), darkMat);
+    floor.position.set(0, 0.38, 0.02);
+    g.add(floor);
+
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.68, 1.38), bodyMat);
+    hull.position.set(0, 0.76, -0.44);
     hull.castShadow = true;
     g.add(hull);
-    const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(1.38, 0.16, 1.9),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }),
-    );
-    roof.position.set(0, 1.72, -0.1);
+
+    // Green side beltline stripe matching authentic Kano Adaidaita Sahu livery
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.41, 0.14, 1.4), greenMat);
+    stripe.position.set(0, 0.98, -0.44);
+    g.add(stripe);
+
+    // Tapered front nose cowl & mudguard
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.64, 0.72), bodyMat);
+    nose.position.set(0, 0.72, 0.82);
+    nose.castShadow = true;
+    g.add(nose);
+    const frontFender = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.56), greenMat);
+    frontFender.position.set(0, 0.44, 1.05);
+    g.add(frontFender);
+
+    // Flared rear wheel fenders
+    [-0.72, 0.72].forEach((fx) => {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.3, 0.78), bodyMat);
+      f.position.set(fx, 0.48, -0.76);
+      g.add(f);
+    });
+
+    // Rear bumper & passenger seat back
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.12), darkMat);
+    bumper.position.set(0, 0.42, -1.16);
+    g.add(bumper);
+    const rearBack = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.44, 0.14), seatMat);
+    rearBack.position.set(0, 1.18, -1.04);
+    g.add(rearBack);
+
+    // Windshield frame + tinted glass
+    const wsFrame = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.62, 0.08), darkMat);
+    wsFrame.position.set(0, 1.38, 0.86);
+    wsFrame.rotation.x = -0.18;
+    g.add(wsFrame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.5, 0.1), glassMat);
+    glass.position.set(0, 1.38, 0.86);
+    glass.rotation.x = -0.18;
+    g.add(glass);
+
+    // 4 solid chrome support pillars connecting body & windshield to roof (zero floating roof!)
+    const strutGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.84, 8);
+    [
+      [-0.55, 1.38, 0.72, -0.16],
+      [0.55, 1.38, 0.72, -0.16],
+      [-0.63, 1.38, -1.03, 0.12],
+      [0.63, 1.38, -1.03, 0.12],
+    ].forEach(([sx, sy, sz, tilt]) => {
+      const s = new THREE.Mesh(strutGeo, chromeMat);
+      s.position.set(sx, sy, sz);
+      s.rotation.x = tilt;
+      g.add(s);
+    });
+
+    // Framed curved green canopy roof + yellow fascia rim
+    const roofRim = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 2.04), darkMat);
+    roofRim.position.set(0, 1.76, -0.14);
+    g.add(roofRim);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.12, 1.98), greenMat);
+    roof.position.set(0, 1.84, -0.14);
     roof.castShadow = true;
     g.add(roof);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.58, 0.1), glassMat);
-    glass.position.set(0, 1.36, 0.78);
-    g.add(glass);
+    const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.08, 1.76), greenMat);
+    roofCrown.position.set(0, 1.93, -0.14);
+    g.add(roofCrown);
+    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, 2.0), bodyMat);
+    roofTrim.position.set(0, 1.79, -0.14);
+    g.add(roofTrim);
+
+    // 3 grounded wheels (1 front + 2 rear) with silver rims flush at y = 0
+    const tireGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 12);
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.2, 8);
+    rimGeo.rotateZ(Math.PI / 2);
+    [
+      [0, 0.28, 1.05],
+      [-0.68, 0.28, -0.76],
+      [0.68, 0.28, -0.76],
+    ].forEach(([wx, wy, wz]) => {
+      const tire = new THREE.Mesh(tireGeo, wheelMat);
+      tire.position.set(wx, wy, wz);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.position.set(wx, wy, wz);
+      g.add(tire, rim);
+    });
+
+    // Simple driver silhouette
+    const drvBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.26), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.85 }));
+    drvBody.position.set(0, 1.12, 0.22);
+    const drvHead = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.82 }));
+    drvHead.position.set(0, 1.48, 0.22);
+    g.add(drvBody, drvHead);
   } else if (kind === 'bus') {
     const lower = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.4, 4.9), bodyMat);
     lower.position.set(0, 1.05, 0);
@@ -467,8 +568,13 @@ export function buildTrafficVehicle(
   const lightX = kind === 'bus' ? 0.72 : kind === 'sedan' ? 0.62 : 0.0;
   if (kind === 'keke') {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.06), headlightMat);
-    hl.position.set(0, 0.76, frontZ);
+    hl.position.set(0, 0.76, frontZ + 0.06);
     g.add(hl);
+    [-0.52, 0.52].forEach((lx) => {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.06), tailMat);
+      tl.position.set(lx, 0.74, -1.14);
+      g.add(tl);
+    });
   } else {
     [-lightX, lightX].forEach((lx) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), headlightMat);

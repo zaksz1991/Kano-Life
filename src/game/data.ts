@@ -75,6 +75,21 @@ export const GAME_MODES: GameModeSpec[] = [
     accentHex: '#a855f7',
   },
   {
+    id: 'SPEED_FAST',
+    name: 'Speed Fast Challenge',
+    hausaTag: 'Gudu Cikin Sauri',
+    description: 'High-speed Kano rush! Turbocharged Keke, +30% top speed, golden speed gates, and 1.75x payouts for 90 seconds.',
+    timeLimitSec: 90,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.75,
+    allowDamage: true,
+    allowFuelDrain: false,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#ec4899',
+  },
+  {
     id: 'TIME_ATTACK',
     name: 'Time Attack',
     hausaTag: 'Gudu da Lokaci',
@@ -267,6 +282,44 @@ export const FUEL_STATIONS = [
   { x: -49.5, z: 22, name: 'Kano Energy Pump' },
   { x: 130.5, z: 22, name: 'Sabon Gari Fuel' },
   { x: 26.5, z: 120, name: 'Zoo Road Station' },
+  { x: -26, z: -68, name: 'Kurmi NNPC Pump' },
+  { x: 68, z: -26, name: 'Bompai Total Energies' },
+  { x: -130, z: 68, name: 'Dala Filling Station' },
+];
+
+export interface StreetStopDef {
+  id: string;
+  kind: 'food' | 'shop' | 'pos' | 'atm';
+  name: string;
+  subtitle: string;
+  x: number;
+  z: number;
+  rotY: number;
+  accentHex: string;
+}
+
+/**
+ * Interactive real-life Kano street stops placed cleanly off active asphalt lanes
+ * (and strictly clear of the Zoo Road flyover corridor |x| <= 19.25 for z ∈ [16..224]).
+ */
+export const STREET_STOPS: StreetStopDef[] = [
+  // Food & Eat spots (Mai Shayi tea stalls, Mama Put, Suya)
+  { id: 'food-mai-shayi', kind: 'food', name: 'Mai Shayi Corner', subtitle: 'Tea, Bread & Indomie', x: -23, z: -14, rotY: Math.PI / 2, accentHex: '#f97316' },
+  { id: 'food-mama-put', kind: 'food', name: 'Mama Put Kitchen', subtitle: 'Tuwo, Rice & Stew', x: 49, z: -68, rotY: -Math.PI / 2, accentHex: '#ea580c' },
+  { id: 'food-suya', kind: 'food', name: 'Kurmi Suya Spot', subtitle: 'Suya, Bread & Zobo', x: -110, z: -48, rotY: 0, accentHex: '#f97316' },
+  { id: 'food-buka', kind: 'food', name: 'Sabon Gari Buka', subtitle: 'Jollof, Beans & Water', x: 110, z: -48, rotY: 0, accentHex: '#ea580c' },
+  // Provision shops & mini-marts
+  { id: 'shop-rufaidah', kind: 'shop', name: 'Rufaidah Mart', subtitle: 'Water, Snacks & Oil', x: 23, z: -68, rotY: -Math.PI / 2, accentHex: '#10b981' },
+  { id: 'shop-provision', kind: 'shop', name: 'Kano Provision Shop', subtitle: 'Gala, Malt & Airtime', x: -68, z: 49, rotY: Math.PI, accentHex: '#22c55e' },
+  { id: 'shop-minimart', kind: 'shop', name: 'Zoo Road Mini-Mart', subtitle: 'Drinks, Snacks & Oil', x: 68, z: 130, rotY: Math.PI, accentHex: '#10b981' },
+  // POS Merchant kiosks (Nigerian street cash-out / transfer, ₦150 fee)
+  { id: 'pos-dan-kano', kind: 'pos', name: 'Dan Kano POS', subtitle: 'Cash Out & Deposit · ₦150 Fee', x: -23, z: -34, rotY: Math.PI / 2, accentHex: '#06b6d4' },
+  { id: 'pos-kurmi', kind: 'pos', name: 'Kurmi POS Kiosk', subtitle: 'Instant Cash Out · ₦150 Fee', x: -132, z: -34, rotY: Math.PI / 2, accentHex: '#06b6d4' },
+  { id: 'pos-sabon-gari', kind: 'pos', name: 'Sabon Gari POS', subtitle: 'Transfer & Cash Out · ₦150 Fee', x: 132, z: -48, rotY: -Math.PI / 2, accentHex: '#0891b2' },
+  // Bank ATM Galleries (24/7 withdraw & deposit, ₦50 bank fee)
+  { id: 'atm-kano-bank', kind: 'atm', name: 'Kano Bank ATM', subtitle: '24/7 Withdraw & Deposit · ₦50', x: 23, z: -34, rotY: -Math.PI / 2, accentHex: '#3b82f6' },
+  { id: 'atm-nassarawa', kind: 'atm', name: 'Nassarawa ATM', subtitle: '24/7 Bank Machine · ₦50 Fee', x: 68, z: -48, rotY: 0, accentHex: '#2563eb' },
+  { id: 'atm-emir-road', kind: 'atm', name: 'Emir Road ATM', subtitle: '24/7 Withdraw & Deposit · ₦50', x: -68, z: -110, rotY: Math.PI, accentHex: '#3b82f6' },
 ];
 
 export const REPAIR_GARAGES = [
@@ -1525,8 +1578,8 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     accentHex: '#10b981',
     routeId: 'kurmi-rush',
     target: 2,
-    rewardCash: 1500,
-    rewardXp: 140,
+    rewardCash: 2000,
+    rewardXp: 160,
     metric: 'trips',
   },
   {
@@ -1534,13 +1587,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Hausa',
     greeting: 'Sannu da Aiki!',
     title: 'Emir Palace Cruiser',
-    subtitle: 'Drive 1.5 km across Kano avenues.',
+    subtitle: 'Drive 1.2 km across Kano avenues.',
     description: 'Cruise from Kofar Nassarawa over the Zoo Road Flyover and through old city gates.',
     accentHex: '#10b981',
     routeId: 'zoo-road',
-    target: 1.5,
-    rewardCash: 1800,
-    rewardXp: 180,
+    target: 1.2,
+    rewardCash: 2500,
+    rewardXp: 200,
     metric: 'distanceKm',
   },
   {
@@ -1553,8 +1606,8 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     accentHex: '#10b981',
     routeId: 'kurmi-rush',
     target: 2,
-    rewardCash: 2600,
-    rewardXp: 260,
+    rewardCash: 3600,
+    rewardXp: 280,
     metric: 'nightTrips',
   },
   // Yoruba Challenge Series
@@ -1563,13 +1616,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Yoruba',
     greeting: 'Ẹ Káàbọ̀!',
     title: 'Eko-Kano Hustle Drift',
-    subtitle: 'Hold controlled drifts for 80 m.',
+    subtitle: 'Hold controlled drifts for 60 m.',
     description: 'Show Danfo-style agility around Kano roundabouts without bumping traffic.',
     accentHex: '#f59e0b',
     routeId: 'eko-owambe',
-    target: 80,
-    rewardCash: 1700,
-    rewardXp: 170,
+    target: 60,
+    rewardCash: 2200,
+    rewardXp: 180,
     metric: 'driftMeters',
   },
   {
@@ -1582,8 +1635,8 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     accentHex: '#f59e0b',
     routeId: 'eko-owambe',
     target: 2,
-    rewardCash: 2400,
-    rewardXp: 220,
+    rewardCash: 3000,
+    rewardXp: 240,
     metric: 'smoothTrips',
   },
   {
@@ -1591,13 +1644,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Yoruba',
     greeting: 'Oṣé Gan!',
     title: 'Baba Alaye Earnings',
-    subtitle: 'Earn ₦6,000 total hustle cash.',
+    subtitle: 'Earn ₦5,000 total hustle cash.',
     description: 'Stack trips, tips, and surge fares to top the local operator earnings board.',
     accentHex: '#f59e0b',
     routeId: 'eko-owambe',
-    target: 6000,
-    rewardCash: 3000,
-    rewardXp: 300,
+    target: 5000,
+    rewardCash: 4000,
+    rewardXp: 320,
     metric: 'earnings',
   },
   // Igbo Challenge Series
@@ -1606,13 +1659,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Igbo',
     greeting: 'Nnọọ!',
     title: 'Sabon Gari Market Hustle',
-    subtitle: 'Earn ₦3,000 in passenger fares.',
+    subtitle: 'Earn ₦2,500 in passenger fares.',
     description: 'Run nonstop trader drops around Sabon Gari to build your business capital.',
     accentHex: '#38bdf8',
     routeId: 'sabon-gari',
-    target: 3000,
-    rewardCash: 2000,
-    rewardXp: 190,
+    target: 2500,
+    rewardCash: 2600,
+    rewardXp: 210,
     metric: 'earnings',
   },
   {
@@ -1620,13 +1673,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Igbo',
     greeting: 'Daalụ!',
     title: 'Oga Fleet Builder',
-    subtitle: 'Complete 5 total passenger trips.',
+    subtitle: 'Complete 4 total passenger trips.',
     description: 'Serve buyers, artisans, and students across Kano to unlock bigger fares.',
     accentHex: '#38bdf8',
     routeId: 'sabon-gari',
-    target: 5,
-    rewardCash: 2800,
-    rewardXp: 260,
+    target: 4,
+    rewardCash: 3400,
+    rewardXp: 280,
     metric: 'trips',
   },
   {
@@ -1634,13 +1687,13 @@ export const NAIJA_CHALLENGES: NaijaChallenge[] = [
     culture: 'Igbo',
     greeting: 'Jisi Ike!',
     title: 'Zero-Scratch Commerce',
-    subtitle: 'Complete 4 smooth deliveries.',
+    subtitle: 'Complete 3 smooth deliveries.',
     description: 'Protect fragile market cargo and earn maximum 5-star tips every trip.',
     accentHex: '#38bdf8',
     routeId: 'sabon-gari',
-    target: 4,
-    rewardCash: 3500,
-    rewardXp: 320,
+    target: 3,
+    rewardCash: 4200,
+    rewardXp: 340,
     metric: 'smoothTrips',
   },
 ];
@@ -1915,29 +1968,29 @@ export const WEEKLY_CHALLENGES: ChallengeItem[] = [
 export const DAILY_MISSIONS = [
   {
     id: 'daily-board-5',
-    title: 'Pick up 5 passengers',
-    description: 'Stay steady around Kano stops and serve 5 waiting riders.',
-    target: 5,
-    rewardCash: 700,
-    rewardXp: 80,
+    title: 'Pick up 4 passengers',
+    description: 'Stay steady around Kano stops and serve 4 waiting riders.',
+    target: 4,
+    rewardCash: 1000,
+    rewardXp: 100,
     metric: 'trips' as const,
   },
   {
     id: 'daily-smooth-3',
-    title: 'Keep 3 smooth rides',
-    description: 'Finish 3 clean trips with minimal pothole bumps or jolts.',
-    target: 3,
-    rewardCash: 900,
-    rewardXp: 100,
+    title: 'Keep 2 smooth rides',
+    description: 'Finish 2 clean trips with minimal pothole bumps or jolts.',
+    target: 2,
+    rewardCash: 1200,
+    rewardXp: 120,
     metric: 'smoothTrips' as const,
   },
   {
     id: 'daily-dist-3',
-    title: 'Cover 3 km across Kano',
+    title: 'Cover 2.5 km across Kano',
     description: 'Explore Zoo Road, Kurmi, and Sabon Gari without wrecking.',
-    target: 3,
-    rewardCash: 900,
-    rewardXp: 110,
+    target: 2.5,
+    rewardCash: 1250,
+    rewardXp: 130,
     metric: 'distanceKm' as const,
   },
 ];

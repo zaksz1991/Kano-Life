@@ -1,4 +1,22 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://kanorun.app/sitemap.xml
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+Sitemap: https://kano-run.vercel.app/sitemap.xml

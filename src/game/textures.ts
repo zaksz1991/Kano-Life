@@ -33,7 +33,10 @@ function configureTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = maxAnisotropy;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
   tex.needsUpdate = true;
   return tex;
 }
@@ -68,10 +71,14 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   rightDust.addColorStop(1, 'rgba(196, 148, 102, 0.52)');
   actx.fillStyle = rightDust;
   actx.fillRect(456, 0, 56, 512);
-  // Subtle tire tracks
-  actx.fillStyle = 'rgba(42, 39, 36, 0.22)';
-  actx.fillRect(115, 0, 42, 512);
-  actx.fillRect(355, 0, 42, 512);
+  // Subtle tire tracks & crisp aggregate micro-contrast for road readability
+  actx.fillStyle = 'rgba(38, 35, 32, 0.28)';
+  actx.fillRect(112, 0, 44, 512);
+  actx.fillRect(356, 0, 44, 512);
+  actx.fillStyle = 'rgba(218, 210, 198, 0.08)';
+  for (let i = 0; i < 1600; i++) {
+    actx.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 1.5);
+  }
   const asphaltMap = track(configureTexture(new THREE.CanvasTexture(ac), maxAnisotropy, true, 1, 1));
 
   // Asphalt roughness
@@ -237,44 +244,54 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const contactShadow = track(new THREE.CanvasTexture(cc));
   contactShadow.colorSpace = THREE.SRGBColorSpace;
 
-  // 7. Kano License Plate Texture
-  const [pc, pctx] = makeCanvas(256, 128);
+  // 7. Kano License Plate Texture (supersampled 512x256 for crisp close-up legibility)
+  const [pc, pctx] = makeCanvas(512, 256);
   pctx.fillStyle = '#f8fafc';
-  pctx.fillRect(0, 0, 256, 128);
+  pctx.fillRect(0, 0, 512, 256);
   pctx.strokeStyle = '#15803d';
-  pctx.lineWidth = 10;
-  pctx.strokeRect(5, 5, 246, 118);
+  pctx.lineWidth = 18;
+  pctx.strokeRect(10, 10, 492, 236);
   pctx.fillStyle = '#15803d';
-  pctx.font = 'bold 30px sans-serif';
+  pctx.font = '800 58px system-ui, -apple-system, sans-serif';
   pctx.textAlign = 'center';
-  pctx.fillText('KANO', 128, 42);
+  pctx.fillText('KANO', 256, 84);
   pctx.fillStyle = '#0f172a';
-  pctx.font = 'bold 50px monospace';
-  pctx.fillText('KN-402', 128, 98);
+  pctx.font = '900 102px monospace';
+  pctx.fillText('KN-402', 256, 198);
   const plateTexture = track(configureTexture(new THREE.CanvasTexture(pc), maxAnisotropy, true, 1, 1));
   plateTexture.wrapS = THREE.ClampToEdgeWrapping;
   plateTexture.wrapT = THREE.ClampToEdgeWrapping;
 
-  // 8. Local Sponsor / City Welcome Billboards (for living city flavor & Phase 8 monetization slot)
+  // 8. Local Sponsor / City Welcome Billboards (supersampled 1024x512 crisp vector lettering)
   const billboardSpecs = [
-    { bg: '#064e3b', accent: '#f59e0b', title: 'BARKA DA ZUWA', sub: 'KANO CITY · CENTER OF COMMERCE' },
+    { bg: '#064e3b', accent: '#fbbf24', title: 'BARKA DA ZUWA', sub: 'KANO CITY · CENTER OF COMMERCE' },
     { bg: '#7c2d12', accent: '#fde68a', title: 'KASUWAR KURMI', sub: 'SPICES · TEXTILES · LEATHER' },
     { bg: '#1e3a8a', accent: '#fbbf24', title: 'KANO RUN EXPRESS', sub: 'SAFE RIDES · FAIR FARES' },
   ];
   const billboardMaps = billboardSpecs.map((spec) => {
-    const [bbc, bbctx] = makeCanvas(512, 256);
+    const [bbc, bbctx] = makeCanvas(1024, 512);
     bbctx.fillStyle = spec.bg;
-    bbctx.fillRect(0, 0, 512, 256);
+    bbctx.fillRect(0, 0, 1024, 512);
     bbctx.strokeStyle = spec.accent;
-    bbctx.lineWidth = 12;
-    bbctx.strokeRect(10, 10, 492, 236);
-    bbctx.fillStyle = spec.accent;
-    bbctx.font = 'bold 48px sans-serif';
+    bbctx.lineWidth = 22;
+    bbctx.strokeRect(18, 18, 988, 476);
+    bbctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    bbctx.lineWidth = 4;
+    bbctx.strokeRect(42, 42, 940, 428);
     bbctx.textAlign = 'center';
-    bbctx.fillText(spec.title, 256, 118);
+    bbctx.textBaseline = 'middle';
+    bbctx.lineWidth = 8;
+    bbctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    bbctx.font = '900 94px system-ui, -apple-system, sans-serif';
+    bbctx.strokeText(spec.title, 512, 224, 920);
+    bbctx.fillStyle = spec.accent;
+    bbctx.fillText(spec.title, 512, 224, 920);
+    bbctx.font = '800 42px system-ui, -apple-system, sans-serif';
+    bbctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    bbctx.lineWidth = 5;
+    bbctx.strokeText(spec.sub, 512, 336, 900);
     bbctx.fillStyle = '#f8fafc';
-    bbctx.font = '600 22px sans-serif';
-    bbctx.fillText(spec.sub, 256, 168);
+    bbctx.fillText(spec.sub, 512, 336, 900);
     const t = track(configureTexture(new THREE.CanvasTexture(bbc), maxAnisotropy, true, 1, 1));
     t.wrapS = THREE.ClampToEdgeWrapping;
     t.wrapT = THREE.ClampToEdgeWrapping;

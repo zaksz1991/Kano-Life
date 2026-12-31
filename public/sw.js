@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kano-run-shell-v11';
-const RUNTIME_CACHE = 'kano-run-runtime-v11';
+const CACHE_NAME = 'kano-run-shell-v13';
+const RUNTIME_CACHE = 'kano-run-runtime-v13';
 const MAX_RUNTIME_ENTRIES = 90;
 
 const SHELL_ASSETS = [
@@ -67,6 +67,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/') ||
     url.pathname.includes('firestore') ||
     url.pathname.includes('__')
   ) {

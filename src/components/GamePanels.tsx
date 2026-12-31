@@ -1,5 +1,27 @@
 import { useMemo, useState } from 'react';
-import { Activity, Check, Cloud, Crown, Fuel, Lock, MapPin, Play, Radio, RotateCcw, Search, Upload, Users, Wrench, X, Zap } from 'lucide-react';
+import { Activity, Banknote, Check, Cloud, Crown, Flame, Fuel, Lock, MapPin, Play, Radio, RotateCcw, Search, Star, Upload, Users, Volume2, Wrench, X, Zap } from 'lucide-react';
+import {
+  collectFleetCash,
+  FLEET_SPECS,
+  getAccruedFleetCash,
+  getFleetLevelMultiplier,
+  getFleetRatePerMin,
+  getFleetUpgradeCost,
+  getHornPack,
+  hireFleetUnit,
+  HORN_PACKS,
+  HornPackId,
+  loadFleetState,
+  setHornPack,
+  upgradeFleetUnit,
+} from '../game/fleet';
+import {
+  CAREER_CHAPTERS,
+  getTotalChapterStars,
+  loadChapterStars,
+  loadDailyStreak,
+  loadTimeAttackGhost,
+} from '../game/progression';
 import {
   ACHIEVEMENTS,
   DAILY_MISSIONS,
@@ -21,13 +43,16 @@ import { getTopThreePlayers } from '../game/storage';
 import {
   buyUpgrade,
   claimAchievement,
+  claimAllReadyRewards,
   claimDailyReward,
   claimDailyTask,
   claimNaijaChallenge,
   claimWeeklyAllThreeBonus,
   claimWeeklyChallenge,
+  formatMissionValue,
   getChallengeMetricValue,
   getDailyRewardAmount,
+  getReadyRewardsSummary,
   getRefuelCost,
   getRepairCost,
   purchaseOrSelectPaint,
@@ -37,16 +62,19 @@ import {
   repairVehicle,
 } from '../game/economy';
 import { getTranslations, LANGUAGE_LABELS } from '../game/i18n';
+import { speakHausaLine } from '../game/audio';
 import {
   ActivePanel,
   CameraMode,
   CareerSave,
+  DrivingPreset,
   GameModeId,
   GraphicsPreset,
   LanguageCode,
   NaijaCulture,
   RoadTrafficMode,
   TimeOfDayMode,
+  WeatherMode,
 } from '../game/types';
 
 export interface LeaderboardDisplayRow {
@@ -67,11 +95,14 @@ interface GamePanelsProps {
   activeRouteId: string;
   activeModeId: GameModeId;
   totalPlayers: number;
+  totalRuns?: number;
   leaderboardRows: LeaderboardDisplayRow[];
   cloudSignedIn: boolean;
   onSignInGoogle: () => void;
   onStartRoute: (routeId: string) => void;
   onStartMode: (modeId: GameModeId) => void;
+  onStartChapter?: (chapterId: string) => void;
+  onTestHorn?: () => void;
   onOpenDiagnostics: () => void;
   onLoadAudioFiles?: () => void;
   onClose: () => void;
@@ -86,11 +117,14 @@ export function GamePanels({
   activeRouteId,
   activeModeId,
   totalPlayers,
+  totalRuns = 0,
   leaderboardRows,
   cloudSignedIn,
   onSignInGoogle,
   onStartRoute,
   onStartMode,
+  onStartChapter,
+  onTestHorn,
   onOpenDiagnostics,
   onLoadAudioFiles,
   onClose,
@@ -102,6 +136,8 @@ export function GamePanels({
   const [routeSearch, setRouteSearch] = useState('');
   const [routeFilter, setRouteFilter] = useState<'ALL' | 'Hausa' | 'Yoruba' | 'Igbo' | 'MARKETS' | 'RACE' | 'EASY' | 'HARD'>('ALL');
   const [naijaTab, setNaijaTab] = useState<'ALL' | NaijaCulture>('ALL');
+  const [fleetState, setFleetState] = useState(() => loadFleetState());
+  const [hornId, setHornId] = useState<HornPackId>(() => getHornPack());
 
   const filteredRoutes = useMemo(() => {
     const q = routeSearch.trim().toLowerCase();
@@ -174,11 +210,105 @@ export function GamePanels({
 
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto panel-scroll space-y-5 sm:space-y-6">
-          {panel === 'MODES' && (
-            <div className="space-y-4">
-              <p className="text-xs text-[#f7f2e8]/75">
-                Choose how you drive Kano today — full hustle career, timed runs, fuel mastery, combo drops, pothole gauntlet, or relaxed free roam.
-              </p>
+          {panel === 'MODES' && (() => {
+            const chapterStars = loadChapterStars();
+            const totalStars = getTotalChapterStars(chapterStars);
+            const streak = loadDailyStreak();
+            const ghost = loadTimeAttackGhost();
+            return (
+            <div className="space-y-5">
+              {/* Daily Challenge Streak & Career Stars Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#241810] border border-[#f59e0b]/35">
+                <div className="flex items-center gap-2 text-xs">
+                  <Flame className="w-4 h-4 text-[#fb923c] shrink-0" />
+                  <span className="font-bold text-[#f7f2e8]">
+                    {streak.current > 0 ? `${streak.current}-Day Challenge Streak` : 'Start Your Streak Today'}
+                  </span>
+                  {streak.completedToday && (
+                    <span className="text-[10px] font-bold text-[#34d399]">Done today</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-mono-num">
+                  <span className="inline-flex items-center gap-1 text-[#fde047] font-bold">
+                    <Star className="w-3.5 h-3.5 fill-[#facc15] text-[#facc15]" />
+                    {totalStars.earned}/{totalStars.max}
+                  </span>
+                  {ghost && (
+                    <span className="text-[#f7f2e8]/70">
+                      Ghost PB {ghost.score.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Multi-Route Career Chapters */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-lg font-bold text-[#f7f2e8]">
+                    Career Chapters · 3-Star Goals
+                  </h3>
+                  <span className="text-[10px] font-mono-num text-[#f7f2e8]/60">
+                    5 iconic Kano routes
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {CAREER_CHAPTERS.map((ch) => {
+                    const earned = chapterStars[ch.id] ?? 0;
+                    return (
+                      <div
+                        key={ch.id}
+                        className="flex flex-col justify-between p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]"
+                        style={{ borderColor: earned === 3 ? ch.accentHex : 'var(--border-hairline)' }}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: ch.accentHex }}>
+                                Chapter {ch.order} · {ch.hausaTag}
+                              </div>
+                              <div className="font-display text-base font-bold text-[#f7f2e8] truncate">
+                                {ch.title}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0" aria-label={`${earned} of 3 stars`}>
+                              {[1, 2, 3].map((i) => (
+                                <Star
+                                  key={i}
+                                  className={`w-3.5 h-3.5 ${i <= earned ? 'text-[#facc15] fill-[#facc15]' : 'text-[#f7f2e8]/20'}`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-[#f7f2e8]/70 mt-1.5 leading-snug">
+                            {ch.summary}
+                          </p>
+                          <div className="text-[10px] font-mono-num text-[#f7f2e8]/55 mt-1.5">
+                            Goals: {ch.starTargets[0].toLocaleString()} / {ch.starTargets[1].toLocaleString()} / {ch.starTargets[2].toLocaleString()} pts
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => (onStartChapter ? onStartChapter(ch.id) : onStartMode(ch.modeId))}
+                          className="mt-3 w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold text-[#120d0a] transition-opacity hover:opacity-90"
+                          style={{ backgroundColor: ch.accentHex }}
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          Play Chapter {ch.order}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <h3 className="font-display text-lg font-bold text-[#f7f2e8]">
+                  Fast Arcade Score Runs
+                </h3>
+                <p className="text-xs text-[#f7f2e8]/75">
+                  Choose how you drive Kano today — full hustle career, timed runs with your ghost replay, fuel mastery, combo drops, pothole gauntlet, or relaxed free roam.
+                </p>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {GAME_MODES.map((mode) => {
                   const isActive = activeModeId === mode.id;
@@ -229,7 +359,8 @@ export function GamePanels({
                 })}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {panel === 'ROUTES' && (
             <div className="space-y-4">
@@ -399,6 +530,147 @@ export function GamePanels({
                 </div>
               </div>
 
+              {/* My Keke Fleet — Buy Extra Kekes & Hire Drivers for Passive Income */}
+              {(() => {
+                const ratePerMin = getFleetRatePerMin(fleetState);
+                const accrued = getAccruedFleetCash(fleetState);
+                return (
+                  <div className="space-y-3 p-4 rounded-xl bg-[#1f1610] border border-[#10b981]/35">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#f7f2e8]">
+                          <Users className="w-4 h-4 text-[#10b981]" />
+                          <span>My Keke Fleet (Passive Income)</span>
+                        </div>
+                        <p className="text-[11px] text-[#f7f2e8]/65 mt-0.5 font-mono-num">
+                          {fleetState.units.length}/{FLEET_SPECS.length} Kekes active · {formatNaira(ratePerMin)}/min
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={accrued <= 0}
+                        onClick={() => {
+                          const res = collectFleetCash(fleetState);
+                          if (res.amount > 0) {
+                            setFleetState(res.next);
+                            onMutate((prev) => ({
+                              ...prev,
+                              cash: prev.cash + res.amount,
+                              totalRewardsEarned: prev.totalRewardsEarned + res.amount,
+                            }));
+                          }
+                        }}
+                        className="min-h-[40px] px-3.5 rounded-lg bg-[#10b981] hover:bg-[#34d399] disabled:opacity-40 text-[#052e16] text-xs font-extrabold whitespace-nowrap"
+                      >
+                        {accrued > 0 ? `Collect +${formatNaira(accrued)}` : 'Nothing to Collect'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {FLEET_SPECS.map((spec) => {
+                        const owned = fleetState.units.find((u) => u.id === spec.id);
+                        const upgCost = owned ? getFleetUpgradeCost(spec, owned.level) : 0;
+                        const rate = owned
+                          ? Math.round(spec.baseRatePerMin * getFleetLevelMultiplier(owned.level))
+                          : spec.baseRatePerMin;
+                        return (
+                          <div
+                            key={spec.id}
+                            className="p-3 rounded-xl bg-[#160f0b] border border-[var(--border-hairline)] flex flex-col justify-between gap-2"
+                            style={{ borderColor: owned ? `${spec.accentHex}80` : 'var(--border-hairline)' }}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-white truncate">{spec.driverName}</span>
+                                <span className="text-[10px] font-mono-num font-bold" style={{ color: spec.accentHex }}>
+                                  {owned ? `Lv ${owned.level}/3` : 'For Hire'}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-[#f7f2e8]/60 mt-0.5">{spec.routeLabel}</div>
+                              <div className="text-[11px] font-mono-num text-[#fde68a] mt-1">
+                                Earns {formatNaira(rate)}/min
+                              </div>
+                            </div>
+                            {!owned ? (
+                              <button
+                                type="button"
+                                disabled={save.cash < spec.buyCost}
+                                onClick={() => {
+                                  if (save.cash < spec.buyCost) return;
+                                  onMutate((prev) => ({ ...prev, cash: Math.max(0, prev.cash - spec.buyCost) }));
+                                  setFleetState((st) => hireFleetUnit(st, spec.id));
+                                }}
+                                className="w-full min-h-[36px] rounded-lg text-[11px] font-bold text-[#120d0a] disabled:opacity-40"
+                                style={{ backgroundColor: spec.accentHex }}
+                              >
+                                Buy &amp; Hire ({formatNaira(spec.buyCost)})
+                              </button>
+                            ) : owned.level < 3 ? (
+                              <button
+                                type="button"
+                                disabled={save.cash < upgCost}
+                                onClick={() => {
+                                  if (save.cash < upgCost) return;
+                                  onMutate((prev) => ({ ...prev, cash: Math.max(0, prev.cash - upgCost) }));
+                                  setFleetState((st) => upgradeFleetUnit(st, spec.id));
+                                }}
+                                className="w-full min-h-[36px] rounded-lg bg-[#2a1d15] hover:bg-[#38271c] border border-[#f59e0b]/45 text-[11px] font-bold text-[#fde68a] disabled:opacity-40"
+                              >
+                                Upgrade Lv {owned.level + 1} ({formatNaira(upgCost)})
+                              </button>
+                            ) : (
+                              <div className="text-center text-[10px] font-bold text-[#34d399] py-1.5">
+                                Max Fleet Level
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Custom Kano Horn Packs */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-[#fbbf24]" />
+                    <h3 className="text-sm font-semibold text-[#f7f2e8]/90">Keke Horn Pack</h3>
+                  </div>
+                  {onTestHorn && (
+                    <button
+                      type="button"
+                      onClick={onTestHorn}
+                      className="px-2.5 py-1 rounded-lg bg-[#2a1d15] hover:bg-[#3a281d] border border-[#fbbf24]/45 text-[11px] font-bold text-[#fde68a]"
+                    >
+                      Test Horn
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {HORN_PACKS.map((hp) => {
+                    const active = hornId === hp.id;
+                    return (
+                      <button
+                        key={hp.id}
+                        type="button"
+                        onClick={() => {
+                          setHornPack(hp.id);
+                          setHornId(hp.id);
+                          onTestHorn?.();
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          active ? 'bg-[#2a1c12] border-[#f59e0b]' : 'bg-[#201610] border-[var(--border-hairline)] hover:border-[#f59e0b]/50'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-[#f7f2e8] truncate">{hp.name}</div>
+                        <div className="text-[10px] text-[#fde68a]/70 truncate mt-0.5">{hp.tag}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Powertrain Selector: Petrol / CNG / Solar-Electric */}
               <div>
                 <div className="flex items-center gap-2 mb-3">
@@ -553,6 +825,34 @@ export function GamePanels({
 
           {panel === 'CHALLENGES' && (
             <>
+              {/* One-Tap Collect All Ready Cash Banner */}
+              {(() => {
+                const ready = getReadyRewardsSummary(save, todayIso);
+                if (ready.count <= 0) return null;
+                return (
+                  <div className="p-3.5 rounded-xl bg-[#052e16] border-2 border-[#34d399] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Banknote className="w-6 h-6 text-[#34d399] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-black uppercase tracking-wide text-[#6ee7b7]">
+                          {ready.count} Mission Cash {ready.count === 1 ? 'Reward' : 'Rewards'} Ready!
+                        </div>
+                        <div className="text-sm font-extrabold font-mono-num text-[#fef08a]">
+                          +{formatNaira(ready.totalCash)} Naira waiting to collect
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onMutate((prev) => claimAllReadyRewards(prev, todayIso).save)}
+                      className="px-4 py-2 rounded-lg text-xs font-black bg-[#34d399] text-[#052e16] hover:bg-[#6ee7b7] whitespace-nowrap shrink-0"
+                    >
+                      Collect All Cash
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* TODAY: Daily Login Streak + Streak Savers + Next Day Preview */}
               <div className="p-4 rounded-xl bg-[#261a10] border border-[#f59e0b]/40 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -588,11 +888,23 @@ export function GamePanels({
                 </div>
                 {/* 3 Daily Tasks */}
                 <div className="space-y-2 pt-2 border-t border-white/10">
-                  {DAILY_MISSIONS.map((dm) => {
+                  {[...DAILY_MISSIONS]
+                    .sort((a, b) => {
+                      const rank = (m: (typeof DAILY_MISSIONS)[number]) => {
+                        const cl = (save.claimedDailyTasks || []).includes(m.id);
+                        const v = getChallengeMetricValue(save, m.metric);
+                        if (cl) return -1;
+                        if (v >= m.target) return 2;
+                        return v / Math.max(1, m.target);
+                      };
+                      return rank(b) - rank(a);
+                    })
+                    .map((dm) => {
                     const val = getChallengeMetricValue(save, dm.metric);
                     const pct = Math.min(100, Math.round((val / dm.target) * 100));
                     const claimed = (save.claimedDailyTasks || []).includes(dm.id);
                     const done = val >= dm.target;
+                    const rem = Math.max(0, dm.metric === 'distanceKm' ? Number((dm.target - val).toFixed(1)) : Math.ceil(dm.target - val));
                     return (
                       <div key={dm.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#1d140e] border border-[var(--border-hairline)]">
                         <div className="min-w-0 flex-1">
@@ -602,7 +914,14 @@ export function GamePanels({
                             <div className="flex-1 h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
                               <div className="h-full bg-[#10b981]" style={{ width: `${pct}%` }} />
                             </div>
-                            <span className="text-[10px] font-mono-num text-[#f7f2e8]/75">{val}/{dm.target}</span>
+                            <span className="text-[10px] font-mono-num text-[#f7f2e8]/80 shrink-0">
+                              {formatMissionValue(dm.metric, Math.min(val, dm.target))}/{formatMissionValue(dm.metric, dm.target)}
+                            </span>
+                            {!claimed && (
+                              <span className={`text-[10px] font-mono-num font-bold shrink-0 ${done ? 'text-[#34d399]' : 'text-[#fbbf24]'}`}>
+                                {done ? 'READY' : `${formatMissionValue(dm.metric, rem)} left`}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <button
@@ -611,7 +930,7 @@ export function GamePanels({
                           onClick={() => onMutate((prev) => claimDailyTask(prev, dm.id).save)}
                           className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#10b981] text-[#120d0a] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/45 whitespace-nowrap shrink-0"
                         >
-                          {claimed ? 'Done' : formatNaira(dm.rewardCash)}
+                          {claimed ? 'Paid' : `${formatNaira(dm.rewardCash)}`}
                         </button>
                       </div>
                     );
@@ -635,9 +954,12 @@ export function GamePanels({
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2a1c12] border border-[#f59e0b]/40 text-[11px] font-mono-num font-bold text-[#fde68a]">
-                      <Users className="w-3.5 h-3.5 text-[#f59e0b]" />
-                      <span>{totalPlayers.toLocaleString()} Drivers Played</span>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#052e16] border border-[#34d399]/50 text-[11px] font-mono-num font-bold text-[#a7f3d0]">
+                      <Users className="w-3.5 h-3.5 text-[#34d399]" />
+                      <span>{totalPlayers.toLocaleString()} Players Played</span>
+                      {totalRuns > 0 && (
+                        <span className="text-[#fde68a] font-semibold">· {totalRuns.toLocaleString()} Runs</span>
+                      )}
                     </div>
                     {!cloudSignedIn && (
                       <button
@@ -746,16 +1068,29 @@ export function GamePanels({
                   <div className="text-[11px] font-bold text-[#f7f2e8]/80 uppercase tracking-wide">
                     {naijaTab === 'ALL' ? 'All Naija Challenge Missions' : `${naijaTab} Challenge Missions`}
                   </div>
-                  {NAIJA_CHALLENGES.filter((c) => naijaTab === 'ALL' || c.culture === naijaTab).map((nc) => {
+                  {NAIJA_CHALLENGES
+                    .filter((c) => naijaTab === 'ALL' || c.culture === naijaTab)
+                    .sort((a, b) => {
+                      const rank = (c: (typeof NAIJA_CHALLENGES)[number]) => {
+                        const cl = (save.completedNaijaChallenges || []).includes(c.id);
+                        const v = getChallengeMetricValue(save, c.metric);
+                        if (cl) return -1;
+                        if (v >= c.target) return 2;
+                        return v / Math.max(1, c.target);
+                      };
+                      return rank(b) - rank(a);
+                    })
+                    .map((nc) => {
                     const val = getChallengeMetricValue(save, nc.metric);
                     const pct = Math.min(100, Math.round((val / nc.target) * 100));
                     const claimed = (save.completedNaijaChallenges || []).includes(nc.id);
                     const done = val >= nc.target;
+                    const rem = Math.max(0, nc.metric === 'distanceKm' ? Number((nc.target - val).toFixed(1)) : Math.ceil(nc.target - val));
                     return (
                       <div
                         key={nc.id}
                         className="p-3.5 rounded-xl bg-[#261a12] border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        style={{ borderColor: claimed ? 'rgba(247,242,232,0.12)' : `${nc.accentHex}55` }}
+                        style={{ borderColor: claimed ? 'rgba(247,242,232,0.12)' : done ? '#34d399' : `${nc.accentHex}55` }}
                       >
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 text-xs">
@@ -771,16 +1106,21 @@ export function GamePanels({
                             <span className="font-semibold text-[#fdf8ef] truncate">{nc.title}</span>
                           </div>
                           <p className="text-[11px] text-[#f7f2e8]/70 mt-0.5">{nc.subtitle}</p>
-                          <div className="flex items-center gap-2.5 mt-2">
+                          <div className="flex items-center gap-2 mt-2">
                             <div className="flex-1 h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
                               <div
                                 className="h-full transition-all"
-                                style={{ width: `${pct}%`, backgroundColor: nc.accentHex }}
+                                style={{ width: `${pct}%`, backgroundColor: done ? '#34d399' : nc.accentHex }}
                               />
                             </div>
                             <span className="text-[11px] font-mono-num text-[#f7f2e8]/80 shrink-0">
-                              {val}/{nc.target}
+                              {formatMissionValue(nc.metric, Math.min(val, nc.target))}/{formatMissionValue(nc.metric, nc.target)}
                             </span>
+                            {!claimed && (
+                              <span className={`text-[10px] font-mono-num font-bold shrink-0 ${done ? 'text-[#34d399]' : 'text-[#fbbf24]'}`}>
+                                {done ? 'READY' : `${formatMissionValue(nc.metric, rem)} left`}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -800,10 +1140,10 @@ export function GamePanels({
                             type="button"
                             disabled={!done || claimed}
                             onClick={() => onMutate((prev) => claimNaijaChallenge(prev, nc.id).save)}
-                            className="px-3.5 py-2 rounded-lg text-xs font-bold disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/45 text-[#120d0a] whitespace-nowrap"
-                            style={{ backgroundColor: done && !claimed ? nc.accentHex : undefined }}
+                            className="px-3.5 py-2 rounded-lg text-xs font-bold disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/45 text-[#052e16] whitespace-nowrap"
+                            style={{ backgroundColor: done && !claimed ? '#34d399' : undefined }}
                           >
-                            {claimed ? 'Done' : done ? `Claim ${formatNaira(nc.rewardCash)}` : formatNaira(nc.rewardCash)}
+                            {claimed ? 'Paid' : done ? `Collect ${formatNaira(nc.rewardCash)}` : `${formatNaira(nc.rewardCash)} cash`}
                           </button>
                         </div>
                       </div>
@@ -821,11 +1161,23 @@ export function GamePanels({
                   </span>
                 </div>
                 <div className="space-y-3">
-                  {WEEKLY_CHALLENGES.map((ch) => {
+                  {[...WEEKLY_CHALLENGES]
+                    .sort((a, b) => {
+                      const rank = (c: (typeof WEEKLY_CHALLENGES)[number]) => {
+                        const cl = save.claimedChallenges.includes(c.id);
+                        const v = getChallengeMetricValue(save, c.metric);
+                        if (cl) return -1;
+                        if (v >= c.target) return 2;
+                        return v / Math.max(1, c.target);
+                      };
+                      return rank(b) - rank(a);
+                    })
+                    .map((ch) => {
                     const val = getChallengeMetricValue(save, ch.metric);
                     const pct = Math.min(100, Math.round((val / ch.target) * 100));
                     const claimed = save.claimedChallenges.includes(ch.id);
                     const done = val >= ch.target;
+                    const rem = Math.max(0, ch.metric === 'distanceKm' ? Number((ch.target - val).toFixed(1)) : Math.ceil(ch.target - val));
                     return (
                       <div
                         key={ch.id}
@@ -834,22 +1186,27 @@ export function GamePanels({
                         <div className="flex-1 min-w-0">
                           <div className="text-sm font-semibold">{ch.title}</div>
                           <p className="text-xs text-[#f7f2e8]/65 mt-0.5">{ch.description}</p>
-                          <div className="flex items-center gap-3 mt-2">
+                          <div className="flex items-center gap-2 mt-2">
                             <div className="flex-1 h-1.5 rounded bg-[#f7f2e8]/10 overflow-hidden">
-                              <div className="h-full bg-[#f59e0b]" style={{ width: `${pct}%` }} />
+                              <div className={`h-full ${done ? 'bg-[#34d399]' : 'bg-[#f59e0b]'}`} style={{ width: `${pct}%` }} />
                             </div>
                             <span className="text-xs font-mono-num text-[#f7f2e8]/75 shrink-0">
-                              {val}/{ch.target}
+                              {formatMissionValue(ch.metric, Math.min(val, ch.target))}/{formatMissionValue(ch.metric, ch.target)}
                             </span>
+                            {!claimed && (
+                              <span className={`text-[10px] font-mono-num font-bold shrink-0 ${done ? 'text-[#34d399]' : 'text-[#fbbf24]'}`}>
+                                {done ? 'READY' : `${formatMissionValue(ch.metric, rem)} left`}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <button
                           type="button"
                           disabled={!done || claimed}
                           onClick={() => onMutate((prev) => claimWeeklyChallenge(prev, ch.id).save)}
-                          className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#f59e0b] text-[#120d0a] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
+                          className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#34d399] text-[#052e16] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
                         >
-                          {claimed ? 'Claimed' : formatNaira(ch.rewardCash)}
+                          {claimed ? 'Paid' : done ? `Collect ${formatNaira(ch.rewardCash)}` : `${formatNaira(ch.rewardCash)}`}
                         </button>
                       </div>
                     );
@@ -926,10 +1283,22 @@ export function GamePanels({
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {ACHIEVEMENTS.map((ach) => {
+                  {[...ACHIEVEMENTS]
+                    .sort((a, b) => {
+                      const rank = (c: (typeof ACHIEVEMENTS)[number]) => {
+                        const cl = save.claimedAchievements.includes(c.id);
+                        const v = getChallengeMetricValue(save, c.metric);
+                        if (cl) return -1;
+                        if (v >= c.target) return 2;
+                        return v / Math.max(1, c.target);
+                      };
+                      return rank(b) - rank(a);
+                    })
+                    .map((ach) => {
                     const val = getChallengeMetricValue(save, ach.metric);
                     const claimed = save.claimedAchievements.includes(ach.id);
                     const done = val >= ach.target;
+                    const rem = Math.max(0, ach.metric === 'distanceKm' || ach.metric === 'reputation' ? Number((ach.target - val).toFixed(1)) : Math.ceil(ach.target - val));
                     return (
                       <div
                         key={ach.id}
@@ -939,16 +1308,18 @@ export function GamePanels({
                           <div className="text-sm font-semibold truncate">{ach.title}</div>
                           <div className="text-xs text-[#f7f2e8]/65">{ach.description}</div>
                           <div className="text-xs font-mono-num text-[#f59e0b] mt-1">
-                            {val}/{ach.target} · {formatNaira(ach.rewardCash)}
+                            {formatMissionValue(ach.metric, Math.min(val, ach.target))}/{formatMissionValue(ach.metric, ach.target)}
+                            {!claimed && !done ? ` · ${formatMissionValue(ach.metric, rem)} left` : ''}
+                            {` · ${formatNaira(ach.rewardCash)}`}
                           </div>
                         </div>
                         <button
                           type="button"
                           disabled={!done || claimed}
                           onClick={() => onMutate((prev) => claimAchievement(prev, ach.id).save)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#10b981] text-[#120d0a] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#34d399] text-[#052e16] disabled:bg-[#f7f2e8]/10 disabled:text-[#f7f2e8]/50 whitespace-nowrap shrink-0"
                         >
-                          {claimed ? 'Done' : 'Claim'}
+                          {claimed ? 'Paid' : done ? 'Collect' : 'Locked'}
                         </button>
                       </div>
                     );
@@ -1094,6 +1465,38 @@ export function GamePanels({
               </div>
 
               <div>
+                <h3 className="text-sm font-semibold mb-1">Weather</h3>
+                <p className="text-[11px] text-[#f7f2e8]/60 mb-2">
+                  Auto cycles between sunny skies, Sahara Harmattan dust haze, tropical rain, and thunderstorms.
+                </p>
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {(['AUTO', 'CLEAR', 'HARMATTAN', 'RAIN', 'STORM'] as WeatherMode[]).map((w) => {
+                    const active = (save.settings.weatherMode || 'AUTO') === w;
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() =>
+                          onMutate((prev) => ({ ...prev, settings: { ...prev.settings, weatherMode: w } }))
+                        }
+                        className={`min-h-[42px] py-2 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          active
+                            ? w === 'HARMATTAN'
+                              ? 'bg-[#d97706] text-[#120d0a] border-[#f59e0b]'
+                              : w === 'RAIN' || w === 'STORM'
+                                ? 'bg-[#38bdf8] text-[#09121e] border-[#7dd3fc]'
+                                : 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                            : 'bg-[#201610] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <h3 className="text-sm font-semibold mb-2">Camera View</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(['CHASE', 'CLOSE', 'HIGH', 'COCKPIT'] as CameraMode[]).map((cam) => (
@@ -1112,6 +1515,36 @@ export function GamePanels({
                       {cam}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Driving Physics (3-Wheel Keke)</h3>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { id: 'CASUAL', label: 'Casual', desc: 'Extra grip & easy turns' },
+                    { id: 'BALANCED', label: 'Balanced', desc: 'Authentic Kano feel' },
+                    { id: 'SIMULATION', label: 'Simulation', desc: 'Livelier drift & weight' },
+                  ] as Array<{ id: DrivingPreset; label: string; desc: string }>).map((opt) => {
+                    const active = (save.drivingPreset || 'BALANCED') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onMutate((prev) => ({ ...prev, drivingPreset: opt.id }))}
+                        className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left transition-colors ${
+                          active
+                            ? 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                            : 'bg-[#201610] text-[#f7f2e8] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.label}</div>
+                        <div className={`text-[10px] leading-tight ${active ? 'text-[#120d0a]/80' : 'text-[#f7f2e8]/60'}`}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1193,6 +1626,45 @@ export function GamePanels({
                     className="w-full accent-[#f59e0b]"
                   />
                 </label>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div className="text-xs">
+                    <div className="font-semibold text-[#fdf8ef]">Hausa Street Voices &amp; Mute</div>
+                    <div className="text-[10px] text-[#f7f2e8]/62">
+                      Distinct Driver, Passenger &amp; Market Seller voices
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakHausaLine('Sannu! Ina za ka? Mu je neman na abinci!', {
+                          pitch: 0.98,
+                          rate: 1.0,
+                          volume: Math.max(0.25, save.settings.audioVolume || 0.8),
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#10b981] text-[#052e16] hover:bg-[#34d399]"
+                    >
+                      Test Hausa Voice
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            audioVolume: prev.settings.audioVolume > 0 ? 0 : 0.72,
+                          },
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold border border-[var(--border-hairline)] text-[#fde68a] hover:bg-white/10"
+                    >
+                      {save.settings.audioVolume > 0 ? 'Mute All' : 'Unmute'}
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Accessibility Toggles */}

@@ -57,7 +57,36 @@ export function Minimap({ hud, colorblind }: MinimapProps) {
         ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
       } else if (e.kind === 'fuel') {
         ctx.fillStyle = '#f59e0b';
-        ctx.fillRect(mx - 3, my - 3, 6, 6);
+        ctx.fillRect(mx - 4, my - 4, 8, 8);
+        ctx.strokeStyle = '#120d0a';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(mx - 4, my - 4, 8, 8);
+      } else if (e.kind === 'food') {
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else if (e.kind === 'shop') {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(mx - 3.2, my - 3.2, 6.4, 6.4);
+      } else if (e.kind === 'pos') {
+        ctx.fillStyle = '#06b6d4';
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 4.2);
+        ctx.lineTo(mx + 4.2, my);
+        ctx.lineTo(mx, my + 4.2);
+        ctx.lineTo(mx - 4.2, my);
+        ctx.closePath();
+        ctx.fill();
+      } else if (e.kind === 'atm') {
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(mx - 3.5, my - 3.5, 7, 7);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(mx - 3.5, my - 3.5, 7, 7);
       } else if (e.kind === 'repair') {
         ctx.fillStyle = colorblind ? '#c084fc' : '#38bdf8';
         ctx.fillRect(mx - 3, my - 3, 6, 6);

@@ -866,3 +866,144 @@ export function claimWeeklyAllThreeBonus(prev: CareerSave): TxResult {
     },
   };
 }
+
+/**
+ * Human-readable formatting for mission progress and remaining counts.
+ */
+export function formatMissionValue(metric: string, value: number): string {
+  const safe = Math.max(0, value);
+  switch (metric) {
+    case 'distanceKm':
+      return `${Number(safe.toFixed(1))} km`;
+    case 'driftMeters':
+      return `${Math.round(safe)} m`;
+    case 'earnings':
+    case 'marriageSavings':
+      return `₦${Math.round(safe).toLocaleString('en-NG')}`;
+    case 'reputation':
+      return `${Number(safe.toFixed(1))}★`;
+    default:
+      return `${Math.round(safe)}`;
+  }
+}
+
+/**
+ * Summarizes all unclaimed completed cash rewards across Daily, Naija, Weekly, and Achievements.
+ */
+export function getReadyRewardsSummary(save: CareerSave, todayIso = getTodayIso()): {
+  count: number;
+  totalCash: number;
+} {
+  let count = 0;
+  let totalCash = 0;
+
+  if (save.dailyClaimedDate !== todayIso) {
+    count += 1;
+    totalCash += getDailyRewardAmount(save.streakDays);
+  }
+
+  const claimedDaily = save.claimedDailyTasks || [];
+  for (const dm of DAILY_MISSIONS) {
+    if (!claimedDaily.includes(dm.id) && getChallengeMetricValue(save, dm.metric) >= dm.target) {
+      count += 1;
+      totalCash += dm.rewardCash;
+    }
+  }
+
+  const claimedNaija = save.completedNaijaChallenges || [];
+  for (const nc of NAIJA_CHALLENGES) {
+    if (!claimedNaija.includes(nc.id) && getChallengeMetricValue(save, nc.metric) >= nc.target) {
+      count += 1;
+      totalCash += nc.rewardCash;
+    }
+  }
+
+  for (const ch of WEEKLY_CHALLENGES) {
+    if (!save.claimedChallenges.includes(ch.id) && getChallengeMetricValue(save, ch.metric) >= ch.target) {
+      count += 1;
+      totalCash += ch.rewardCash;
+    }
+  }
+
+  const doneWeekly = WEEKLY_CHALLENGES.filter((ch) => getChallengeMetricValue(save, ch.metric) >= ch.target).length;
+  if (!save.weeklyBonusClaimed && doneWeekly >= WEEKLY_ALL_THREE_BONUS.requiredCount) {
+    count += 1;
+    totalCash += WEEKLY_ALL_THREE_BONUS.rewardCash;
+  }
+
+  for (const ach of ACHIEVEMENTS) {
+    if (!save.claimedAchievements.includes(ach.id) && getChallengeMetricValue(save, ach.metric) >= ach.target) {
+      count += 1;
+      totalCash += ach.rewardCash;
+    }
+  }
+
+  return { count, totalCash };
+}
+
+/**
+ * Atomically claims every completed cash reward across Daily, Naija, Weekly, and Achievements.
+ */
+export function claimAllReadyRewards(
+  prev: CareerSave,
+  todayIso = getTodayIso(),
+): { ok: boolean; count: number; totalCash: number; save: CareerSave } {
+  let save = prev;
+  let count = 0;
+  let totalCash = 0;
+
+  if (save.dailyClaimedDate !== todayIso) {
+    const res = claimDailyReward(save, todayIso);
+    if (res.ok) {
+      save = res.save;
+      count += 1;
+      totalCash += res.amount ?? 0;
+    }
+  }
+
+  for (const dm of DAILY_MISSIONS) {
+    const res = claimDailyTask(save, dm.id);
+    if (res.ok) {
+      save = res.save;
+      count += 1;
+      totalCash += res.amount ?? 0;
+    }
+  }
+
+  for (const nc of NAIJA_CHALLENGES) {
+    const res = claimNaijaChallenge(save, nc.id);
+    if (res.ok) {
+      save = res.save;
+      count += 1;
+      totalCash += res.amount ?? 0;
+    }
+  }
+
+  for (const ch of WEEKLY_CHALLENGES) {
+    const res = claimWeeklyChallenge(save, ch.id);
+    if (res.ok) {
+      save = res.save;
+      count += 1;
+      totalCash += res.amount ?? 0;
+    }
+  }
+
+  const bonus = claimWeeklyAllThreeBonus(save);
+  if (bonus.ok) {
+    save = bonus.save;
+    count += 1;
+    totalCash += bonus.amount ?? 0;
+  }
+
+  for (const ach of ACHIEVEMENTS) {
+    const res = claimAchievement(save, ach.id);
+    if (res.ok) {
+      save = res.save;
+      count += 1;
+      totalCash += res.amount ?? 0;
+    }
+  }
+
+  return { ok: count > 0, count, totalCash, save };
+}
+

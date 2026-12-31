@@ -22,11 +22,14 @@ import {
   visitClinicOrHospital,
 } from '../game/economy';
 import {
+  CAREER_TIERS_8,
   CLINIC_CARE_OPTIONS,
   DAILY_OBLIGATIONS,
   DRIVER_TRAITS,
   EVERYDAY_INTERACTIONS,
   getCareerTitle,
+  KANO_VS_LAGOS_COMPARISON,
+  OWNERSHIP_MODES,
   PROFILE_PREF_OPTIONS,
   SOCIAL_STORIES,
   STREET_FOOD_MENU,
@@ -37,6 +40,7 @@ import {
   DaySettlement,
   DriverTraitId,
   LifeProfilePrefs,
+  OwnershipMode,
   RelationshipStage,
   SocialMeters,
 } from '../game/types';
@@ -49,7 +53,7 @@ interface LifePanelProps {
   onNewMorning: () => void;
 }
 
-type LifeTab = 'NEEDS' | 'PEOPLE' | 'BILLS' | 'DAY_END';
+type LifeTab = 'NEEDS' | 'HUSTLE' | 'PEOPLE' | 'BILLS' | 'DAY_END';
 
 const METER_CONFIG: Array<{ key: keyof SocialMeters; label: string; color: string }> = [
   { key: 'love', label: 'Love / affection', color: '#ec4899' },
@@ -164,6 +168,7 @@ export function LifePanel({
         <div className="flex gap-1 px-4 sm:px-5 pt-2.5 pb-1 border-b border-[var(--border-hairline)] overflow-x-auto">
           {([
             ['NEEDS', 'Hustle & Health'],
+            ['HUSTLE', 'Career & Cities'],
             ['PEOPLE', 'People & Love'],
             ['BILLS', 'Family & Goals'],
             ['DAY_END', 'End Day'],
@@ -382,6 +387,160 @@ export function LifePanel({
                 ))}
               </div>
             </>
+          )}
+
+          {tab === 'HUSTLE' && (
+            <div className="space-y-4">
+              {/* Human Needs Survival Strip */}
+              <div className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#fde68a]">Human Life Needs</span>
+                  <span className="text-[10px] text-[#f7f2e8]/60">Visit Home, Shops or Mosque/Church</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                  {[
+                    { label: 'Hunger', val: Math.round(save.hunger ?? 88), color: '#f59e0b' },
+                    { label: 'Thirst', val: Math.round(save.thirst ?? 86), color: '#38bdf8' },
+                    { label: 'Hygiene', val: Math.round(save.hygiene ?? 90), color: '#a855f7' },
+                    { label: 'Stress', val: Math.round(save.stress ?? meters.stress ?? 18), color: '#fb7185' },
+                    { label: 'Happiness', val: Math.round(save.happiness ?? save.mood ?? 80), color: '#10b981' },
+                  ].map((need) => (
+                    <div key={need.label} className="p-2 rounded-lg bg-[#160f0b] border border-[var(--border-hairline)]">
+                      <div className="flex justify-between items-center text-[10px]">
+                        <span className="text-[#f7f2e8]/75">{need.label}</span>
+                        <span className="font-mono-num font-bold" style={{ color: need.color }}>
+                          {need.val}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded bg-[#f7f2e8]/10 mt-1 overflow-hidden">
+                        <div className="h-full transition-all" style={{ width: `${Math.max(0, Math.min(100, need.val))}%`, backgroundColor: need.color }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Starting Ownership Mode Selector */}
+              <div className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#fde68a]">Keke Ownership Mode</span>
+                  <span className="text-[10px] font-mono-num text-[#6ee7b7]">
+                    Active: {(save.ownershipMode || 'HIRE_PURCHASE').replace('_', ' ')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {OWNERSHIP_MODES.map((m) => {
+                    const active = (save.ownershipMode || 'HIRE_PURCHASE') === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onMutate((prev) => ({ ...prev, ownershipMode: m.id as OwnershipMode }))}
+                        className="p-3 rounded-xl border text-left transition-colors space-y-1"
+                        style={{
+                          backgroundColor: active ? `${m.accentHex}24` : '#160f0b',
+                          borderColor: active ? m.accentHex : 'rgba(247,242,232,0.14)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-[#fdf8ef]">{m.title}</span>
+                          {active && (
+                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-black/35 text-[#fde68a]">
+                              ON
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono-num" style={{ color: m.accentHex }}>
+                          {m.dailyRemittance === 0 ? '₦0 remittance/day' : `${formatNaira(m.dailyRemittance)}/day remittance`}
+                        </div>
+                        <p className="text-[10px] text-[#f7f2e8]/62 leading-snug">{m.tip}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 8-Tier Hustler Career Roadmap */}
+              <div className="p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#fde68a]">8-Tier Hustler Career Roadmap</span>
+                  <span className="text-[10px] font-mono-num text-[#f7f2e8]/70">
+                    Lv {save.level} · {formatNaira(save.totalEarnings)} lifetime
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {CAREER_TIERS_8.map((ct) => {
+                    const reached = save.level >= ct.minLevel && save.totalEarnings >= ct.targetWealth;
+                    const isCurrent =
+                      reached &&
+                      CAREER_TIERS_8.every(
+                        (other) =>
+                          other.tier <= ct.tier ||
+                          !(save.level >= other.minLevel && save.totalEarnings >= other.targetWealth),
+                      );
+                    return (
+                      <div
+                        key={ct.tier}
+                        className="p-2.5 rounded-lg border text-xs space-y-0.5"
+                        style={{
+                          backgroundColor: isCurrent ? `${ct.accentHex}20` : reached ? '#160f0b' : '#120c09',
+                          borderColor: isCurrent ? ct.accentHex : reached ? 'rgba(247,242,232,0.18)' : 'rgba(247,242,232,0.08)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#fdf8ef]">
+                            {ct.tier}. {ct.title}
+                          </span>
+                          <span
+                            className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded"
+                            style={{
+                              color: isCurrent ? '#120d0a' : reached ? '#6ee7b7' : 'rgba(247,242,232,0.45)',
+                              backgroundColor: isCurrent ? ct.accentHex : 'rgba(255,255,255,0.06)',
+                            }}
+                          >
+                            {isCurrent ? 'NOW' : reached ? 'DONE' : `Lv ${ct.minLevel}`}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#f7f2e8]/65">{ct.perk}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Kano vs Lagos Future Expansion Comparison */}
+              <div className="p-3.5 rounded-xl bg-[#181422] border border-[#a855f7]/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#e9d5ff]">Kano vs Lagos · City Expansion</span>
+                  <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#a855f7]/25 text-[#d8b4fe]">
+                    Modular Ready
+                  </span>
+                </div>
+                <p className="text-[10px] text-[#f7f2e8]/65">
+                  Kano stays light and loaded on your phone now. Lagos is architected as a future modular city expansion — zero extra memory today.
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[10.5px] border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 text-[#fde68a]">
+                        <th className="py-1.5 pr-2 font-bold">Area</th>
+                        <th className="py-1.5 px-2 font-bold text-[#6ee7b7]">Kano (Live)</th>
+                        <th className="py-1.5 pl-2 font-bold text-[#d8b4fe]">Lagos (Future)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {KANO_VS_LAGOS_COMPARISON.map((row) => (
+                        <tr key={row.category} className="border-b border-white/6 last:border-0">
+                          <td className="py-1.5 pr-2 font-semibold text-[#fdf8ef] whitespace-nowrap">{row.category}</td>
+                          <td className="py-1.5 px-2 text-[#f7f2e8]/78">{row.kano}</td>
+                          <td className="py-1.5 pl-2 text-[#f7f2e8]/65">{row.lagos}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           )}
 
           {tab === 'PEOPLE' && (

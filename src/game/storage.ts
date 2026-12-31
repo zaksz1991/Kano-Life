@@ -17,6 +17,7 @@ import {
   RoadTrafficMode,
   SocialMeters,
   TimeOfDayMode,
+  WeatherMode,
 } from './types';
 
 export const SAVE_VERSION = 2;
@@ -110,6 +111,7 @@ export function getDefaultSettings(): GameSettings {
     touchControls: isTouch,
     cameraMode: 'CHASE',
     roadTrafficMode: 'TWO_WAY',
+    weatherMode: 'AUTO',
     accessibility: {
       colorblindMode: false,
       highContrast: false,
@@ -225,6 +227,7 @@ export function createDefaultSave(now = new Date()): CareerSave {
     profileSetupDone: false,
     resumeSnapshot: null,
     cash: 1200,
+    bankBalance: 8000,
     scorePoints: 0,
     bestRunScore: 0,
     totalEarnings: 0,
@@ -299,6 +302,13 @@ export function createDefaultSave(now = new Date()): CareerSave {
     streakSavers: 2,
     claimedDailyTasks: [],
     weeklyBonusClaimed: false,
+    hunger: 88,
+    thirst: 86,
+    hygiene: 90,
+    stress: 18,
+    happiness: 80,
+    drivingPreset: 'BALANCED',
+    ownershipMode: 'HIRE_PURCHASE',
     settings: getDefaultSettings(),
   };
 }
@@ -337,6 +347,7 @@ const VALID_AVATARS: DriverAvatarId[] = [
   'student-girl',
 ];
 const VALID_ROAD_MODES: RoadTrafficMode[] = ['TWO_WAY', 'ONE_WAY'];
+const VALID_WEATHER: WeatherMode[] = ['AUTO', 'CLEAR', 'HARMATTAN', 'RAIN', 'STORM'];
 const VALID_CULTURES: NaijaCulture[] = ['Hausa', 'Yoruba', 'Igbo'];
 const VALID_POWERTRAINS: PowertrainType[] = ['PETROL', 'CNG', 'ELECTRIC'];
 const VALID_REL_STAGES: RelationshipStage[] = ['Single', 'Dating', 'Engaged', 'Married'];
@@ -447,6 +458,7 @@ export function migrateAndSanitizeSave(rawInput: unknown, now = new Date()): Car
     resumeSnapshot,
     cash: finiteNonNeg(p.cash, defaults.cash),
     scorePoints: finiteInt(p.scorePoints, 0),
+    bankBalance: finiteNonNeg(p.bankBalance, 8000, 10_000_000),
     bestRunScore: finiteInt(p.bestRunScore, 0),
     totalEarnings: finiteNonNeg(p.totalEarnings, 0),
     totalRewardsEarned: finiteNonNeg(p.totalRewardsEarned, 0),
@@ -513,6 +525,21 @@ export function migrateAndSanitizeSave(rawInput: unknown, now = new Date()): Car
     weddingTarget: Math.max(10000, finiteNonNeg(p.weddingTarget, 50000, 500000)),
     healthStatus: VALID_HEALTH_STATUS.includes(p.healthStatus as HealthStatus) ? (p.healthStatus as HealthStatus) : 'Healthy',
     sicknessLabel: typeof p.sicknessLabel === 'string' ? p.sicknessLabel.slice(0, 60) : '',
+    hunger: Math.max(0, Math.min(100, finiteNonNeg(p.hunger, defaults.hunger ?? 88, 100))),
+    thirst: Math.max(0, Math.min(100, finiteNonNeg(p.thirst, defaults.thirst ?? 86, 100))),
+    hygiene: Math.max(0, Math.min(100, finiteNonNeg(p.hygiene, defaults.hygiene ?? 90, 100))),
+    stress: Math.max(0, Math.min(100, finiteNonNeg(p.stress, defaults.stress ?? 18, 100))),
+    happiness: Math.max(0, Math.min(100, finiteNonNeg(p.happiness, defaults.happiness ?? 80, 100))),
+    drivingPreset:
+      p.drivingPreset === 'CASUAL' || p.drivingPreset === 'BALANCED' || p.drivingPreset === 'SIMULATION'
+        ? p.drivingPreset
+        : 'BALANCED',
+    ownershipMode:
+      p.ownershipMode === 'RENTED' || p.ownershipMode === 'HIRE_PURCHASE' || p.ownershipMode === 'OWNED'
+        ? p.ownershipMode
+        : Boolean(p.ownsStarterKeke) || kekeOwnershipBalance === 0
+          ? 'OWNED'
+          : 'HIRE_PURCHASE',
     lifeProfile: (() => {
       const def = getDefaultLifeProfile();
       const raw = (p.lifeProfile && typeof p.lifeProfile === 'object' ? p.lifeProfile : {}) as Partial<LifeProfilePrefs>;
@@ -603,6 +630,9 @@ export function migrateAndSanitizeSave(rawInput: unknown, now = new Date()): Car
       roadTrafficMode: VALID_ROAD_MODES.includes(rawSet.roadTrafficMode as RoadTrafficMode)
         ? (rawSet.roadTrafficMode as RoadTrafficMode)
         : 'TWO_WAY',
+      weatherMode: VALID_WEATHER.includes(rawSet.weatherMode as WeatherMode)
+        ? (rawSet.weatherMode as WeatherMode)
+        : 'AUTO',
       accessibility: {
         colorblindMode: Boolean(rawAcc.colorblindMode),
         highContrast: Boolean(rawAcc.highContrast),

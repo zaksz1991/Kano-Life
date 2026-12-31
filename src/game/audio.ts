@@ -1,4 +1,5 @@
-import { KANO_RADIO_STATIONS } from './lifeData';
+import { getHornPack } from './fleet';
+import { radioManager } from './radioManager';
 
 const ENGINE_AUDIO_URL = '/assets/models/audio/engine.mp3';
 const HORN_AUDIO_URL = '/assets/models/audio/horn.mp3';
@@ -6,10 +7,12 @@ const WHISTLE_AUDIO_URL = '/assets/models/audio/whistle.mp3';
 
 /**
  * Kano Run real audio engine backed by compressed recordings in /assets/models/audio/:
- * - Permanent 21-station Kano & Nigeria FM radio (plays every track completely before switching randomly)
- * - Real 2-stroke Adaidaita Sahu engine loop modulated by speed & throttle
- * - Instant pre-decoded real Keke horn recording (Web Audio buffer + HTMLAudio fallback)
- * - Real KAROTA enforcement whistle SFX
+ * - Delegates all radio playback to the persistent singleton `radioManager` (survives React
+ *   StrictMode / engine restarts and advances strictly on native `ended` events — zero polling).
+ * - Real 2-stroke Adaidaita Sahu engine loop modulated by speed & throttle.
+ * - Instant pre-decoded real Keke horn recording (Web Audio buffer + HTMLAudio fallback).
+ * - Authentic Keke Napep reverse warning beep.
+ * - Real KAROTA enforcement whistle SFX.
  */
 export class KanoAudioEngine {
   private ctx: AudioContext | null = null;
@@ -19,6 +22,12 @@ export class KanoAudioEngine {
   private engineGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private noiseBufferRef: AudioBuffer | null = null;
+  private thunderCooldown = 0;
   private marketGain: GainNode | null = null;
   private marketFilter: BiquadFilterNode | null = null;
   private enabled = true;
@@ -27,14 +36,8 @@ export class KanoAudioEngine {
   private initialized = false;
   private hornCooldown = 0;
   private whistleCooldown = 0;
-
-  // Permanent real radio stream element with strict full-track completion before switching
-  private radioEnabled = true;
-  private radioAutoAdvance = true;
-  private radioStationIndex = Math.floor(Math.random() * KANO_RADIO_STATIONS.length);
-  private radioEl: HTMLAudioElement | null = null;
-  private radioRetryCooldown = 0;
-  private radioErrorRetries = 0;
+  private reverseBeepCooldown = 0;
+  private enginePlayRetryCooldown = 0;
   private marketChatterAccum = 0;
 
   // Real SFX audio elements + instant decoded horn buffer
@@ -45,73 +48,13 @@ export class KanoAudioEngine {
   private hornLoading = false;
   private whistleEl: HTMLAudioElement | null = null;
 
-  private pickRandomDifferentStationIndex(): number {
-    const total = KANO_RADIO_STATIONS.length;
-    if (total <= 1) return 0;
-    let next = Math.floor(Math.random() * total);
-    if (next === this.radioStationIndex) {
-      next = (next + 1 + Math.floor(Math.random() * (total - 1))) % total;
-    }
-    return next;
+  constructor() {
+    radioManager.setStaticBurstHook(() => this.playStaticBurst());
   }
 
-  private switchRandomRadioStation(): void {
-    this.radioStationIndex = this.pickRandomDifferentStationIndex();
-    this.playStaticBurst();
-    this.syncRadioPlayback(true);
-  }
-
-  private radioSwitchGuard = false;
-
-  private isTrackTrulyFinished(el: HTMLAudioElement): boolean {
-    if (!el.ended) return false;
-    if (!Number.isFinite(el.duration) || el.duration <= 0) return false;
-    return el.currentTime >= el.duration - 0.08;
-  }
-
-  private ensureRadioEl(): void {
-    if (this.radioEl || typeof Audio === 'undefined') return;
-    const el = new Audio();
-    el.preload = 'auto';
-    el.loop = false;
-    el.addEventListener('ended', () => {
-      if (!this.enabled || !this.radioEnabled || this.radioSwitchGuard) return;
-      if (!this.isTrackTrulyFinished(el)) {
-        // Premature browser ended event: resume playback seamlessly without cutting off audio
-        void el.play().catch(() => {});
-        return;
-      }
-      this.radioSwitchGuard = true;
-      window.setTimeout(() => { this.radioSwitchGuard = false; }, 350);
-      if (this.radioAutoAdvance) {
-        this.switchRandomRadioStation();
-      } else {
-        // Lock mode: replay the chosen station completely from 0:00
-        el.currentTime = 0;
-        void el.play().catch(() => {});
-      }
-    });
-    el.addEventListener('error', () => {
-      // Retry current station from saved timestamp — NEVER cut off or skip to another track!
-      if (!this.enabled || !this.radioEnabled || this.radioErrorRetries >= 3) return;
-      this.radioErrorRetries++;
-      const resumeAt = Number.isFinite(el.currentTime) ? el.currentTime : 0;
-      window.setTimeout(() => {
-        if (!this.enabled || !this.radioEnabled || !this.radioEl) return;
-        const st = KANO_RADIO_STATIONS[this.radioStationIndex] || KANO_RADIO_STATIONS[0];
-        if (!st?.audioUrl) return;
-        this.radioEl.src = st.audioUrl;
-        const onReady = () => {
-          if (resumeAt > 0.5 && this.radioEl && Number.isFinite(this.radioEl.duration) && resumeAt < this.radioEl.duration - 0.5) {
-            try { this.radioEl.currentTime = resumeAt; } catch { /* ignore seek clamp */ }
-          }
-          this.radioEl?.removeEventListener('canplay', onReady);
-        };
-        this.radioEl.addEventListener('canplay', onReady);
-        void this.radioEl.play().catch(() => {});
-      }, 900 * this.radioErrorRetries);
-    });
-    this.radioEl = el;
+  private getRadioVolume(): number {
+    if (!this.enabled) return 0;
+    return Math.max(0, Math.min(1, this.masterVol * Math.max(0.55, this.ambientVol)));
   }
 
   private loadHornBuffer(): void {
@@ -159,46 +102,14 @@ export class KanoAudioEngine {
     }
   }
 
-  private getRadioVolume(): number {
-    if (!this.enabled || !this.radioEnabled) return 0;
-    return Math.max(0, Math.min(1, this.masterVol * Math.max(0.55, this.ambientVol)));
-  }
-
-  private syncRadioPlayback(forceReload = false): void {
-    this.ensureRadioEl();
-    if (!this.radioEl) return;
-    const station = KANO_RADIO_STATIONS[this.radioStationIndex] || KANO_RADIO_STATIONS[0];
-    if (!station?.audioUrl) return;
-
-    const currentPath = this.radioEl.getAttribute('data-station-url');
-    if (forceReload || currentPath !== station.audioUrl) {
-      this.radioErrorRetries = 0;
-      this.radioRetryCooldown = 2.0;
-      this.radioEl.setAttribute('data-station-url', station.audioUrl);
-      this.radioEl.src = station.audioUrl;
-      this.radioEl.load();
-    }
-
-    this.radioEl.volume = this.getRadioVolume();
-    if (this.enabled && this.radioEnabled) {
-      if (forceReload || (this.radioEl.paused && !this.radioEl.ended)) {
-        void this.radioEl.play().catch(() => {
-          // Autoplay blocked until next user gesture
-        });
-      }
-    } else {
-      this.radioEl.pause();
-    }
-  }
-
-  /** Retained as a no-op API compatibility stub (stations are permanently bundled). */
-  public loadUserAudioFiles(_files: FileList | File[]): number {
-    return 0;
+  public loadUserAudioFiles(files: FileList | File[]): number {
+    return radioManager.loadUserAudioFiles(files);
   }
 
   public unlock(): void {
     this.ensureSfxEls();
-    this.ensureRadioEl();
+    radioManager.setMasterVolume(this.enabled, this.getRadioVolume());
+    radioManager.unlock();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.getVoices();
@@ -212,21 +123,19 @@ export class KanoAudioEngine {
         void this.ctx.resume();
       }
       this.loadHornBuffer();
-      if (this.enabled && this.radioEnabled) {
-        this.syncRadioPlayback(false);
-      }
       return;
     }
 
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.enabled ? this.masterVol : 0;
         this.masterGain.connect(this.ctx.destination);
 
-        // Pre-decode user's real Keke horn recording for instant zero-latency honking!
         this.loadHornBuffer();
 
         // Subtle Web Audio fallback oscillators if real engine.mp3 cannot play
@@ -300,14 +209,43 @@ export class KanoAudioEngine {
         this.marketFilter.connect(this.marketGain);
         this.marketGain.connect(this.masterGain);
         marketSrc.start();
+
+        // Save pink-noise buffer for procedural rain & thunder synthesis
+        this.noiseBufferRef = noiseBuffer;
+
+        // Tropical rain patter bed
+        const rainSrc = this.ctx.createBufferSource();
+        rainSrc.buffer = noiseBuffer;
+        rainSrc.loop = true;
+        this.rainFilter = this.ctx.createBiquadFilter();
+        this.rainFilter.type = 'highpass';
+        this.rainFilter.frequency.value = 1150;
+        this.rainFilter.Q.value = 0.5;
+        this.rainGain = this.ctx.createGain();
+        this.rainGain.gain.value = 0;
+        rainSrc.connect(this.rainFilter);
+        this.rainFilter.connect(this.rainGain);
+        this.rainGain.connect(this.masterGain);
+        rainSrc.start();
+
+        // Dry Harmattan wind gusts
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = noiseBuffer;
+        windSrc.loop = true;
+        this.windFilter = this.ctx.createBiquadFilter();
+        this.windFilter.type = 'bandpass';
+        this.windFilter.frequency.value = 340;
+        this.windFilter.Q.value = 1.9;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0;
+        windSrc.connect(this.windFilter);
+        this.windFilter.connect(this.windGain);
+        this.windGain.connect(this.masterGain);
+        windSrc.start();
       }
       this.initialized = true;
     } catch {
       this.initialized = true;
-    }
-
-    if (this.enabled && this.radioEnabled) {
-      this.syncRadioPlayback(false);
     }
   }
 
@@ -316,16 +254,13 @@ export class KanoAudioEngine {
     this.masterVol = Math.max(0, Math.min(1, volume));
     this.ambientVol = Math.max(0, Math.min(1, ambientVolume));
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.enabled ? this.masterVol : 0, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(
+        this.enabled ? this.masterVol : 0,
+        this.ctx.currentTime,
+        0.06,
+      );
     }
-    if (this.radioEl) {
-      this.radioEl.volume = this.getRadioVolume();
-      if (!this.enabled || !this.radioEnabled) {
-        this.radioEl.pause();
-      } else if (this.initialized && this.radioEl.paused && !this.radioEl.ended) {
-        void this.radioEl.play().catch(() => {});
-      }
-    }
+    radioManager.setMasterVolume(this.enabled, this.getRadioVolume());
     if (this.engineEl && !this.enabled) {
       this.engineEl.volume = 0;
       this.engineEl.pause();
@@ -333,20 +268,7 @@ export class KanoAudioEngine {
   }
 
   public getRadioState() {
-    const st = KANO_RADIO_STATIONS[this.radioStationIndex] || KANO_RADIO_STATIONS[0];
-    const dur = this.radioEl && Number.isFinite(this.radioEl.duration) ? this.radioEl.duration : 0;
-    const cur = this.radioEl && Number.isFinite(this.radioEl.currentTime) ? this.radioEl.currentTime : 0;
-    return {
-      enabled: this.radioEnabled,
-      autoAdvance: this.radioAutoAdvance,
-      stationIndex: this.radioStationIndex,
-      station: st,
-      customTrackName: null as string | null,
-      customTrackCount: KANO_RADIO_STATIONS.length,
-      currentSec: cur,
-      durationSec: dur,
-      progress: dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0,
-    };
+    return radioManager.getState();
   }
 
   public isUnlocked(): boolean {
@@ -354,41 +276,23 @@ export class KanoAudioEngine {
   }
 
   public toggleRadio(): void {
-    this.radioEnabled = !this.radioEnabled;
-    if (this.radioEnabled) {
-      this.playStaticBurst();
-      this.syncRadioPlayback(false);
-    } else {
-      if (this.radioEl) this.radioEl.pause();
-    }
+    radioManager.toggle();
   }
 
   public toggleRadioAutoAdvance(): void {
-    this.radioAutoAdvance = !this.radioAutoAdvance;
+    radioManager.toggleAutoAdvance();
   }
 
   public prevRadioStation(): void {
-    this.radioEnabled = true;
-    const total = KANO_RADIO_STATIONS.length;
-    this.radioStationIndex = (this.radioStationIndex - 1 + total) % total;
-    this.playStaticBurst();
-    this.syncRadioPlayback(true);
+    radioManager.prevStation();
   }
 
   public selectRadioStation(index: number): void {
-    const total = KANO_RADIO_STATIONS.length;
-    if (total === 0) return;
-    this.radioEnabled = true;
-    this.radioStationIndex = ((Math.floor(index) % total) + total) % total;
-    this.playStaticBurst();
-    this.syncRadioPlayback(true);
+    radioManager.selectStation(index);
   }
 
   public nextRadioStation(): void {
-    this.radioEnabled = true;
-    this.radioStationIndex = (this.radioStationIndex + 1) % KANO_RADIO_STATIONS.length;
-    this.playStaticBurst();
-    this.syncRadioPlayback(true);
+    radioManager.nextStation();
   }
 
   private playStaticBurst(): void {
@@ -426,40 +330,28 @@ export class KanoAudioEngine {
   ): void {
     if (this.hornCooldown > 0) this.hornCooldown -= dt;
     if (this.whistleCooldown > 0) this.whistleCooldown -= dt;
+    if (this.reverseBeepCooldown > 0) this.reverseBeepCooldown -= dt;
+    if (this.enginePlayRetryCooldown > 0) this.enginePlayRetryCooldown -= dt;
 
-    // Gentle cooldown-gated resume so mobile WebViews never abort/skip an active track
-    if (this.radioRetryCooldown > 0) this.radioRetryCooldown -= dt;
-    if (this.enabled && this.radioEnabled && this.initialized && this.radioEl) {
-      if (this.isTrackTrulyFinished(this.radioEl)) {
-        if (!this.radioSwitchGuard) {
-          this.radioSwitchGuard = true;
-          window.setTimeout(() => { this.radioSwitchGuard = false; }, 350);
-          if (this.radioAutoAdvance) {
-            this.switchRandomRadioStation();
-          } else {
-            this.radioEl.currentTime = 0;
-            void this.radioEl.play().catch(() => {});
-          }
-        }
-      } else if (
-        this.radioEl.paused &&
-        !this.radioEl.ended &&
-        !this.radioEl.seeking &&
-        this.radioEl.readyState >= 2 &&
-        this.radioRetryCooldown <= 0
-      ) {
-        this.radioRetryCooldown = 2.5;
-        void this.radioEl.play().catch(() => {});
-      }
-    }
+    // NOTE: Zero radio polling here — RadioManager advances strictly via native `ended` event!
 
-    // Real compressed Keke engine recording (pitch/volume follow speed + throttle)
+    // Real compressed Keke engine recording (smoothed pitch/volume prevent crackle on mobile)
     if (this.engineEl && !this.engineFailed) {
       if (this.enabled && isPlaying && this.initialized) {
-        const targetVol = Math.max(0, Math.min(0.42, this.masterVol * (0.12 + speedRatio * 0.22 + Math.abs(throttle) * 0.08)));
-        this.engineEl.volume = targetVol;
-        this.engineEl.playbackRate = Math.max(0.75, Math.min(1.65, 0.8 + speedRatio * 0.72 + Math.abs(throttle) * 0.12));
-        if (this.engineEl.paused) {
+        const targetVol = Math.max(
+          0,
+          Math.min(0.42, this.masterVol * (0.12 + speedRatio * 0.22 + Math.abs(throttle) * 0.08)),
+        );
+        const targetRate = Math.max(
+          0.75,
+          Math.min(1.65, 0.8 + speedRatio * 0.72 + Math.abs(throttle) * 0.12),
+        );
+        const smooth = Math.min(1, dt * 10);
+        this.engineEl.volume = this.engineEl.volume + (targetVol - this.engineEl.volume) * smooth;
+        this.engineEl.playbackRate =
+          this.engineEl.playbackRate + (targetRate - this.engineEl.playbackRate) * smooth;
+        if (this.engineEl.paused && this.enginePlayRetryCooldown <= 0) {
+          this.enginePlayRetryCooldown = 0.75;
           void this.engineEl.play().catch(() => {});
         }
       } else {
@@ -468,7 +360,15 @@ export class KanoAudioEngine {
       }
     }
 
-    if (!this.initialized || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain || !this.ambientGain || !this.ambientFilter) {
+    if (
+      !this.initialized ||
+      !this.ctx ||
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineGain ||
+      !this.ambientGain ||
+      !this.ambientFilter
+    ) {
       return;
     }
 
@@ -480,7 +380,6 @@ export class KanoAudioEngine {
       return;
     }
 
-    // Use Web Audio synth hum only as a quiet fallback if real engine.mp3 fails/is paused
     const usingRealEngine = Boolean(this.engineEl && !this.engineFailed && !this.engineEl.paused);
     const baseFreq = 50 + speedRatio * 105 + Math.abs(throttle) * 24;
     this.engineOsc.frequency.setTargetAtTime(baseFreq, t, 0.05);
@@ -495,18 +394,104 @@ export class KanoAudioEngine {
 
     if (this.marketGain && this.marketFilter) {
       this.marketChatterAccum += dt;
-      const chatterWave = 0.65 + 0.35 * Math.sin(this.marketChatterAccum * 3.8) * Math.sin(this.marketChatterAccum * 1.9);
-      const marketVol = nearMarket && !isNight ? 0.14 * this.ambientVol * chatterWave : nearMarket ? 0.05 * this.ambientVol : 0;
-      this.marketFilter.frequency.setTargetAtTime(620 + Math.sin(this.marketChatterAccum * 2.4) * 260, t, 0.18);
+      const chatterWave =
+        0.65 +
+        0.35 *
+          Math.sin(this.marketChatterAccum * 3.8) *
+          Math.sin(this.marketChatterAccum * 1.9);
+      const marketVol =
+        nearMarket && !isNight
+          ? 0.14 * this.ambientVol * chatterWave
+          : nearMarket
+            ? 0.05 * this.ambientVol
+            : 0;
+      this.marketFilter.frequency.setTargetAtTime(
+        620 + Math.sin(this.marketChatterAccum * 2.4) * 260,
+        t,
+        0.18,
+      );
       this.marketGain.gain.setTargetAtTime(marketVol, t, 0.28);
     }
+  }
+
+  public updateWeatherAudio(rain: number, dust: number, storm: number, dt: number, elapsed: number): void {
+    if (this.thunderCooldown > 0) this.thunderCooldown = Math.max(0, this.thunderCooldown - dt);
+    if (!this.initialized || !this.ctx || !this.rainGain || !this.rainFilter || !this.windGain || !this.windFilter) {
+      return;
+    }
+    const t = this.ctx.currentTime;
+    if (!this.enabled) {
+      this.rainGain.gain.setTargetAtTime(0, t, 0.2);
+      this.windGain.gain.setTargetAtTime(0, t, 0.2);
+      return;
+    }
+    const rainTarget = Math.min(1, rain) * (0.14 + storm * 0.08) * this.ambientVol;
+    this.rainFilter.frequency.setTargetAtTime(980 + storm * 320, t, 0.25);
+    this.rainGain.gain.setTargetAtTime(rainTarget, t, 0.35);
+
+    const gustMod = 0.72 + 0.28 * Math.sin(elapsed * 0.75);
+    const windAmt = Math.min(1, dust * 0.95 + storm * 0.85);
+    const windTarget = windAmt * 0.12 * gustMod * this.ambientVol;
+    this.windFilter.frequency.setTargetAtTime(260 + gustMod * 240 + storm * 90, t, 0.25);
+    this.windGain.gain.setTargetAtTime(windTarget, t, 0.3);
+  }
+
+  public playThunder(intensity = 0.85): void {
+    if (!this.enabled || !this.ctx || !this.masterGain || !this.noiseBufferRef || this.thunderCooldown > 0) return;
+    this.thunderCooldown = 2.6;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBufferRef;
+    src.loop = true;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(190, t);
+    filter.frequency.exponentialRampToValueAtTime(52, t + 2.4);
+
+    const g = this.ctx.createGain();
+    const peak = Math.min(0.45, 0.34 * intensity * Math.max(0.4, this.ambientVol));
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(peak * 0.45, t + 0.55);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 2.8);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 2.85);
+  }
+
+  public playReverseBeep(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain || this.reverseBeepCooldown > 0) return;
+    this.reverseBeepCooldown = 0.68;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1020, t);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.075, t + 0.015);
+    g.gain.setValueAtTime(0.075, t + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.27);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.29);
   }
 
   public playHorn(): void {
     if (!this.enabled || this.hornCooldown > 0) return;
     this.hornCooldown = 0.24;
+    const pack = getHornPack();
 
-    // 1. Instant zero-latency playback using decoded real horn.mp3 AudioBuffer!
+    if (pack !== 'CLASSIC') {
+      if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+      this.playSynthHorn(pack);
+      return;
+    }
+
     if (this.ctx && this.masterGain && this.hornBuffer) {
       try {
         if (this.ctx.state === 'suspended') {
@@ -514,6 +499,7 @@ export class KanoAudioEngine {
         }
         const src = this.ctx.createBufferSource();
         src.buffer = this.hornBuffer;
+        src.playbackRate.value = 0.985 + Math.random() * 0.03;
         const g = this.ctx.createGain();
         g.gain.value = 1.15;
         src.connect(g);
@@ -525,19 +511,18 @@ export class KanoAudioEngine {
       }
     }
 
-    // 2. HTMLAudioElement real horn.mp3 playback fallback
     this.ensureSfxEls();
     if (this.hornEl) {
       try {
         this.hornEl.currentTime = 0;
         this.hornEl.volume = Math.max(0, Math.min(1, this.masterVol));
-        void this.hornEl.play().catch(() => this.playSynthHorn());
+        void this.hornEl.play().catch(() => this.playSynthHorn('CLASSIC'));
         return;
       } catch {
         // Fall through to synth fallback
       }
     }
-    this.playSynthHorn();
+    this.playSynthHorn('CLASSIC');
   }
 
   public playWhistle(): void {
@@ -576,10 +561,6 @@ export class KanoAudioEngine {
     });
   }
 
-  /**
-   * Calls out the passenger's destination name (and a soft street chime fallback for Android WebViews)
-   * when approaching a waiting passenger or nearing their drop-off stop.
-   */
   public speakDestination(destinationName: string, isDropoff = false): void {
     if (!this.enabled) return;
     const clean = destinationName.trim();
@@ -589,13 +570,18 @@ export class KanoAudioEngine {
     try {
       const synth = window.speechSynthesis;
       if (synth.speaking || synth.pending) synth.cancel();
-      const text = isDropoff ? `Stop here! ${clean}!` : clean;
+      const callouts = isDropoff
+        ? [`Akwai! ${clean}!`, `Oya stop here, ${clean}!`, `Yauwa, mun iso ${clean}!`]
+        : [`Mai Keke! ${clean}!`, `Abeg go ${clean}!`, `Gaskiya, ${clean} zani!`, `Oya ${clean} sharp-sharp!`];
+      const text = callouts[Math.floor(Math.random() * callouts.length)];
       const u = new SpeechSynthesisUtterance(text);
       const voices = synth.getVoices?.() || [];
-      const enVoice = voices.find((v) => /^en-(NG|GH|ZA|GB|US)/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang));
+      const enVoice =
+        voices.find((v) => /^en-(NG|GH|ZA|GB|US)/i.test(v.lang)) ||
+        voices.find((v) => /^en/i.test(v.lang));
       if (enVoice) u.voice = enVoice;
-      u.rate = isDropoff ? 1.02 : 0.94;
-      u.pitch = isDropoff ? 1.08 : 1.04;
+      u.rate = isDropoff ? 1.04 : 0.96;
+      u.pitch = isDropoff ? 1.08 : 1.02;
       u.volume = Math.max(0.25, Math.min(0.95, this.masterVol * 0.92));
       synth.speak(u);
     } catch {
@@ -603,23 +589,55 @@ export class KanoAudioEngine {
     }
   }
 
-  private playSynthHorn(): void {
+  public playPhoneRing(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    try {
+      const t = this.ctx.currentTime;
+      [0, 0.22, 0.72, 0.94].forEach((offset) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(offset % 0.72 < 0.1 ? 880 : 1108, t + offset);
+        g.gain.setValueAtTime(0.001, t + offset);
+        g.gain.linearRampToValueAtTime(0.11, t + offset + 0.015);
+        g.gain.setValueAtTime(0.11, t + offset + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.19);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(t + offset);
+        osc.stop(t + offset + 0.2);
+      });
+    } catch {
+      // Ignore transient Web Audio errors
+    }
+  }
+
+  private playSynthHorn(pack: 'CLASSIC' | 'AIRHORN' | 'MELODY' | 'VIP' = 'CLASSIC'): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
-    const playBeep = (start: number, dur: number) => {
+    const playTone = (
+      start: number,
+      dur: number,
+      f1: number,
+      f2: number,
+      type: OscillatorType = 'sawtooth',
+      vol = 0.14,
+      filterHz = 1100,
+    ) => {
       if (!this.ctx || !this.masterGain) return;
       const o1 = this.ctx.createOscillator();
       const o2 = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      o1.type = 'sawtooth';
+      o1.type = type;
       o2.type = 'triangle';
-      o1.frequency.setValueAtTime(420, start);
-      o2.frequency.setValueAtTime(530, start);
+      o1.frequency.setValueAtTime(f1, start);
+      o2.frequency.setValueAtTime(f2, start);
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = 1100;
+      filter.frequency.value = filterHz;
       g.gain.setValueAtTime(0.001, start);
-      g.gain.linearRampToValueAtTime(0.14, start + 0.015);
+      g.gain.linearRampToValueAtTime(vol, start + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, start + dur);
       o1.connect(filter);
       o2.connect(filter);
@@ -630,25 +648,74 @@ export class KanoAudioEngine {
       o1.stop(start + dur + 0.02);
       o2.stop(start + dur + 0.02);
     };
-    playBeep(t, 0.11);
-    playBeep(t + 0.14, 0.16);
+
+    if (pack === 'AIRHORN') {
+      playTone(t, 0.22, 235, 312, 'sawtooth', 0.2, 820);
+      playTone(t + 0.26, 0.3, 235, 312, 'sawtooth', 0.22, 860);
+    } else if (pack === 'MELODY') {
+      playTone(t, 0.12, 523.25, 659.25, 'triangle', 0.16, 1500);
+      playTone(t + 0.14, 0.12, 659.25, 783.99, 'triangle', 0.16, 1600);
+      playTone(t + 0.28, 0.24, 783.99, 1046.5, 'triangle', 0.18, 1750);
+    } else if (pack === 'VIP') {
+      playTone(t, 0.08, 690, 880, 'square', 0.09, 1800);
+      playTone(t + 0.1, 0.08, 880, 1108, 'square', 0.09, 1950);
+    } else {
+      playTone(t, 0.11, 420, 530);
+      playTone(t + 0.14, 0.16, 420, 530);
+    }
   }
 
   public playCollision(intensity = 0.7): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
     const clamped = Math.max(0.2, Math.min(1, intensity));
+
+    // Layer 1: heavy low-end impact thud
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(125, t);
-    osc.frequency.exponentialRampToValueAtTime(34, t + 0.18);
-    g.gain.setValueAtTime(0.24 * clamped, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    osc.frequency.setValueAtTime(145 + clamped * 40, t);
+    osc.frequency.exponentialRampToValueAtTime(28, t + 0.22);
+    g.gain.setValueAtTime(0.32 * clamped, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
     osc.connect(g);
     g.connect(this.masterGain);
     osc.start(t);
-    osc.stop(t + 0.22);
+    osc.stop(t + 0.28);
+
+    // Layer 2: crisp metallic scrape / crash noise burst
+    if (this.noiseBufferRef) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBufferRef;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(920 + clamped * 700, t);
+      bp.frequency.exponentialRampToValueAtTime(280, t + 0.18);
+      bp.Q.value = 1.1;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.26 * clamped, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      nSrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      nSrc.start(t);
+      nSrc.stop(t + 0.22);
+    }
+
+    // Layer 3: bumper rattle on medium/heavy crash
+    if (clamped > 0.5) {
+      const rattle = this.ctx.createOscillator();
+      const rg = this.ctx.createGain();
+      rattle.type = 'sawtooth';
+      rattle.frequency.setValueAtTime(210, t + 0.03);
+      rattle.frequency.exponentialRampToValueAtTime(75, t + 0.14);
+      rg.gain.setValueAtTime(0.09 * clamped, t + 0.03);
+      rg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      rattle.connect(rg);
+      rg.connect(this.masterGain);
+      rattle.start(t + 0.03);
+      rattle.stop(t + 0.18);
+    }
   }
 
   public playPickup(): void {
@@ -692,12 +759,9 @@ export class KanoAudioEngine {
   }
 
   public dispose(): void {
+    // Detach static burst hook cleanly, but NEVER kill the persistent radioManager singleton!
+    radioManager.setStaticBurstHook(null);
     try {
-      if (this.radioEl) {
-        this.radioEl.pause();
-        this.radioEl.src = '';
-        this.radioEl = null;
-      }
       if (this.engineEl) {
         this.engineEl.pause();
         this.engineEl.src = '';
@@ -722,5 +786,58 @@ export class KanoAudioEngine {
     }
     this.ctx = null;
     this.initialized = false;
+  }
+}
+
+/**
+ * Shared lightweight Hausa dialogue speech helper backed by browser SpeechSynthesis.
+ * Respects autoplay restrictions (caller triggers only after user gesture),
+ * cancels any active utterance to prevent overlapping dialogue, and uses
+ * distinct pitch/rate profiles per Kano character role.
+ */
+export function isHausaVoiceSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+export function stopHausaSpeech(): void {
+  if (!isHausaVoiceSupported()) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) synth.cancel();
+  } catch {
+    // Ignore restricted speech synthesis states
+  }
+}
+
+export function speakHausaLine(
+  text: string,
+  options: { pitch?: number; rate?: number; volume?: number; onEnd?: () => void } = {},
+): boolean {
+  if (!isHausaVoiceSupported()) return false;
+  const clean = text.trim();
+  if (!clean) return false;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) synth.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    const voices = synth.getVoices?.() || [];
+    const bestVoice =
+      voices.find((v) => /^ha(-|$)/i.test(v.lang)) ||
+      voices.find((v) => /^en-(NG|GH|ZA|KE)/i.test(v.lang)) ||
+      voices.find((v) => /^en-(GB|US)/i.test(v.lang)) ||
+      voices[0];
+    if (bestVoice) u.voice = bestVoice;
+    u.lang = bestVoice?.lang || 'ha-NG';
+    u.pitch = options.pitch ?? 1.0;
+    u.rate = options.rate ?? 0.98;
+    u.volume = Math.max(0.0, Math.min(1.0, options.volume ?? 0.9));
+    if (options.onEnd) {
+      u.onend = options.onEnd;
+      u.onerror = options.onEnd;
+    }
+    synth.speak(u);
+    return true;
+  } catch {
+    return false;
   }
 }

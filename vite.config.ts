@@ -42,7 +42,7 @@ export default defineConfig(() => {
         'three/examples/jsm/loaders/GLTFLoader.js',
         'firebase/app',
         'firebase/auth',
-        'firebase/firestore',
+        'firebase/firestore/lite',
       ],
     },
     build: {

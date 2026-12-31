@@ -8,6 +8,7 @@ export type GameModeId =
   | 'CAREER'
   | 'MARKET_ROAD_CHALLENGE'
   | 'KEKE_RACE'
+  | 'SPEED_FAST'
   | 'TIME_ATTACK'
   | 'FUEL_CHALLENGE'
   | 'MATCH_DROP'
@@ -15,6 +16,10 @@ export type GameModeId =
   | 'FREE_ROAM';
 
 export type TimeOfDayMode = 'CYCLE' | 'DAWN' | 'DAY' | 'SUNSET' | 'NIGHT';
+
+export type WeatherMode = 'AUTO' | 'CLEAR' | 'HARMATTAN' | 'RAIN' | 'STORM';
+
+export type ActiveWeather = 'CLEAR' | 'HARMATTAN' | 'RAIN' | 'STORM';
 
 export type CameraMode = 'CHASE' | 'CLOSE' | 'HIGH' | 'COCKPIT';
 
@@ -312,6 +317,7 @@ export interface GameSettings {
   touchControls: boolean;
   cameraMode: CameraMode;
   roadTrafficMode?: RoadTrafficMode;
+  weatherMode?: WeatherMode;
   accessibility: AccessibilitySettings;
 }
 
@@ -326,6 +332,11 @@ export interface GameOverSummary {
   distanceKm: number;
   walletAfter: number;
   bestScore: number;
+  podiumRank?: number;
+  starsEarned?: number;
+  chapterTitle?: string;
+  beatGhost?: boolean;
+  streakDays?: number;
 }
 
 export interface ResumeSnapshot {
@@ -340,6 +351,9 @@ export interface ResumeSnapshot {
   savedAt: string;
 }
 
+export type DrivingPreset = 'CASUAL' | 'BALANCED' | 'SIMULATION';
+export type OwnershipMode = 'RENTED' | 'HIRE_PURCHASE' | 'OWNED';
+
 export interface CareerSave {
   version: number;
   playerName: string;
@@ -347,7 +361,8 @@ export interface CareerSave {
   playerAvatar?: DriverAvatarId;
   profileSetupDone: boolean;
   resumeSnapshot: ResumeSnapshot | null;
-  cash: number; // banked wallet balance
+  cash: number; // pocket cash on hand
+  bankBalance?: number; // safe bank/POS account balance (withdraw/deposit at ATM or POS)
   scorePoints: number; // lifetime score points (separate from money!)
   bestRunScore: number;
   totalEarnings: number; // lifetime fare earnings (excludes duplicate/bonus inflation where separated)
@@ -410,6 +425,14 @@ export interface CareerSave {
   streakSavers?: number;
   claimedDailyTasks?: string[];
   weeklyBonusClaimed?: boolean;
+  // Hustle of Life human-needs & driving simulation extensions (optional, v2-safe)
+  hunger?: number; // 0-100 (100 = full)
+  thirst?: number; // 0-100 (100 = hydrated)
+  hygiene?: number; // 0-100 (100 = fresh)
+  stress?: number; // 0-100 (0 = calm)
+  happiness?: number; // 0-100 (100 = joyful)
+  drivingPreset?: DrivingPreset;
+  ownershipMode?: OwnershipMode;
   settings: GameSettings;
 }
 
@@ -466,13 +489,31 @@ export interface PassengerJob {
   seatIndex?: number;
   seatLabel?: string;
   isLapping?: boolean;
+  tripType?: 'ALONG' | 'DROP';
 }
 
 export interface MinimapEntity {
   x: number;
   z: number;
-  kind: 'player' | 'traffic' | 'pickup' | 'dropoff' | 'fuel' | 'repair' | 'patrol' | 'market';
+  kind: 'player' | 'traffic' | 'pickup' | 'dropoff' | 'fuel' | 'repair' | 'patrol' | 'market' | 'food' | 'shop' | 'pos' | 'atm';
   heading?: number;
+}
+
+export type StreetStopKind = 'fuel' | 'food' | 'shop' | 'pos' | 'atm' | 'repair';
+
+export interface StreetStopAction {
+  id: string;
+  label: string;
+  sublabel?: string;
+}
+
+export interface ActiveStreetStopHud {
+  id: string;
+  kind: StreetStopKind;
+  name: string;
+  subtitle: string;
+  accentHex: string;
+  actions: StreetStopAction[];
 }
 
 export interface HudNotification {
@@ -496,6 +537,7 @@ export interface HudSnapshot {
   fuelPricePerPct: number;
   cash: number;
   dailyEarnings: number;
+  dailyBalanceTarget?: number;
   xp: number;
   xpToNext: number;
   level: number;
@@ -506,6 +548,11 @@ export interface HudSnapshot {
   routeLabel: string;
   clockLabel: string;
   sunPhase: 'Dawn' | 'Day' | 'Sunset' | 'Night';
+  weather: ActiveWeather;
+  weatherMode: WeatherMode;
+  weatherIntensity: number;
+  weatherLabel: string;
+  weatherWetness: number;
   isDrifting: boolean;
   onDirt: boolean;
   fps: number;
@@ -518,6 +565,11 @@ export interface HudSnapshot {
   navHint: string;
   trafficSignal: null | { color: 'RED' | 'AMBER' | 'GREEN'; distanceM: number };
   nearStation: null | 'FUEL' | 'REPAIR';
+  onFoot?: boolean;
+  driverIntroActive?: boolean;
+  canEnterKeke?: boolean;
+  nearLifePlace?: null | { id: string; kind: 'MOSQUE' | 'CHURCH' | 'SHOP' | 'HOME'; name: string; subtitle: string; accentHex: string };
+  nearNpcTalk?: null | { name: string; dist: number };
   playerX: number;
   playerZ: number;
   playerHeading: number;
@@ -559,10 +611,14 @@ export interface HudSnapshot {
     greeting: string;
     title: string;
     accentHex: string;
+    metric: string;
     progress: number;
     target: number;
+    remaining: number;
     rewardCash: number;
     done: boolean;
+    readyCount: number;
+    readyCash: number;
   };
   radio: {
     enabled: boolean;
@@ -578,6 +634,7 @@ export interface HudSnapshot {
     currentSec?: number;
     durationSec?: number;
     progress?: number;
+    isBuffering?: boolean;
   };
   streetChatter: null | {
     id: number;
@@ -597,7 +654,15 @@ export interface HudSnapshot {
   potholesHit: number;
   raceCheckpointsHit?: number;
   racePosition?: number;
+  raceTotalRacers?: number;
+  raceCountdown?: number;
+  raceRivalName?: string;
+  raceRivalGapM?: number;
   nextRaceGateDist?: number;
+  ghostActive?: boolean;
+  activeChapterTitle?: string;
+  bankBalance?: number;
+  activeStreetStop?: ActiveStreetStopHud | null;
   nearbyAdId?: string | null;
   nearbyAdLabel?: string | null;
   gameOver: GameOverSummary | null;
@@ -629,7 +694,7 @@ export interface GameEngineHandle {
   applyGraphicsPreset(preset: GraphicsPreset): void;
   setScreen(screen: GameScreen): void;
   startRoute(routeId: string): void;
-  startMode(modeId: GameModeId): void;
+  startMode(modeId: GameModeId, options?: { routeId?: string; chapterId?: string }): void;
   restartRun(): void;
   resumeSavedGame(): boolean;
   saveResumeSnapshot(): void;
@@ -637,7 +702,8 @@ export interface GameEngineHandle {
   setTouchInput(partial: { throttle?: number; steer?: number; brake?: number; drift?: boolean }): void;
   honk(): void;
   interactStation(): void;
-  triggerRandomScenario(): void;
+  performStreetStopAction(actionId: string): void;
+  triggerRandomScenario(category?: LifeScenario['category']): void;
   resolveScenarioChoice(choice: ScenarioChoice): void;
   startNewMorning(): void;
   cancelJob(jobId?: number): void;
@@ -650,8 +716,17 @@ export interface GameEngineHandle {
   loadUserAudioFiles(files: FileList | File[]): number;
   cycleCamera(): CameraMode;
   toggleRestAndCool(): void;
+  toggleOnFoot(): void;
+  getNearLifePlace(): { id: string; kind: 'MOSQUE' | 'CHURCH' | 'SHOP' | 'HOME'; name: string; subtitle: string; x: number; z: number; radius: number; accentHex: string } | null;
+  getNextOpinionTopic(): import('./lifePlaces').OpinionTopic;
+  performPrayerAction(action: import('./lifePlaces').PrayerAction): void;
+  performHomeAction(action: import('./lifePlaces').HomeRoutineAction): void;
+  buyShopItem(item: import('./lifePlaces').ShopItem): void;
+  answerOpinion(opt: import('./lifePlaces').OpinionOption): void;
   consumeSnack(snackId: string): boolean;
   setRoadTrafficMode(mode: RoadTrafficMode): void;
+  cycleWeather(): WeatherMode;
+  setWeatherMode(mode: WeatherMode): void;
   getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot;
   dispose(): void;
 }

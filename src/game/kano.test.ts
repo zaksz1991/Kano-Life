@@ -7,6 +7,7 @@ import {
   ACHIEVEMENTS,
   BLOCK_SIZE,
   DRIVER_AVATARS,
+  FUEL_STATIONS,
   GAME_MODES,
   getLocalAreaBumpY,
   isPointInLocalSandArea,
@@ -18,6 +19,7 @@ import {
   NAIJA_CHALLENGES,
   NO_PARKING_ZONES,
   POWERTRAINS,
+  STREET_STOPS,
   VEHICLES,
   WEEKLY_CHALLENGES,
 } from './data';
@@ -360,9 +362,12 @@ test('scenario outcomes respect permit & cash preconditions', () => {
   }
 });
 
-test('all 8 modes (incl. Market Road & Keke Race), 3 powertrains, and 4 languages (en/ha/yo/ig) are complete', () => {
-  assert.equal(GAME_MODES.length, 8);
+test('all 9 modes (incl. Time Attack, Fuel Challenge, Speed Fast, Market Road & Keke Race), 3 powertrains, and 4 languages are complete', () => {
+  assert.equal(GAME_MODES.length, 9);
   const modeIds = GAME_MODES.map((m) => m.id);
+  assert.ok(modeIds.includes('TIME_ATTACK'));
+  assert.ok(modeIds.includes('FUEL_CHALLENGE'));
+  assert.ok(modeIds.includes('SPEED_FAST'));
   assert.ok(modeIds.includes('MARKET_ROAD_CHALLENGE'));
   assert.ok(modeIds.includes('KEKE_RACE'));
   assert.ok(modeIds.includes('FREE_ROAM'));
@@ -827,16 +832,21 @@ test('roundabouts, SW byte-range audio bypass, sharp billboards/signs, full GLB 
   const sw = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
   assert.ok(sw.includes("req.headers.has('range')"));
 
-  // Audio end margin tightened so tracks play all the way to the end
-  const audioSrc = fs.readFileSync(path.resolve('src/game/audio.ts'), 'utf8');
-  assert.ok(audioSrc.includes('el.duration - 0.08'));
+  // Persistent singleton RadioManager advances strictly inside the native `ended` event (no polling!)
+  const rmSrc = fs.readFileSync(path.resolve('src/game/radioManager.ts'), 'utf8');
+  assert.ok(rmSrc.includes("el.addEventListener('ended'"));
+  assert.ok(rmSrc.includes("el.addEventListener('stalled'"));
+  assert.ok(rmSrc.includes("el.addEventListener('waiting'"));
+  assert.ok(rmSrc.includes('kano_run_radio_v1'));
 
-  // Billboards and building signboards stay razor-sharp without mipmap blur or ACES tone mapping washout
+  // Billboards and building signboards stay razor-sharp with trilinear mipmaps, anisotropy, and no ACES washout
   const adsSrc = fs.readFileSync(path.resolve('src/game/ruffneckAds.ts'), 'utf8');
-  assert.ok(adsSrc.includes('generateMipmaps = false'));
+  assert.ok(adsSrc.includes('generateMipmaps = true'));
+  assert.ok(adsSrc.includes('LinearMipmapLinearFilter'));
   assert.ok(adsSrc.includes('toneMapped: false'));
   const signsSrc = fs.readFileSync(path.resolve('src/game/buildingSigns.ts'), 'utf8');
-  assert.ok(signsSrc.includes('generateMipmaps = false'));
+  assert.ok(signsSrc.includes('generateMipmaps = true'));
+  assert.ok(signsSrc.includes('LinearMipmapLinearFilter'));
   assert.ok(signsSrc.includes('toneMapped: false'));
 
   // ALL 7 character GLB keys and ALL 12 vehicle/keke GLB keys exist in KANO_ASSET_SPECS
@@ -950,5 +960,51 @@ test('RuffNeck services commerce integration: 9 categories, 12 hub sections, 20 
   assert.equal(draft.paymentStatus, 'unpaid');
   assert.ok(draft.id.startsWith('SP-'));
 });
+
+test('real-life street stops, 6 fuel stations, bankBalance & unlimited radio MP3 upload are valid', () => {
+  assert.equal(FUEL_STATIONS.length, 6);
+  for (const fsStop of FUEL_STATIONS) {
+    if (fsStop.z >= 16 && fsStop.z <= 224) {
+      assert.ok(Math.abs(fsStop.x) > 19.25, `Fuel station ${fsStop.name} overlaps flyover corridor`);
+    }
+  }
+
+  assert.ok(STREET_STOPS.length >= 12);
+  const kinds = new Set(STREET_STOPS.map((s) => s.kind));
+  assert.ok(kinds.has('food'));
+  assert.ok(kinds.has('shop'));
+  assert.ok(kinds.has('pos'));
+  assert.ok(kinds.has('atm'));
+  for (const ss of STREET_STOPS) {
+    if (ss.z >= 16 && ss.z <= 224) {
+      assert.ok(Math.abs(ss.x) > 19.25, `Street stop ${ss.name} overlaps flyover corridor`);
+    }
+  }
+
+  const def = createDefaultSave();
+  assert.equal(def.bankBalance, 8000);
+
+  const rmSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/radioManager.ts'), 'utf8');
+  assert.ok(rmSrc.includes('URL.createObjectURL(file)'), 'Custom unlimited MP3 upload must be wired');
+  assert.ok(rmSrc.includes("el.addEventListener('ended'"), 'Tracks must advance strictly inside ended event');
+  assert.ok(rmSrc.includes("el.addEventListener('stalled'"), 'Must recover gracefully on stalled');
+  assert.ok(rmSrc.includes("el.addEventListener('waiting'"), 'Must buffer gracefully on waiting');
+  assert.ok(!rmSrc.includes('maxPlaySec') && !rmSrc.includes('radioTimeLimit'), 'Radio must have no play-time cap');
+
+  const audioSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/audio.ts'), 'utf8');
+  assert.ok(audioSrc.includes('playReverseBeep'), 'Keke reverse beep SFX must be present');
+  assert.ok(audioSrc.includes('radioManager'), 'KanoAudioEngine must delegate radio to persistent singleton');
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes("e.code === 'KeyR'"), 'KeyR shortcut must cycle radio stations');
+  assert.ok(engineSrc.includes('playReverseBeep()'), 'Reversing must trigger reverse beep SFX');
+  assert.ok(engineSrc.includes("isDropCharter"), 'Along vs Drop charter trips must be differentiated');
+  assert.ok(engineSrc.includes('camPad = 0.65'), 'Chase camera collision sweep must protect against wall clipping');
+
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.ok(html.includes('https://kano-run.vercel.app/'), 'Canonical URL must match production Vercel host');
+  assert.ok(html.includes('<noscript>'), 'Semantic noscript content must be present for non-JS crawlers');
+});
+
 
 

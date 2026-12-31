@@ -501,40 +501,52 @@ function createBuildingSignTexture(
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 212;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     // Rich dark-tinted backdrop with high-contrast architectural border
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Subtle top accent strip
+    // Bold top/bottom accent strips
     ctx.fillStyle = accentHex;
-    ctx.fillRect(0, 0, canvas.width, 13);
-    ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+    ctx.fillRect(0, 0, canvas.width, 16);
+    ctx.fillRect(0, canvas.height - 14, canvas.width, 14);
 
     // Inner hairline frame
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
     ctx.lineWidth = 4;
-    ctx.strokeRect(14, 21, canvas.width - 28, canvas.height - 40);
+    ctx.strokeRect(14, 24, canvas.width - 28, canvas.height - 46);
 
-    // Crisp title
-    ctx.fillStyle = '#fffdf8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const fontSize = title.length > 22 ? 54 : title.length > 16 ? 62 : 70;
-    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.fillText(title, canvas.width / 2, 88);
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 2;
+    ctx.shadowOffsetY = 1;
 
-    // Crisp subtitle
+    // Crisp ultra-bold title with sharp dark edge for long-distance readability
+    const fontSize = title.length > 24 ? 54 : title.length > 18 ? 64 : 74;
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.strokeText(title, canvas.width / 2, 102, canvas.width - 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(title, canvas.width / 2, 102, canvas.width - 64);
+
+    // Crisp bold subtitle
+    ctx.font = '800 40px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.strokeText(subtitle, canvas.width / 2, 184, canvas.width - 64);
     ctx.fillStyle = accentHex;
-    ctx.font = '700 35px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(subtitle, canvas.width / 2, 158);
+    ctx.fillText(subtitle, canvas.width / 2, 184, canvas.width - 64);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
   tex.needsUpdate = true;
@@ -559,7 +571,7 @@ export function mountKanoBuildingTitles(
 
   for (const spec of KANO_BUILDING_SIGNS) {
     const w = spec.width ?? 9.2;
-    const h = spec.height ?? 1.75;
+    const h = spec.height ?? 1.95;
     const holder = new THREE.Group();
     holder.name = `kano-building-sign-${spec.id}`;
     holder.position.set(spec.x, 0.16, spec.z);
@@ -574,9 +586,12 @@ export function mountKanoBuildingTitles(
     );
     const faceMat = new THREE.MeshBasicMaterial({
       map: tex,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       toneMapped: false,
       fog: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
     // Solid slim backing plate for physical presence from both sides
@@ -585,11 +600,11 @@ export function mountKanoBuildingTitles(
     holder.add(plate);
 
     const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, h - 0.08), faceMat);
-    frontFace.position.set(0, spec.y, 0.1);
+    frontFace.position.set(0, spec.y, 0.14);
     holder.add(frontFace);
 
     const backFace = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, h - 0.08), faceMat);
-    backFace.position.set(0, spec.y, -0.1);
+    backFace.position.set(0, spec.y, -0.14);
     backFace.rotation.y = Math.PI;
     holder.add(backFace);
 
