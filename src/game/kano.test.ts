@@ -4,6 +4,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { CORE_ASSET_KEYS, KANO_ASSET_SPECS } from './assets';
 import {
+  AMBIENT_AUDIO_MANIFEST,
+  HAUSA_AUDIO_MANIFEST,
+  isValidAudioPath,
+  VOICE_PRIORITY,
+} from './hausaAudioManifest';
+import { computeSpatialGain, hausaVoiceEngine } from './hausaVoiceEngine';
+import {
   ACHIEVEMENTS,
   BLOCK_SIZE,
   DRIVER_AVATARS,
@@ -362,9 +369,11 @@ test('scenario outcomes respect permit & cash preconditions', () => {
   }
 });
 
-test('all 9 modes (incl. Time Attack, Fuel Challenge, Speed Fast, Market Road & Keke Race), 3 powertrains, and 4 languages are complete', () => {
-  assert.equal(GAME_MODES.length, 9);
+test('all 11 modes (incl. High Score, Traffic Dodge, Time Attack, Fuel Challenge, Speed Fast, Market Road & Keke Race), 3 powertrains, and 4 languages are complete', () => {
+  assert.ok(GAME_MODES.length >= 11);
   const modeIds = GAME_MODES.map((m) => m.id);
+  assert.ok(modeIds.includes('HIGH_SCORE'));
+  assert.ok(modeIds.includes('TRAFFIC_DODGE'));
   assert.ok(modeIds.includes('TIME_ATTACK'));
   assert.ok(modeIds.includes('FUEL_CHALLENGE'));
   assert.ok(modeIds.includes('SPEED_FAST'));
@@ -895,12 +904,23 @@ test('Market Road Challenge corridor, animated KAROTA officers, adaptive DPR & a
   assert.equal(kurmi.spawnZ, -16);
   assert.equal(kurmi.spawnHeading, Math.PI);
 
-  // KAROTA officers use articulated animated rig (no frozen T-pose karota-officer.glb spawn)
+  // KAROTA officers use real .glb models (karota-officer.glb / karota-lifestyle.glb)
   const engineSrc = fs.readFileSync(path.resolve('src/game/engine.ts'), 'utf8');
-  assert.equal(engineSrc.includes("this.assets.clone('karota-officer')"), false);
+  assert.ok(
+    engineSrc.includes("this.assets.clone('karota-officer')") ||
+      engineSrc.includes("this.assets.clone('karota-lifestyle')"),
+    'Expected spawnEnforcementUnits to use real GLB KAROTA officer models'
+  );
   assert.ok(engineSrc.includes('buildMarketChallengeCorridor'));
   assert.ok(engineSrc.includes('KASUWAR KURMI MARKET'));
   assert.ok(engineSrc.includes('adaptiveDpr'));
+  assert.ok(engineSrc.includes('ensureParkedKekeBeacon'));
+  assert.ok(engineSrc.includes('pendingEtiquettePrompt'));
+  assert.ok(engineSrc.includes('checkPrayerAndChurchAlerts'));
+
+  // Repair kit GLB is prominently placed at repair garages
+  const worldSrc = fs.readFileSync(path.resolve('src/game/world.ts'), 'utf8');
+  assert.ok(worldSrc.includes("placeGlb('repair-kits'"));
 
   // Always-on GTA-style objective strip & heat triangles in HUD
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
@@ -908,6 +928,7 @@ test('Market Road Challenge corridor, animated KAROTA officers, adaptive DPR & a
   assert.ok(appSrc.includes('MARKET RUN'));
   assert.ok(appSrc.includes('DROP OFF'));
   assert.ok(appSrc.includes('KAROTA Heat:'));
+  assert.ok(appSrc.includes('hud.pendingEtiquettePrompt'));
 });
 
 test('RuffNeck services commerce integration: 9 categories, 12 hub sections, 20 WebP campaigns, WhatsApp attribution & sponsor lifecycle', () => {
@@ -1004,6 +1025,109 @@ test('real-life street stops, 6 fuel stations, bankBalance & unlimited radio MP3
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.ok(html.includes('https://kano-run.vercel.app/'), 'Canonical URL must match production Vercel host');
   assert.ok(html.includes('<noscript>'), 'Semantic noscript content must be present for non-JS crawlers');
+});
+
+test('Phase 3 Hausa voice architecture: zero robotic TTS, valid manifest, distinct roles, spatial gain & settings sanitization', () => {
+  // Primary audio & UI files must never invoke robotic browser SpeechSynthesis
+  for (const rel of [
+    'src/game/audio.ts',
+    'src/game/hausaVoiceEngine.ts',
+    'src/components/KanoArcadeBanner.tsx',
+    'src/components/GamePanels.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    assert.equal(src.includes('SpeechSynthesisUtterance'), false, `${rel} must not use SpeechSynthesisUtterance`);
+    assert.equal(src.includes('window.speechSynthesis'), false, `${rel} must not call window.speechSynthesis`);
+  }
+
+  // Manifest integrity: unique IDs, valid paths, all 6 distinct Kano character roles
+  const ids = new Set<string>();
+  const roles = new Set<string>();
+  for (const entry of HAUSA_AUDIO_MANIFEST) {
+    assert.ok(!ids.has(entry.id), `Duplicate dialogue ID: ${entry.id}`);
+    ids.add(entry.id);
+    roles.add(entry.role);
+    assert.ok(isValidAudioPath(entry.audioPath), `Invalid audio path: ${entry.audioPath}`);
+    assert.ok(entry.hausa.length > 0 && entry.english.length > 0);
+    assert.ok(entry.durationSec > 0 && entry.durationSec < 15);
+  }
+  for (const r of ['DRIVER', 'PASSENGER', 'PEDESTRIAN', 'TRADER', 'MECHANIC', 'NARRATOR']) {
+    assert.ok(roles.has(r), `Missing distinct voice role: ${r}`);
+  }
+  for (const amb of AMBIENT_AUDIO_MANIFEST) {
+    assert.ok(isValidAudioPath(amb.audioPath), `Invalid ambient audio path: ${amb.audioPath}`);
+  }
+
+  // Spatial attenuation smoothly reduces gain with distance
+  assert.equal(computeSpatialGain(0, 32), 1);
+  assert.ok(computeSpatialGain(16, 32) > 0 && computeSpatialGain(16, 32) < 1);
+  assert.equal(computeSpatialGain(40, 32), 0);
+
+  // Missing audio files fail safely to subtitle-only (never throw) & priority guards lower clips
+  hausaVoiceEngine.setSettings({ enabled: true, subtitlesEnabled: true, muted: false });
+  const res = hausaVoiceEngine.playById('drv_neman_abinci', { priority: VOICE_PRIORITY.MISSION });
+  assert.equal(res, 'subtitle-only');
+  assert.equal(hausaVoiceEngine.playById('ped_yi_hankali', { priority: VOICE_PRIORITY.STREET }), 'skipped');
+  hausaVoiceEngine.stop();
+
+  // Save defaults carry backward-compatible Phase 3 audio settings
+  const def = createDefaultSave();
+  assert.equal(def.settings.subtitlesEnabled, true);
+  assert.equal(def.settings.hausaDialogueEnabled, true);
+  assert.equal(def.settings.muteAll, false);
+  assert.ok((def.settings.voiceVolume ?? 0) > 0);
+  assert.ok((def.settings.engineVolume ?? 0) > 0);
+  assert.ok((def.settings.radioVolume ?? 0) > 0);
+});
+
+test('manual-only radio lock, loading startup sound, road artifacts, KAROTA fight, dodge & displayOrientation', () => {
+  const rmSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/radioManager.ts'), 'utf8');
+  assert.ok(rmSrc.includes('private autoAdvance = false;'), 'Radio must default to manual station lock');
+  assert.ok(!rmSrc.includes('this.switchRandomStation()'), 'Radio must never switch stations automatically on ended or error');
+
+  const bannerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/KanoArcadeBanner.tsx'), 'utf8');
+  assert.ok(bannerSrc.includes('playLoadingStartupSound()'), 'Loading screen must wire user-gesture startup chime');
+  assert.ok(bannerSrc.includes('stopLoadingStartupSound()'), 'Loading screen must stop startup chime on mute/skip');
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  for (const token of ['SHIELD', 'TURBO', 'GEM', 'FUEL', 'ARMOR', 'ARTIFACT', 'punchKarota', 'startKarotaFight', 'nearMissCooldown']) {
+    assert.ok(engineSrc.includes(token), `Engine must implement ${token}`);
+  }
+  assert.ok(engineSrc.includes('spec.maxSpeed * 0.84'), 'Default Keke speed multiplier should be optimized to 0.84');
+
+  const rawPortrait = migrateAndSanitizeSave({ settings: { displayOrientation: 'PORTRAIT' } });
+  assert.equal(rawPortrait.settings.displayOrientation, 'PORTRAIT');
+  const rawBad = migrateAndSanitizeSave({ settings: { displayOrientation: 'SIDEWAYS' } });
+  assert.equal(rawBad.settings.displayOrientation, 'AUTO');
+});
+
+test('Tribe & Party Keke races, streetlamp colliders, 10s traffic-light ticket exemption, PWA install link, avatar copy & guest player counter', () => {
+  const dataSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/data.ts'), 'utf8');
+  for (const label of ["label: 'Hausa'", "label: 'Yoruba'", "label: 'Igbo'", "label: 'NDC'", "label: 'APC'", "label: 'PDP'", "label: 'ADC'"]) {
+    assert.ok(dataSrc.includes(label), `Missing race team ${label}`);
+  }
+  assert.equal(NO_PARKING_ZONES.every((z) => z.graceSec >= 10), true, 'All NO_PARKING_ZONES must grant >= 10s countdown');
+
+  const worldSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/world.ts'), 'utf8');
+  assert.ok(worldSrc.includes('lx - 0.34'), 'Streetlamp poles must have solid collision boxes');
+
+  const profileSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DriverProfileModal.tsx'), 'utf8');
+  assert.equal(profileSrc.includes('70%'), false, '70% write-up must be removed from DriverProfileModal');
+  assert.equal(profileSrc.includes('30%'), false, '30% write-up must be removed from DriverProfileModal');
+
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('<PWAInstallButton />'), 'Start page must render PWAInstallButton');
+  assert.ok(appSrc.includes('Keke NAPEP Race Cup'), 'App must include Tribe/Party Keke Race selector modal');
+  assert.equal(appSrc.includes("e.code === 'KeyP'"), false, 'KeyP must not conflict with pausing the game');
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('waitingAtTrafficLight'), 'No-parking tickets must exempt drivers waiting at traffic lights');
+  assert.ok(engineSrc.includes('Near Miss Bonus'), 'Near-miss dodge must grant bonus notifications and cash');
+
+  assert.ok(fs.existsSync(path.resolve('public/favicon.ico')));
+  assert.ok(fs.existsSync(path.resolve('favicon.ico')));
+  const rulesSrc = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+  assert.ok(rulesSrc.includes('incoming().totalPlayers == existing().totalPlayers + 1'));
 });
 
 

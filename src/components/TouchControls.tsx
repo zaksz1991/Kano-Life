@@ -37,13 +37,13 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
     [onInput],
   );
 
-  const steerSize = large ? 'w-[62px] h-[62px] sm:w-16 sm:h-16' : 'w-[54px] h-[54px] sm:w-14 sm:h-14';
-  const pedalSize = large ? 'w-[56px] h-[56px] sm:w-16 sm:h-16' : 'w-[50px] h-[50px] sm:w-14 sm:h-14';
-  const driftSize = large ? 'w-[52px] h-[52px] sm:w-14 sm:h-14' : 'w-[46px] h-[46px] sm:w-12 sm:h-12';
-  const gasSize = large ? 'w-[66px] h-[76px] sm:w-[72px] sm:h-20' : 'w-[60px] h-[68px] sm:w-16 sm:h-[74px]';
-  const utilBtn = large ? 'h-11 px-3' : 'h-10 px-2.5';
+  const steerSize = large ? 'w-[54px] h-[54px] sm:w-16 sm:h-16' : 'w-[46px] h-[46px] sm:w-14 sm:h-14';
+  const pedalSize = large ? 'w-[48px] h-[48px] sm:w-16 sm:h-16' : 'w-[42px] h-[44px] sm:w-14 sm:h-14';
+  const driftSize = large ? 'w-[46px] h-[48px] sm:w-14 sm:h-14' : 'w-[40px] h-[44px] sm:w-12 sm:h-12';
+  const gasSize = large ? 'w-[58px] h-[62px] sm:w-[72px] sm:h-20' : 'w-[52px] h-[56px] sm:w-16 sm:h-[74px]';
+  const utilBtn = large ? 'h-9 px-2.5 sm:h-11 sm:px-3' : 'h-8 px-2 sm:h-10 sm:px-2.5';
   const baseBtn =
-    'flex flex-col items-center justify-center rounded-2xl border select-none touch-none shadow-lg transition-transform duration-75';
+    'flex flex-col items-center justify-center rounded-xl sm:rounded-2xl border select-none touch-none shadow-lg transition-transform duration-75';
 
   const captureHandlers = (
     key: BtnKey,
@@ -71,13 +71,13 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
     <div
       className="fixed left-0 right-0 bottom-0 flex items-end justify-between pointer-events-none z-20"
       style={{
-        paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
-        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.45rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.45rem, env(safe-area-inset-right))',
+        paddingBottom: 'max(0.4rem, env(safe-area-inset-bottom))',
       }}
     >
       {/* Left Thumb: Multi-touch safe Steering with active highlight */}
-      <div className="flex items-center gap-2 sm:gap-2.5 pointer-events-auto">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 pointer-events-auto">
         <button
           type="button"
           aria-label="Steer Left"
@@ -88,7 +88,7 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
           }`}
           {...captureHandlers('left', { steer: 1 }, { steer: 0 })}
         >
-          <ArrowLeft className={large ? 'w-7 h-7' : 'w-6 h-6'} />
+          <ArrowLeft className={large ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-5 h-5 sm:w-6 sm:h-6'} />
         </button>
         <button
           type="button"
@@ -100,13 +100,13 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
           }`}
           {...captureHandlers('right', { steer: -1 }, { steer: 0 })}
         >
-          <ArrowRight className={large ? 'w-7 h-7' : 'w-6 h-6'} />
+          <ArrowRight className={large ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-5 h-5 sm:w-6 sm:h-6'} />
         </button>
       </div>
 
       {/* Right Thumb: Compact utilities + Drift + Brake + Gas */}
-      <div className="flex flex-col items-end gap-2 pointer-events-auto">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             aria-label="Horn"
@@ -114,10 +114,10 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
               tapHaptic(14);
               onHorn();
             }}
-            className={`${utilBtn} flex items-center justify-center rounded-xl border border-[#f7f2e8]/25 bg-[#140e0a]/90 text-[#f7f2e8] active:bg-[#f59e0b] active:text-[#120d0a] shadow-lg gap-1 text-[11px] font-semibold select-none touch-none`}
+            className={`${utilBtn} flex items-center justify-center rounded-xl border border-[#f7f2e8]/25 bg-[#140e0a]/90 text-[#f7f2e8] active:bg-[#f59e0b] active:text-[#120d0a] shadow-lg gap-1 text-[10px] sm:text-[11px] font-semibold select-none touch-none`}
           >
-            <Volume2 className="w-4 h-4" />
-            <span className="hidden min-[400px]:inline">Horn</span>
+            <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="hidden min-[440px]:inline">Horn</span>
           </button>
           <button
             type="button"
@@ -126,14 +126,14 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
               tapHaptic(8);
               onCycleCamera();
             }}
-            className={`${utilBtn} flex items-center justify-center rounded-xl border border-[#f7f2e8]/25 bg-[#140e0a]/90 text-[#f7f2e8] active:bg-[#f59e0b] active:text-[#120d0a] shadow-lg gap-1 text-[11px] font-semibold select-none touch-none`}
+            className={`${utilBtn} flex items-center justify-center rounded-xl border border-[#f7f2e8]/25 bg-[#140e0a]/90 text-[#f7f2e8] active:bg-[#f59e0b] active:text-[#120d0a] shadow-lg gap-1 text-[10px] sm:text-[11px] font-semibold select-none touch-none`}
           >
-            <Camera className="w-4 h-4" />
-            <span className="hidden min-[400px]:inline">Cam</span>
+            <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="hidden min-[440px]:inline">Cam</span>
           </button>
         </div>
 
-        <div className="flex items-end gap-2 sm:gap-2.5">
+        <div className="flex items-end gap-1.5 sm:gap-2.5">
           <button
             type="button"
             aria-label="Drift"
@@ -144,8 +144,8 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
             }`}
             {...captureHandlers('drift', { drift: true }, { drift: false }, true)}
           >
-            <Flame className={large ? 'w-5 h-5' : 'w-4 h-4'} />
-            <span className="text-[8px] font-black uppercase leading-none mt-0.5 tracking-wide">Drift</span>
+            <Flame className={large ? 'w-4 h-4 sm:w-5 sm:h-5' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+            <span className="text-[7px] sm:text-[8px] font-black uppercase leading-none mt-0.5 tracking-wide">Drift</span>
           </button>
           <button
             type="button"
@@ -157,7 +157,7 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
             }`}
             {...captureHandlers('brake', { brake: 1 }, { brake: 0 })}
           >
-            <ChevronDown className={large ? 'w-7 h-7' : 'w-6 h-6'} />
+            <ChevronDown className={large ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-5 h-5 sm:w-6 sm:h-6'} />
           </button>
           <button
             type="button"
@@ -169,8 +169,8 @@ export function TouchControls({ large, onInput, onHorn, onCycleCamera }: TouchCo
             }`}
             {...captureHandlers('gas', { throttle: 1 }, { throttle: 0 })}
           >
-            <ArrowUp className={large ? 'w-8 h-8' : 'w-7 h-7'} />
-            <span className="text-[8px] font-black uppercase leading-none tracking-wide">Go</span>
+            <ArrowUp className={large ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-6 h-6 sm:w-7 sm:h-7'} />
+            <span className="text-[7px] sm:text-[8px] font-black uppercase leading-none tracking-wide">Go</span>
           </button>
         </div>
       </div>

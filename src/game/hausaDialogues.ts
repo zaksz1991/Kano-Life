@@ -4,12 +4,13 @@
  * Sample fares are fictional gameplay values, not verified real-world pricing.
  */
 
-export type HausaSpeakerRole = 'DRIVER' | 'PASSENGER' | 'PEDESTRIAN' | 'TRADER' | 'NARRATOR';
+export type HausaSpeakerRole = 'DRIVER' | 'PASSENGER' | 'PEDESTRIAN' | 'TRADER' | 'MECHANIC' | 'NARRATOR';
 
 export interface HausaLine {
   speaker: HausaSpeakerRole;
   hausa: string;
   english: string;
+  dialogueId?: string;
 }
 
 export interface HausaConversation {
@@ -35,6 +36,7 @@ export const SPEAKER_META: Record<
   PASSENGER: { label: 'Passenger', color: '#38bdf8', pitch: 1.12, rate: 0.98 },
   PEDESTRIAN: { label: 'Pedestrian', color: '#34d399', pitch: 1.06, rate: 0.95 },
   TRADER: { label: 'Market Seller', color: '#fb923c', pitch: 1.18, rate: 1.0 },
+  MECHANIC: { label: 'Mechanic', color: '#94a3b8', pitch: 0.92, rate: 0.94 },
   NARRATOR: { label: 'Kano Run', color: '#fde047', pitch: 0.88, rate: 0.92 },
 };
 
@@ -44,13 +46,13 @@ export const HAUSA_LOADING_CONVERSATIONS: HausaConversation[] = [
     category: 'Morning Hustle',
     title: 'Sabon Gari Morning Run',
     lines: [
-      { speaker: 'DRIVER', hausa: 'Sannu! Ina za ka?', english: 'Hello! Where are you going?' },
-      { speaker: 'PASSENGER', hausa: 'Zan je Sabon Gari.', english: "I'm going to Sabon Gari." },
-      { speaker: 'DRIVER', hausa: 'To, shiga mu tafi.', english: "Alright, get in. Let's go." },
-      { speaker: 'PEDESTRIAN', hausa: 'Dan Allah, ka yi a hankali!', english: 'Please, take it easy!' },
-      { speaker: 'DRIVER', hausa: 'To, na ji. Na gode!', english: 'Alright, I hear you. Thank you!' },
-      { speaker: 'DRIVER', hausa: 'Mu je neman na abinci!', english: "Let's go earn our daily bread!" },
-      { speaker: 'NARRATOR', hausa: 'KANO RUN! THE HUSTLE OF LIFE!', english: 'Kano Run! The Hustle of Life!' },
+      { speaker: 'DRIVER', hausa: 'Sannu! Ina za ka?', english: 'Hello! Where are you going?', dialogueId: 'drv_sannu_ina_za_ka' },
+      { speaker: 'PASSENGER', hausa: 'Zan je Sabon Gari.', english: "I'm going to Sabon Gari.", dialogueId: 'pax_sabon_gari' },
+      { speaker: 'DRIVER', hausa: 'To, shiga mu tafi.', english: "Alright, get in. Let's go.", dialogueId: 'drv_shiga_mu_tafi' },
+      { speaker: 'PEDESTRIAN', hausa: 'Dan Allah, ka yi a hankali!', english: 'Please, take it easy!', dialogueId: 'ped_yi_hankali' },
+      { speaker: 'DRIVER', hausa: 'To, na ji. Na gode!', english: 'Alright, I hear you. Thank you!', dialogueId: 'drv_na_ji_na_gode' },
+      { speaker: 'DRIVER', hausa: 'Mu je neman na abinci!', english: "Let's go earn our daily bread!", dialogueId: 'drv_neman_abinci' },
+      { speaker: 'NARRATOR', hausa: 'KANO RUN! THE HUSTLE OF LIFE!', english: 'Kano Run! The Hustle of Life!', dialogueId: 'nar_kano_run_intro' },
     ],
   },
   {
@@ -58,10 +60,10 @@ export const HAUSA_LOADING_CONVERSATIONS: HausaConversation[] = [
     category: 'Passenger Negotiation',
     title: 'Kurmi Market Fare',
     lines: [
-      { speaker: 'PASSENGER', hausa: 'Nawa ne kudin zuwa kasuwa?', english: 'How much is the fare to the market?' },
-      { speaker: 'DRIVER', hausa: 'Naira dari biyar.', english: 'Five hundred naira.' },
-      { speaker: 'PASSENGER', hausa: 'Dan Allah, ka rage.', english: 'Please, reduce the price.' },
-      { speaker: 'DRIVER', hausa: 'To, mu tafi.', english: "Alright, let's go." },
+      { speaker: 'PASSENGER', hausa: 'Nawa ne kudin zuwa kasuwa?', english: 'How much is the fare to the market?', dialogueId: 'pax_nawa_kasuwa' },
+      { speaker: 'DRIVER', hausa: 'Naira dari biyar.', english: 'Five hundred naira.', dialogueId: 'drv_dari_biyar' },
+      { speaker: 'PASSENGER', hausa: 'Dan Allah, ka rage.', english: 'Please, reduce the price.', dialogueId: 'pax_dan_allah_rage' },
+      { speaker: 'DRIVER', hausa: 'To, mu tafi.', english: "Alright, let's go.", dialogueId: 'drv_shiga_mu_tafi' },
     ],
   },
   {

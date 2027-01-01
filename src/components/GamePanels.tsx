@@ -62,7 +62,7 @@ import {
   repairVehicle,
 } from '../game/economy';
 import { getTranslations, LANGUAGE_LABELS } from '../game/i18n';
-import { speakHausaLine } from '../game/audio';
+import { hausaVoiceEngine } from '../game/hausaVoiceEngine';
 import {
   ActivePanel,
   CameraMode,
@@ -1008,6 +1008,34 @@ export function GamePanels({
 
                 {/* Top 3 High Score Podium (per selected tribe or Overall Naija) */}
                 <div className="space-y-2">
+                  {(() => {
+                    const myBest = save.bestRunScore || 0;
+                    const thirdScore = topTribeRows[2]?.bestScore ?? 0;
+                    const firstScore = topTribeRows[0]?.bestScore ?? 0;
+                    const gapToTop3 = thirdScore > 0 ? Math.max(0, thirdScore - myBest + 1) : 0;
+                    const gapToFirst = firstScore > 0 ? Math.max(0, firstScore - myBest + 1) : 0;
+                    const isLeader = firstScore > 0 && myBest >= firstScore;
+                    const isTop3 = topTribeRows.length < 3 || myBest >= thirdScore;
+                    return (
+                      <div className="px-3 py-2 rounded-xl bg-[#2a1b10] border border-[#fbbf24]/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-bold text-[#fde68a] shrink-0">Your Best:</span>
+                          <span className="font-mono-num font-black text-white">
+                            {myBest.toLocaleString()} pts
+                          </span>
+                        </div>
+                        <span className="font-semibold text-[#a7f3d0] text-[10.5px]">
+                          {firstScore === 0
+                            ? 'Post a score to claim #1!'
+                            : isLeader
+                              ? 'You hold the #1 target score!'
+                              : isTop3
+                                ? `${gapToFirst.toLocaleString()} pts behind #1`
+                                : `${gapToTop3.toLocaleString()} pts to crack Top 3`}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <div className="text-[11px] font-bold text-[#fde68a] uppercase tracking-wide">
                     {naijaTab === 'ALL'
                       ? 'Best 3 High Score Players — All Tribes'
@@ -1583,70 +1611,190 @@ export function GamePanels({
                 </div>
               </div>
 
+              <div>
+                <h3 className="text-sm font-semibold mb-2">Phone Display Orientation</h3>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { id: 'AUTO', label: 'Auto', desc: 'Follow phone' },
+                    { id: 'PORTRAIT', label: 'Portrait', desc: 'Vertical view' },
+                    { id: 'LANDSCAPE', label: 'Landscape', desc: 'Wide driving' },
+                  ] as const).map((opt) => {
+                    const active = (save.settings.displayOrientation || 'AUTO') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onMutate((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, displayOrientation: opt.id },
+                          }));
+                          try {
+                            const orient = screen.orientation as ScreenOrientation & {
+                              lock?: (o: string) => Promise<void>;
+                              unlock?: () => void;
+                            };
+                            if (opt.id === 'PORTRAIT') void orient.lock?.('portrait').catch(() => {});
+                            else if (opt.id === 'LANDSCAPE') void orient.lock?.('landscape').catch(() => {});
+                            else orient.unlock?.();
+                          } catch {
+                            // Browser orientation lock unavailable
+                          }
+                        }}
+                        className={`min-h-[48px] px-2 py-2 rounded-xl border text-center transition-colors ${
+                          active
+                            ? 'bg-[#f59e0b] text-[#120d0a] border-[#f59e0b]'
+                            : 'bg-[#201610] text-[#f7f2e8] border-[var(--border-hairline)] hover:bg-[#2a1d15]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.label}</div>
+                        <div className={`text-[10px] ${active ? 'text-[#120d0a]/80' : 'text-[#f7f2e8]/60'}`}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-[#f7f2e8]/55 mt-1.5">
+                  Uses device orientation lock when supported (best in fullscreen/PWA). Some mobile browsers require rotating your phone manually.
+                </p>
+              </div>
+
               {/* Audio */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block text-xs space-y-2 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-                  <div className="flex justify-between">
-                    <span>Master Volume</span>
-                    <span className="font-mono-num">{Math.round(save.settings.audioVolume * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={save.settings.audioVolume}
-                    onChange={(e) =>
-                      onMutate((prev) => ({
-                        ...prev,
-                        settings: { ...prev.settings, audioVolume: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-[#f59e0b]"
-                  />
-                </label>
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block text-xs space-y-1.5 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                    <div className="flex justify-between">
+                      <span>Master Volume</span>
+                      <span className="font-mono-num">{Math.round(save.settings.audioVolume * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={save.settings.audioVolume}
+                      onChange={(e) =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, audioVolume: Number(e.target.value), muteAll: false },
+                        }))
+                      }
+                      className="w-full accent-[#f59e0b]"
+                    />
+                  </label>
 
-                <label className="block text-xs space-y-2 p-3.5 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-                  <div className="flex justify-between">
-                    <span>City Ambience</span>
-                    <span className="font-mono-num">{Math.round(save.settings.ambientVolume * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={save.settings.ambientVolume}
-                    onChange={(e) =>
-                      onMutate((prev) => ({
-                        ...prev,
-                        settings: { ...prev.settings, ambientVolume: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-[#f59e0b]"
-                  />
-                </label>
+                  <label className="block text-xs space-y-1.5 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                    <div className="flex justify-between">
+                      <span>Voice Volume (Hausa)</span>
+                      <span className="font-mono-num">{Math.round((save.settings.voiceVolume ?? 0.9) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={save.settings.voiceVolume ?? 0.9}
+                      onChange={(e) =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, voiceVolume: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-full accent-[#10b981]"
+                    />
+                  </label>
 
-                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
-                  <div className="text-xs">
-                    <div className="font-semibold text-[#fdf8ef]">Hausa Street Voices &amp; Mute</div>
+                  <label className="block text-xs space-y-1.5 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                    <div className="flex justify-between">
+                      <span>Engine Volume</span>
+                      <span className="font-mono-num">{Math.round((save.settings.engineVolume ?? 0.75) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={save.settings.engineVolume ?? 0.75}
+                      onChange={(e) =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, engineVolume: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-full accent-[#f59e0b]"
+                    />
+                  </label>
+
+                  <label className="block text-xs space-y-1.5 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                    <div className="flex justify-between">
+                      <span>Environment / Ambience</span>
+                      <span className="font-mono-num">{Math.round(save.settings.ambientVolume * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={save.settings.ambientVolume}
+                      onChange={(e) =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, ambientVolume: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-full accent-[#f59e0b]"
+                    />
+                  </label>
+
+                  <label className="block text-xs space-y-1.5 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)] sm:col-span-2">
+                    <div className="flex justify-between">
+                      <span>Radio Volume</span>
+                      <span className="font-mono-num">{Math.round((save.settings.radioVolume ?? 0.7) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={save.settings.radioVolume ?? 0.7}
+                      onChange={(e) =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, radioVolume: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-full accent-[#38bdf8]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#201610] border border-[var(--border-hairline)]">
+                  <div className="text-xs min-w-0">
+                    <div className="font-semibold text-[#fdf8ef]">Hausa Voice Acting &amp; Subtitles</div>
                     <div className="text-[10px] text-[#f7f2e8]/62">
-                      Distinct Driver, Passenger &amp; Market Seller voices
+                      Prerecorded audio only (robotic TTS disabled). Missing clips play as subtitles.
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
-                        speakHausaLine('Sannu! Ina za ka? Mu je neman na abinci!', {
-                          pitch: 0.98,
-                          rate: 1.0,
-                          volume: Math.max(0.25, save.settings.audioVolume || 0.8),
-                        })
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            subtitlesEnabled: !(prev.settings.subtitlesEnabled ?? true),
+                          },
+                        }))
                       }
-                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#10b981] text-[#052e16] hover:bg-[#34d399]"
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
+                        (save.settings.subtitlesEnabled ?? true)
+                          ? 'bg-[#38bdf8]/20 text-[#bae6fd] border-[#38bdf8]/50'
+                          : 'border-[var(--border-hairline)] text-[#f7f2e8]/60'
+                      }`}
                     >
-                      Test Hausa Voice
+                      Subtitles {(save.settings.subtitlesEnabled ?? true) ? 'On' : 'Off'}
                     </button>
                     <button
                       type="button"
@@ -1655,13 +1803,42 @@ export function GamePanels({
                           ...prev,
                           settings: {
                             ...prev.settings,
-                            audioVolume: prev.settings.audioVolume > 0 ? 0 : 0.72,
+                            hausaDialogueEnabled: !(prev.settings.hausaDialogueEnabled ?? true),
                           },
                         }))
                       }
-                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold border border-[var(--border-hairline)] text-[#fde68a] hover:bg-white/10"
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
+                        (save.settings.hausaDialogueEnabled ?? true)
+                          ? 'bg-[#10b981]/20 text-[#a7f3d0] border-[#10b981]/50'
+                          : 'border-[var(--border-hairline)] text-[#f7f2e8]/60'
+                      }`}
                     >
-                      {save.settings.audioVolume > 0 ? 'Mute All' : 'Unmute'}
+                      Dialogue {(save.settings.hausaDialogueEnabled ?? true) ? 'On' : 'Off'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hausaVoiceEngine.unlock();
+                        hausaVoiceEngine.playById('drv_sannu_ina_za_ka');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#10b981] text-[#052e16] hover:bg-[#34d399]"
+                    >
+                      Test Clip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onMutate((prev) => ({
+                          ...prev,
+                          settings: {
+                            ...prev.settings,
+                            muteAll: !(prev.settings.muteAll ?? false),
+                          },
+                        }))
+                      }
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[var(--border-hairline)] text-[#fde68a] hover:bg-white/10"
+                    >
+                      {(save.settings.muteAll ?? false) ? 'Unmute' : 'Mute All'}
                     </button>
                   </div>
                 </div>

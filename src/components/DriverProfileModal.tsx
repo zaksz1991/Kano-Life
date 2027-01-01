@@ -184,9 +184,8 @@ export function DriverProfileModal({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="block text-xs font-semibold text-[#fde68a]">
-              Driver Avatar (Male 70% · Female 30%)
+              Driver Avatar
             </span>
-            <span className="text-[10px] text-[#f7f2e8]/65">7 Male · 3 Female</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {DRIVER_AVATARS.map((av) => {

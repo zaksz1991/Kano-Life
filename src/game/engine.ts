@@ -15,6 +15,7 @@ import {
   KANO_TOP_MARKETS,
   KAROTA_TRAFFIC_POSTS,
   KEKE_QUEUE_STOPS,
+  KEKE_RACE_TEAMS,
   LOCAL_AREA_BOUNDS,
   MARKET_CHECKPOINTS,
   MUHIYI_PATROL_ROUTES,
@@ -87,6 +88,7 @@ import {
   LifeScenario,
   MinimapEntity,
   PassengerJob,
+  RaceBracket,
   RoadTrafficMode,
   ScenarioChoice,
   TimeOfDayMode,
@@ -405,6 +407,31 @@ export class KanoRunEngine implements GameEngineHandle {
   private activeTickets: EnforcementTicket[] = [];
   private arrestState: ArrestState | null = null;
   private nextTicketSeq = 1;
+  private roadArtifactsGroup: THREE.Group | null = null;
+  private roadArtifacts: Array<{
+    kind: 'SHIELD' | 'TURBO' | 'GEM' | 'FUEL' | 'ARMOR' | 'ARTIFACT';
+    x: number;
+    z: number;
+    baseY: number;
+    phase: number;
+    respawnTimer: number;
+    group: THREE.Group;
+  }> = [];
+  private shieldTimer = 0;
+  private turboTimer = 0;
+  private gemsCollected = 0;
+  private nearMissCount = 0;
+  private nearMissCooldown = 0;
+  private karotaFight: null | {
+    officerName: string;
+    driverGrip: number;
+    officerHp: number;
+    playerStamina: number;
+    cooldown: number;
+    officerRef: KarotaPostAgent | null;
+  } = null;
+  private karotaFightCooldown = 0;
+  private canFightKarota = false;
   private dropoffSign: THREE.Sprite | null = null;
   private cullTrafficDist = 230;
   private cullPedDist = 155;
@@ -450,7 +477,16 @@ export class KanoRunEngine implements GameEngineHandle {
   private driverFootHeading = 0;
   private driverWalkPhase = 0;
   private driverOnFootGroup: THREE.Group | null = null;
+  private driverOnFootMixer: THREE.AnimationMixer | null = null;
   private driverOnFootAvatarKey = '';
+  private parkedKekeBeacon: THREE.Group | null = null;
+  private pendingEtiquetteAction: null | {
+    actionLabel: string;
+    run: () => void;
+  } = null;
+  private pendingEtiquettePrompt: HudSnapshot['pendingEtiquettePrompt'] = null;
+  private alertedPrayerKeys = new Set<string>();
+  private prayerAlert: HudSnapshot['prayerAlert'] = null;
   private nearLifePlace: LifePlace | null = null;
   private nearNpcTalk: { name: string; dist: number } | null = null;
   private opinionTopicCursor = 0;
@@ -557,6 +593,8 @@ export class KanoRunEngine implements GameEngineHandle {
   private raceCountdown = 0;
   private raceRivalName = '';
   private raceRivalGapM = 0;
+  private activeRaceBracket: RaceBracket = 'TRIBE';
+  private activeRaceTeamId = 'tribe-hausa';
   private raceRivals: Array<{
     name: string;
     group: THREE.Group;
@@ -860,6 +898,14 @@ export class KanoRunEngine implements GameEngineHandle {
       this.save.settings.audioEnabled,
       this.save.settings.audioVolume,
       this.save.settings.ambientVolume,
+      {
+        voiceVolume: this.save.settings.voiceVolume,
+        engineVolume: this.save.settings.engineVolume,
+        radioVolume: this.save.settings.radioVolume,
+        subtitlesEnabled: this.save.settings.subtitlesEnabled,
+        hausaDialogueEnabled: this.save.settings.hausaDialogueEnabled,
+        muteAll: this.save.settings.muteAll,
+      },
     );
 
     // Boot real GLB assets asynchronously while showing live atmospheric sky
@@ -909,6 +955,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.spawnPotholeHazards(20);
       this.spawnEnvironmentDust(lightDevice ? 160 : 280);
       this.ensurePickups(42);
+      this.spawnRoadArtifacts();
 
       if (!this.isSoftwareGl && !this.isMobileDevice) {
         this.renderer.compile(this.scene, this.camera);
@@ -1006,11 +1053,11 @@ export class KanoRunEngine implements GameEngineHandle {
     canvas.height = 280;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#090d16';
+      ctx.fillStyle = bgHex || '#090d16';
       ctx.beginPath();
       ctx.roundRect(12, 12, 816, 256, 30);
       ctx.fill();
-      ctx.lineWidth = 12;
+      ctx.lineWidth = 14;
       ctx.strokeStyle = accentHex;
       ctx.stroke();
 
@@ -1056,7 +1103,12 @@ export class KanoRunEngine implements GameEngineHandle {
     shirtHex: number,
     pantsHex: number,
   ): THREE.Group | null {
-    const cloned = this.assets.clone('man-suit');
+    const cloned =
+      this.assets.clone('man-suit') ||
+      this.assets.clone('hausa-man') ||
+      this.assets.clone('man-casual') ||
+      this.assets.clone('man-long-sleeves') ||
+      this.assets.clone('bald-man');
     if (!cloned) return null;
 
     const g = cloned.group;
@@ -1296,24 +1348,26 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private addDropoffBeaconForJob(job: PassengerJob): void {
-    const b = this.createBeacon(job.isLapping ? 0x38bdf8 : 0x10b981, 5.1, 42);
+    const b = this.createBeacon(job.isLapping ? 0x38bdf8 : 0x22c55e, 5.4, 48);
     const sign = this.createRoadSignSprite(
-      `AKWAI · DROP-OFF`,
+      `DROP-OFF · GREEN`,
       job.destinationName,
       `${job.passengerName} · ${job.seatLabel || 'Seat'} · ₦${job.baseFare}`,
-      job.isLapping ? '#38bdf8' : '#10b981',
+      job.isLapping ? '#38bdf8' : '#22c55e',
       '#052e16',
     );
     const sm = sign.material as THREE.SpriteMaterial;
     sm.depthTest = false;
     sm.toneMapped = false;
-    sign.renderOrder = 7;
-    sign.scale.set(6.4, 2.13, 1);
-    sign.position.set(0, 8.4, 0);
+    sign.renderOrder = 9;
+    sign.scale.set(7.8, 2.6, 1);
+    sign.position.set(0, 9.2, 0);
     b.add(sign);
     b.position.set(job.destX, 0, job.destZ);
     this.scene.add(b);
     this.dropoffBeacons.set(job.id, b);
+    this.dropoffBeacon.position.set(job.destX, 0, job.destZ);
+    this.dropoffBeacon.visible = true;
   }
 
   private removeDropoffBeaconForJob(jobId: number): void {
@@ -1378,6 +1432,14 @@ export class KanoRunEngine implements GameEngineHandle {
       newSave.settings.audioEnabled,
       newSave.settings.audioVolume,
       newSave.settings.ambientVolume,
+      {
+        voiceVolume: newSave.settings.voiceVolume,
+        engineVolume: newSave.settings.engineVolume,
+        radioVolume: newSave.settings.radioVolume,
+        subtitlesEnabled: newSave.settings.subtitlesEnabled,
+        hausaDialogueEnabled: newSave.settings.hausaDialogueEnabled,
+        muteAll: newSave.settings.muteAll,
+      },
     );
 
     if (prevGfx !== newSave.settings.graphics) {
@@ -1788,32 +1850,67 @@ export class KanoRunEngine implements GameEngineHandle {
     this.ghostGroup.rotation.y = a.h + dh * alpha;
   }
 
+  private createTeamLabelSprite(text: string, bgHex: string, fgHex = '#ffffff'): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 72;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = bgHex;
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 240, 56, 16);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.fillStyle = fgHex;
+      ctx.font = '900 32px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text.toUpperCase(), 128, 37);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(2.9, 0.82, 1);
+    sprite.position.set(0, 2.75, 0);
+    sprite.renderOrder = 20;
+    return sprite;
+  }
+
   private spawnRaceRivals(): void {
     this.clearRaceRivals();
-    const specs = [
-      { name: 'Dan-Kano #2', key: 'keke-5', hex: 0x10b981, canopy: 0xfef3c7, offsetX: -2.8, startZ: 17.5, lane: -2.4, baseSpeed: 15.8 },
-      { name: 'Sabon Flash #3', key: 'keke-3', hex: 0x3b82f6, canopy: 0xe0f2fe, offsetX: 2.8, startZ: 16.0, lane: 2.3, baseSpeed: 16.5 },
-      { name: 'Zoo Turbo #4', key: 'keke-4', hex: 0xef4444, canopy: 0xfee2e2, offsetX: -1.4, startZ: 21.0, lane: -0.2, baseSpeed: 17.2 },
+    const bracketTeams = KEKE_RACE_TEAMS.filter((t) => t.bracket === this.activeRaceBracket);
+    const rivalTeams = bracketTeams.filter((t) => t.id !== this.activeRaceTeamId);
+    const glbKeys = ['keke-5', 'keke-3', 'keke-4'];
+    const gridSlots = [
+      { offsetX: -2.8, startZ: 17.5, lane: -2.4, baseSpeed: 15.8 },
+      { offsetX: 2.8, startZ: 16.0, lane: 2.3, baseSpeed: 16.5 },
+      { offsetX: -1.4, startZ: 21.0, lane: -0.2, baseSpeed: 17.1 },
     ];
-    specs.forEach((sp, i) => {
+    rivalTeams.forEach((team, i) => {
+      const slot = gridSlots[i % gridSlots.length];
       const holder = new THREE.Group();
-      const glb = this.assets.clone(sp.key);
+      const glb = this.assets.clone(glbKeys[i % glbKeys.length]);
       if (glb) {
-        applyKekePaintToGlb(glb.group, `#${sp.hex.toString(16).padStart(6, '0')}`, `#${sp.canopy.toString(16).padStart(6, '0')}`);
+        applyKekePaintToGlb(glb.group, team.bodyHex, team.canopyHex);
         holder.add(glb.group);
       } else {
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(1.35, 1.15, 2.3),
-          new THREE.MeshStandardMaterial({ color: sp.hex, roughness: 0.42, metalness: 0.2 }),
+          new THREE.MeshStandardMaterial({ color: new THREE.Color(team.bodyHex), roughness: 0.42, metalness: 0.2 }),
         );
         body.position.y = 0.78;
         const roof = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 0.22, 2.05),
-          new THREE.MeshStandardMaterial({ color: sp.canopy, roughness: 0.65 }),
+          new THREE.MeshStandardMaterial({ color: new THREE.Color(team.canopyHex), roughness: 0.65 }),
         );
         roof.position.y = 1.5;
         holder.add(body, roof);
       }
+      const badge = this.createTeamLabelSprite(team.label, team.bodyHex, '#ffffff');
+      holder.add(badge);
       if (this.sharedShadowMat) {
         const sh = new THREE.Mesh(this.sharedShadowGeo, this.sharedShadowMat);
         sh.rotation.x = -Math.PI / 2;
@@ -1821,17 +1918,17 @@ export class KanoRunEngine implements GameEngineHandle {
         sh.scale.set(2.0, 3.0, 1);
         holder.add(sh);
       }
-      holder.position.set(sp.offsetX, 0.02, sp.startZ);
+      holder.position.set(slot.offsetX, 0.02, slot.startZ);
       this.scene.add(holder);
       this.raceRivals.push({
-        name: sp.name,
+        name: team.label,
         group: holder,
-        x: sp.offsetX,
-        z: sp.startZ,
+        x: slot.offsetX,
+        z: slot.startZ,
         heading: 0,
         speed: 0,
-        baseSpeed: sp.baseSpeed,
-        laneOffset: sp.lane,
+        baseSpeed: slot.baseSpeed,
+        laneOffset: slot.lane,
         cpIndex: 0,
         cpHit: 0,
         phase: i * 1.9,
@@ -2297,10 +2394,24 @@ export class KanoRunEngine implements GameEngineHandle {
     });
   }
 
-  public startMode(modeId: GameModeId, options?: { routeId?: string; chapterId?: string }): void {
+  public startMode(
+    modeId: GameModeId,
+    options?: { routeId?: string; chapterId?: string; raceBracket?: RaceBracket; raceTeam?: string },
+  ): void {
     const mode = GAME_MODES.find((m) => m.id === modeId) || GAME_MODES[0];
     this.activeModeId = mode.id;
     this.activeChapterId = options?.chapterId ?? null;
+    if (options?.raceBracket) this.activeRaceBracket = options.raceBracket;
+    if (options?.raceTeam) this.activeRaceTeamId = options.raceTeam;
+    if (mode.id === 'KEKE_RACE') {
+      const valid = KEKE_RACE_TEAMS.find(
+        (t) => t.id === this.activeRaceTeamId && t.bracket === this.activeRaceBracket,
+      );
+      if (!valid) {
+        const fallback = KEKE_RACE_TEAMS.find((t) => t.bracket === this.activeRaceBracket) || KEKE_RACE_TEAMS[0];
+        this.activeRaceTeamId = fallback.id;
+      }
+    }
     this.routeFareMultiplier = mode.fareMultiplier;
     this.routeLabel = mode.name;
     this.modeTimeRemaining = mode.timeLimitSec;
@@ -2310,6 +2421,12 @@ export class KanoRunEngine implements GameEngineHandle {
     this.runDistanceKm = 0;
     this.runCombo = 0;
     this.potholesHit = 0;
+    this.shieldTimer = 0;
+    this.turboTimer = 0;
+    this.nearMissCount = 0;
+    this.nearMissCooldown = 0;
+    this.karotaFight = null;
+    this.karotaFightCooldown = 0;
     this.gameOver = null;
     this.arrestState = null;
     this.activeTickets = [];
@@ -2343,14 +2460,21 @@ export class KanoRunEngine implements GameEngineHandle {
 
     this.raceCheckpointIndex = 0;
     this.raceCheckpointsHit = 0;
-    this.racePosition = isGateMode ? 4 : 1;
+    this.racePosition = mode.id === 'KEKE_RACE' ? (this.activeRaceBracket === 'TRIBE' ? 3 : 4) : 1;
     this.raceCountdown = mode.id === 'KEKE_RACE' ? 3.2 : 0;
     this.nextRaceGateDist = 0;
     this.activeStreetStop = null;
     if (isGateMode) {
       this.positionRaceGate();
-      if (mode.id === 'KEKE_RACE') this.spawnRaceRivals();
-      else this.clearRaceRivals();
+      if (mode.id === 'KEKE_RACE') {
+        this.spawnRaceRivals();
+        const myTeam = KEKE_RACE_TEAMS.find((t) => t.id === this.activeRaceTeamId);
+        if (myTeam && this.keke) {
+          applyKekePaintToGlb(this.keke.root, myTeam.bodyHex, myTeam.canopyHex);
+        }
+      } else {
+        this.clearRaceRivals();
+      }
     } else {
       this.raceGateGroup.visible = false;
       this.clearRaceRivals();
@@ -2407,15 +2531,25 @@ export class KanoRunEngine implements GameEngineHandle {
     if (this.driverOnFootGroup) {
       this.scene.remove(this.driverOnFootGroup);
       this.driverOnFootGroup = null;
+      this.driverOnFootMixer = null;
     }
     const cloned =
       this.assets.clone(desiredKey) ||
       this.assets.clone('hausa-man') ||
+      this.assets.clone('female') ||
       this.assets.clone('hausa-flagging');
     const holder = new THREE.Group();
     if (cloned) {
       this.tintCharacterClone(cloned.group, desiredKey, 7);
       holder.add(cloned.group);
+      if (cloned.animations.length > 0) {
+        this.driverOnFootMixer = new THREE.AnimationMixer(cloned.group);
+        const walkClip =
+          cloned.animations.find((c) => /walk|run|move|take/i.test(c.name)) || cloned.animations[0];
+        const act = this.driverOnFootMixer.clipAction(walkClip);
+        act.play();
+        act.paused = true;
+      }
     } else {
       const fallback = buildKanoCharacter('hausa-man', 0xf5f0e6, 0x065f46);
       holder.add(fallback.group);
@@ -2425,6 +2559,82 @@ export class KanoRunEngine implements GameEngineHandle {
     this.driverOnFootGroup = holder;
     this.driverOnFootAvatarKey = desiredKey;
     return holder;
+  }
+
+  private ensureParkedKekeBeacon(): THREE.Group {
+    if (this.parkedKekeBeacon) return this.parkedKekeBeacon;
+    const beacon = this.createBeacon(0x38bdf8, 3.8, 34);
+    const label = this.createRoadSignSprite(
+      'YOUR KEKE',
+      'PARKED HERE',
+      'Walk back & press F to drive',
+      '#38bdf8',
+      '#082f49',
+    );
+    const sm = label.material as THREE.SpriteMaterial;
+    sm.depthTest = false;
+    sm.toneMapped = false;
+    label.renderOrder = 12;
+    label.scale.set(6.8, 2.25, 1);
+    label.position.set(0, 6.2, 0);
+    beacon.add(label);
+    beacon.visible = false;
+    this.scene.add(beacon);
+    this.parkedKekeBeacon = beacon;
+    return beacon;
+  }
+
+  public returnToKeke(): void {
+    if (!this.onFoot) return;
+    this.onFoot = false;
+    if (this.driverOnFootGroup) this.driverOnFootGroup.visible = false;
+    if (this.parkedKekeBeacon) this.parkedKekeBeacon.visible = false;
+    if (this.kekeSeatedDriver) this.kekeSeatedDriver.visible = true;
+    this.pushNotification('Back in Your Keke', 'Ready to roll across Kano!', 'positive');
+    this.emitHud();
+  }
+
+  public resolveEtiquetteChoice(apologized: boolean): void {
+    const pending = this.pendingEtiquetteAction;
+    this.pendingEtiquetteAction = null;
+    this.pendingEtiquettePrompt = null;
+    if (!pending) return;
+    if (apologized) {
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        communityRespect: Math.min(100, prev.communityRespect + 2),
+        mood: Math.min(100, prev.mood + 3),
+      }));
+      this.pushNotification(
+        'Polite Driver!',
+        `"Dan Allah ku yi hakuri, zan sayi abu kadan." — Passengers smiled & agreed!`,
+        'positive',
+      );
+    } else {
+      this.onboardJobs.forEach((j) => {
+        j.rideQuality = Math.max(25, j.rideQuality - 14);
+        j.patience = Math.max(10, j.patience - 18);
+      });
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        mood: Math.max(0, prev.mood - 6),
+        communityRespect: Math.max(0, prev.communityRespect - 2),
+      }));
+      const lead = this.onboardJobs[0]?.passengerName || 'Passenger';
+      this.setStreetChatter('HOLLER', lead, 'Haba! You stopped without asking us first!', 5.0);
+      this.pushNotification(
+        'Passengers Complained!',
+        `Next time excuse yourself before buying while riders are onboard! (-14% ride quality)`,
+        'warning',
+      );
+    }
+    pending.run();
+    this.emitHud();
+  }
+
+  public dismissPrayerAlert(): void {
+    this.prayerAlert = null;
+    this.emitHud();
   }
 
   private startDriverWalkInIntro(): void {
@@ -2486,15 +2696,19 @@ export class KanoRunEngine implements GameEngineHandle {
         mesh.position.set(this.driverFootX, this.py, this.driverFootZ);
         mesh.rotation.y = this.driverFootHeading;
       }
-      this.pushNotification('On Foot', 'Walk to Mosque, Church, Shops or chat with people! Press F to enter Keke.', 'positive');
+      const kb = this.ensureParkedKekeBeacon();
+      kb.position.set(this.px, this.py, this.pz);
+      kb.visible = true;
+      this.pushNotification('On Foot', 'Use Walk controls to enter Mosque, Shops & talk! Follow the cyan beacon back to your Keke.', 'positive');
     } else {
       const dist = Math.hypot(this.driverFootX - this.px, this.driverFootZ - this.pz);
-      if (dist > 6.5) {
-        this.pushNotification('Walk Closer', 'Return beside your parked Keke to hop back in.', 'info');
+      if (dist > 8.5) {
+        this.pushNotification('Walk Closer', `Your Keke is ${Math.round(dist)}m away — follow the cyan beacon or tap Return.`, 'info');
         return;
       }
       this.onFoot = false;
       if (this.driverOnFootGroup) this.driverOnFootGroup.visible = false;
+      if (this.parkedKekeBeacon) this.parkedKekeBeacon.visible = false;
       if (this.kekeSeatedDriver) this.kekeSeatedDriver.visible = true;
       this.pushNotification('Back in Driver Seat', 'Ready to roll across Kano!', 'positive');
     }
@@ -2540,7 +2754,7 @@ export class KanoRunEngine implements GameEngineHandle {
     }
     this.callbacks.onSaveMutate((prev) => ({
       ...prev,
-      cash: Math.max(0, prev.cash - action.cost),
+      cash: Math.max(0, prev.cash - action.cost + (action.cashEarned ?? 0)),
       dayNumber: action.wakeMorning ? prev.dayNumber + 1 : prev.dayNumber,
       energy: this.energyLocal,
       hunger: Math.max(0, Math.min(100, (prev.hunger ?? 88) + action.hungerGain)),
@@ -2550,6 +2764,7 @@ export class KanoRunEngine implements GameEngineHandle {
       happiness: Math.max(0, Math.min(100, (prev.happiness ?? prev.mood ?? 80) + action.happinessGain)),
       mood: Math.max(0, Math.min(100, (prev.mood ?? 70) + Math.round(action.happinessGain * 0.7))),
       communityRespect: Math.max(0, Math.min(100, (prev.communityRespect ?? 50) + action.respectGain)),
+      reputation: Math.min(5, Number((prev.reputation + (action.karmaGain ?? 0) * 0.015).toFixed(2))),
       socialMeters: prev.socialMeters
         ? {
             ...prev.socialMeters,
@@ -2574,19 +2789,32 @@ export class KanoRunEngine implements GameEngineHandle {
       this.pushNotification('Insufficient Cash', `Need ₦${item.price.toLocaleString()} for ${item.name}.`, 'warning');
       return;
     }
-    this.energyLocal = Math.min(100, this.energyLocal + item.energyGain);
-    if (item.healthGain) this.healthLocal = Math.min(100, this.healthLocal + item.healthGain);
-    this.callbacks.onSaveMutate((prev) => ({
-      ...prev,
-      cash: Math.max(0, prev.cash - item.price),
-      energy: this.energyLocal,
-      health: this.healthLocal,
-      mood: Math.min(100, (prev.mood ?? 70) + item.moodGain),
-      reputation: Math.min(5, Number((prev.reputation + item.respectGain * 0.015).toFixed(2))),
-    }));
-    this.audio.playPickup();
-    this.pushNotification(`Bought ${item.name}`, `+${item.energyGain}E · +${item.respectGain} Respect`, 'positive');
-    this.emitHud();
+    const execBuy = () => {
+      this.energyLocal = Math.min(100, this.energyLocal + item.energyGain);
+      if (item.healthGain) this.healthLocal = Math.min(100, this.healthLocal + item.healthGain);
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        cash: Math.max(0, prev.cash - item.price),
+        energy: this.energyLocal,
+        health: this.healthLocal,
+        mood: Math.min(100, (prev.mood ?? 70) + item.moodGain),
+        reputation: Math.min(5, Number((prev.reputation + item.respectGain * 0.015).toFixed(2))),
+      }));
+      this.audio.playPickup();
+      this.pushNotification(`Bought ${item.name}`, `+${item.energyGain}E · +${item.respectGain} Respect`, 'positive');
+      this.emitHud();
+    };
+    if (this.onboardJobs.length > 0 && !this.pendingEtiquetteAction) {
+      this.pendingEtiquetteAction = { actionLabel: item.name, run: execBuy };
+      this.pendingEtiquettePrompt = {
+        actionLabel: `Buy ${item.name}`,
+        passengerCount: this.onboardJobs.length,
+        leadPassenger: this.onboardJobs[0].passengerName,
+      };
+      this.emitHud();
+      return;
+    }
+    execBuy();
   }
 
   public answerOpinion(opt: OpinionOption): void {
@@ -2912,16 +3140,29 @@ export class KanoRunEngine implements GameEngineHandle {
         this.pushNotification('Not Enough Cash', `Need ₦${food.cost} for ${food.label}. Try POS/ATM.`, 'warning');
         return;
       }
-      this.energyLocal = Math.min(100, this.energyLocal + food.energy);
-      this.callbacks.onSaveMutate((prev) => ({
-        ...prev,
-        cash: Math.max(0, prev.cash - food.cost),
-        energy: this.energyLocal,
-        mood: Math.min(100, prev.mood + food.mood),
-      }));
-      this.audio.playCash();
-      this.pushNotification('Well Fed!', `${food.label} · Energy ${Math.round(this.energyLocal)}%.`, 'positive');
-      this.emitHud();
+      const execFood = () => {
+        this.energyLocal = Math.min(100, this.energyLocal + food.energy);
+        this.callbacks.onSaveMutate((prev) => ({
+          ...prev,
+          cash: Math.max(0, prev.cash - food.cost),
+          energy: this.energyLocal,
+          mood: Math.min(100, prev.mood + food.mood),
+        }));
+        this.audio.playCash();
+        this.pushNotification('Well Fed!', `${food.label} · Energy ${Math.round(this.energyLocal)}%.`, 'positive');
+        this.emitHud();
+      };
+      if (this.onboardJobs.length > 0 && !this.pendingEtiquetteAction) {
+        this.pendingEtiquetteAction = { actionLabel: food.label, run: execFood };
+        this.pendingEtiquettePrompt = {
+          actionLabel: `Stop for ${food.label}`,
+          passengerCount: this.onboardJobs.length,
+          leadPassenger: this.onboardJobs[0].passengerName,
+        };
+        this.emitHud();
+        return;
+      }
+      execFood();
       return;
     }
 
@@ -2932,13 +3173,26 @@ export class KanoRunEngine implements GameEngineHandle {
         this.pushNotification('Not Enough Cash', 'Need ₦650 for Gala & Malt.', 'warning');
         return;
       }
-      this.energyLocal = Math.min(100, this.energyLocal + 35);
-      mutateBankAndCash(cash - cost, bankBal, {
-        energy: this.energyLocal,
-        mood: Math.min(100, this.save.mood + 14),
-      });
-      this.audio.playPickup();
-      this.pushNotification('Shop Bought!', `Gala & Malt · Energy ${Math.round(this.energyLocal)}%.`, 'positive');
+      const execSnack = () => {
+        this.energyLocal = Math.min(100, this.energyLocal + 35);
+        mutateBankAndCash(cash - cost, bankBal, {
+          energy: this.energyLocal,
+          mood: Math.min(100, this.save.mood + 14),
+        });
+        this.audio.playPickup();
+        this.pushNotification('Shop Bought!', `Gala & Malt · Energy ${Math.round(this.energyLocal)}%.`, 'positive');
+      };
+      if (this.onboardJobs.length > 0 && !this.pendingEtiquetteAction) {
+        this.pendingEtiquetteAction = { actionLabel: 'Gala & Malt', run: execSnack };
+        this.pendingEtiquettePrompt = {
+          actionLabel: 'Buy Gala & Malt at Provision Shop',
+          passengerCount: this.onboardJobs.length,
+          leadPassenger: this.onboardJobs[0].passengerName,
+        };
+        this.emitHud();
+        return;
+      }
+      execSnack();
       this.emitHud();
       return;
     }
@@ -3151,6 +3405,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.callbacks.onSaveMutate((prev) => settleKarotaArrest(prev, penalty).save);
     }
     this.arrestState = null;
+    this.karotaFight = null;
     this.activeTickets = [];
     this.redLightCooldown = 8;
     this.noParkingCooldown = 12;
@@ -3163,6 +3418,187 @@ export class KanoRunEngine implements GameEngineHandle {
       'positive',
     );
     this.emitHud();
+  }
+
+  public startKarotaFight(): void {
+    if (this.screen !== 'PLAYING' || this.arrestState || this.karotaFight) return;
+    if (this.karotaFightCooldown > 0) {
+      this.pushNotification('Ease Off!', 'KAROTA squad is watching — wait a moment first.', 'info');
+      return;
+    }
+    // Step out of the Keke automatically so the driver physically confronts KAROTA face-to-face!
+    if (!this.onFoot) {
+      this.speed = 0;
+      this.lateralVel = 0;
+      this.toggleOnFoot();
+    }
+    const px = this.driverFootX;
+    const pz = this.driverFootZ;
+    let nearest: KarotaPostAgent | null = null;
+    let bestD = 32;
+    for (const kp of this.karotaPosts) {
+      const d = Math.hypot(px - kp.x, pz - kp.z);
+      if (d < bestD) {
+        bestD = d;
+        nearest = kp;
+      }
+    }
+    // Turn driver toward nearest officer (or forward along street)
+    if (nearest) {
+      this.driverFootHeading = Math.atan2(nearest.x - px, nearest.z - pz);
+    }
+    this.speed = 0;
+    this.lateralVel = 0;
+    this.karotaFight = {
+      officerName: nearest?.isMarketOfficer ? 'KAROTA Checkpoint Officer' : 'KAROTA Patrol Officer',
+      driverGrip: 52,
+      officerHp: 100,
+      playerStamina: 100,
+      cooldown: 0,
+      officerRef: nearest,
+    };
+    this.audio.playWhistle();
+    this.pushNotification(
+      'KAROTA Confrontation!',
+      'Tap PUNCH (or press P) to fight off the officer!',
+      'warning',
+    );
+    this.emitHud();
+  }
+
+  public punchKarota(): void {
+    if (this.screen !== 'PLAYING' || this.arrestState) return;
+    if (!this.karotaFight) {
+      this.startKarotaFight();
+      return;
+    }
+    const f = this.karotaFight;
+    if (f.cooldown > 0 || f.playerStamina < 10) return;
+    f.cooldown = 0.22;
+    f.playerStamina = Math.max(0, f.playerStamina - 12);
+    f.driverGrip = Math.min(100, f.driverGrip + 18);
+    f.officerHp = Math.max(0, f.officerHp - 22);
+    this.shakeTime = 0.14;
+    this.shakeMag = 0.2;
+    this.audio.playPunchImpact(f.officerHp <= 25);
+    const originX = this.onFoot ? this.driverFootX : this.px;
+    const originZ = this.onFoot ? this.driverFootZ : this.pz;
+    const fx = f.officerRef ? f.officerRef.x : originX + Math.sin(this.driverFootHeading) * 1.4;
+    const fz = f.officerRef ? f.officerRef.z : originZ + Math.cos(this.driverFootHeading) * 1.4;
+    if (f.officerRef) {
+      this.driverFootHeading = Math.atan2(fx - originX, fz - originZ);
+    }
+    this.emitImpactBurst(fx, 1.25, fz, 0.78, true);
+    if (f.officerRef) {
+      const dx = fx - originX;
+      const dz = fz - originZ;
+      const dist = Math.max(0.5, Math.hypot(dx, dz));
+      f.officerRef.group.rotation.x = -0.38;
+      f.officerRef.group.position.x += (dx / dist) * 0.22;
+      f.officerRef.group.position.z += (dz / dist) * 0.22;
+    }
+    if (f.officerHp <= 0 || f.driverGrip >= 100) {
+      this.karotaFight = null;
+      this.karotaFightCooldown = 14;
+      this.runScorePoints += 350;
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        scorePoints: prev.scorePoints + 350,
+        communityRespect: Math.min(100, prev.communityRespect + 5),
+      }));
+      this.audio.playCash();
+      this.pushNotification('Broke Free!', 'You shrugged off KAROTA! +350 pts · +5 Respect — roll out!', 'positive');
+    }
+    this.emitHud();
+  }
+
+  private spawnRoadArtifacts(): void {
+    if (this.roadArtifactsGroup) {
+      this.scene.remove(this.roadArtifactsGroup);
+      this.roadArtifacts = [];
+    }
+    const group = new THREE.Group();
+    const kinds: Array<'SHIELD' | 'TURBO' | 'GEM' | 'FUEL' | 'ARMOR' | 'ARTIFACT'> = [
+      'SHIELD',
+      'TURBO',
+      'GEM',
+      'FUEL',
+      'ARMOR',
+      'ARTIFACT',
+    ];
+    // Hand-placed along safe Kano road corridors so every mode hits exciting pickups fast
+    const spots: Array<[number, number]> = [
+      [3.5, 42], [-3.5, 76], [3.5, 118], [-3.5, 162], [3.5, 210],
+      [38, 3.5], [82, -3.5], [128, 3.5], [176, -3.5],
+      [-38, -3.5], [-82, 3.5], [-128, -3.5], [-176, 3.5],
+      [-3.5, -42], [3.5, -86], [-3.5, -132], [3.5, -178],
+      [96, 62], [-96, 62], [96, -62], [-96, -62],
+      [54, -96], [-54, 96], [148, 4],
+    ];
+    const sharedRingGeo = new THREE.TorusGeometry(0.95, 0.08, 8, 18);
+    const sharedOctGeo = new THREE.OctahedronGeometry(0.56, 0);
+    const sharedBoxGeo = new THREE.BoxGeometry(0.72, 0.86, 0.44);
+    const sharedConeGeo = new THREE.ConeGeometry(0.45, 0.92, 6);
+    const sharedCylGeo = new THREE.CylinderGeometry(0.42, 0.28, 0.78, 8);
+    const ringMatMap: Record<string, THREE.MeshStandardMaterial> = {
+      SHIELD: new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.75, metalness: 0.7, roughness: 0.2 }),
+      TURBO: new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.75, metalness: 0.55, roughness: 0.25 }),
+      GEM: new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.75, metalness: 0.4, roughness: 0.15 }),
+      FUEL: new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.65, metalness: 0.35, roughness: 0.32 }),
+      ARMOR: new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x2563eb, emissiveIntensity: 0.6, metalness: 0.82, roughness: 0.22 }),
+      ARTIFACT: new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.85, metalness: 0.9, roughness: 0.14 }),
+    };
+
+    spots.forEach(([x, z], idx) => {
+      const kind = kinds[idx % kinds.length];
+      const mat = ringMatMap[kind];
+      const item = new THREE.Group();
+      const baseRing = new THREE.Mesh(sharedRingGeo, mat);
+      baseRing.rotation.x = Math.PI / 2;
+      baseRing.position.y = 0.08;
+      item.add(baseRing);
+
+      const coreGeo =
+        kind === 'SHIELD'
+          ? sharedOctGeo
+          : kind === 'TURBO'
+            ? sharedConeGeo
+            : kind === 'GEM'
+              ? sharedOctGeo
+              : kind === 'FUEL'
+                ? sharedBoxGeo
+                : kind === 'ARMOR'
+                  ? sharedBoxGeo
+                  : sharedCylGeo;
+      const core = new THREE.Mesh(coreGeo, mat);
+      core.position.y = 1.05;
+      if (kind === 'TURBO') core.rotation.z = Math.PI * 0.22;
+      if (kind === 'ARMOR') core.scale.set(1.05, 1.05, 0.42);
+      item.add(core);
+
+      const cap = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.055, 6, 12),
+        new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfbbf24, emissiveIntensity: 0.4, metalness: 0.8, roughness: 0.2 }),
+      );
+      cap.position.y = 1.05;
+      item.add(cap);
+
+      const groundY = this.getSurfaceElevation(x, z, 0, false);
+      item.position.set(x, groundY, z);
+      group.add(item);
+      this.roadArtifacts.push({
+        kind,
+        x,
+        z,
+        baseY: groundY,
+        phase: idx * 0.7,
+        respawnTimer: 0,
+        group: item,
+      });
+    });
+
+    this.roadArtifactsGroup = group;
+    this.scene.add(group);
   }
 
   public toggleRadio(): void {
@@ -3467,29 +3903,38 @@ export class KanoRunEngine implements GameEngineHandle {
       }
       const laneCoord = roadC + laneOffset;
 
-      // Include authentic bicycles WITH seated Hausa riders visibly along central Kano avenues
-      const isBicycle = i === 2 || i === 7 || i === 12 || i === 17 || i === 24 || i === 31;
-      if (isBicycle) {
-        const bikeMesh = buildBicycleWithRider(
-          bikeFrames[i % bikeFrames.length],
-          riderShirts[i % riderShirts.length],
-          riderShirts[(i + 3) % riderShirts.length],
-        );
-        this.scene.add(bikeMesh);
-        const bikeAgent: TrafficAgent = {
-          mesh: bikeMesh,
-          axis,
-          dir,
-          laneCoord: roadC + (axis === 'z' ? (dir === 1 ? -4.8 : 4.8) : (dir === 1 ? 4.8 : -4.8)),
-          pos,
-          baseSpeed: 4.2 + Math.random() * 1.1,
-          speed: 4.2,
-          halfLen: 1.0,
-          halfWidth: 0.45,
-        };
-        this.positionTraffic(bikeAgent, true);
-        this.traffic.push(bikeAgent);
-        continue;
+      // Replace boxy procedural bicycle/rider with authentic real .glb motorcycle & scooter riders!
+      const isScooterSlot = i === 2 || i === 7 || i === 12 || i === 17 || i === 24 || i === 31;
+      if (isScooterSlot) {
+        const riderKey = (['riding-motorcycle', 'vespa-rider', 'vespa-riders', 'okada'] as const)[i % 4];
+        const glbRider = this.assets.clone(riderKey) || this.assets.clone('okada');
+        if (glbRider) {
+          const usedRiderKey = this.assets.has(riderKey) ? riderKey : 'okada';
+          // Raw okada.glb has no baked rider — always mount a real or fallback seated rider!
+          if (usedRiderKey === 'okada') {
+            const rider =
+              this.createRealSeatedDriver(0.9, riderShirts[i % riderShirts.length], 0x1f2937) ||
+              buildOkadaRider(riderShirts[i % riderShirts.length], 0x1f2937, riderShirts[(i + 2) % riderShirts.length]);
+            rider.position.set(0, this.assets.has('man-suit') ? 0.28 : 0.06, -0.14);
+            glbRider.group.add(rider);
+          }
+          this.scene.add(glbRider.group);
+          const riderAgent: TrafficAgent = {
+            mesh: glbRider.group,
+            axis,
+            dir,
+            laneCoord: roadC + (axis === 'z' ? (dir === 1 ? -4.8 : 4.8) : (dir === 1 ? 4.8 : -4.8)),
+            pos,
+            baseSpeed: 7.4 + Math.random() * 2.2,
+            speed: 7.2,
+            halfLen: 1.15,
+            halfWidth: 0.52,
+            hasRider: true,
+          };
+          this.positionTraffic(riderAgent, true);
+          this.traffic.push(riderAgent);
+          continue;
+        }
       }
 
       const key = poolKeys[i % poolKeys.length];
@@ -3529,9 +3974,14 @@ export class KanoRunEngine implements GameEngineHandle {
         const shirt = agentShirt;
         const pants = agentPants;
 
-        // Mount seated riders on open vehicles only (okada & traffic keke driver); skip hidden rigs inside closed cars/buses/trucks for FPS!
+        // Always guarantee seated riders on open bikes & traffic Kekes (with clean fallback if GLB driver is still streaming)
         const paxShirt = riderShirts[(i + 2) % riderShirts.length];
-        if (usedKey === 'okada') {
+        const isBareBike =
+          usedKey === 'okada' ||
+          usedKey === 'classic-motorcycle' ||
+          usedKey === 'honda-motorcycle' ||
+          usedKey === 'motorcycle-low-poly';
+        if (isBareBike) {
           const rider =
             this.createRealSeatedDriver(0.9, shirt, pants) ||
             buildOkadaRider(shirt, pants, paxShirt);
@@ -3539,12 +3989,12 @@ export class KanoRunEngine implements GameEngineHandle {
           mesh.add(rider);
           mountedRider = true;
         } else if (usedKey.startsWith('keke')) {
-          const driver = this.createRealSeatedDriver(0.84, shirt, pants);
-          if (driver) {
-            driver.position.set(0, 0.24, 0.32);
-            mesh.add(driver);
-            mountedRider = true;
-          }
+          const driver =
+            this.createRealSeatedDriver(0.84, shirt, pants) ||
+            buildOkadaRider(shirt, pants, shirt);
+          driver.position.set(0, this.assets.has('man-suit') ? 0.24 : 0.08, 0.32);
+          mesh.add(driver);
+          mountedRider = true;
         }
 
         if (!this.sharedShadowMat) {
@@ -3682,7 +4132,7 @@ export class KanoRunEngine implements GameEngineHandle {
     const distinctSlots = [
       'hausa-man', 'lady-hijab', 'man-casual', 'female', 'bald-man',
       'full-hijab', 'man-long-sleeves', 'hijab-a', 'hijab-b', 'hijab-c',
-      'dancing-man', 'mama-trader', 'woman-crossed', 'pedestrian',
+      'mama-trader', 'woman-crossed', 'pedestrian',
       'man-suit', 'keke-female', 'hausa-flagging', 'hijab-woman', 'muslim-girl',
       'workers', 'child-seller',
     ] as const;
@@ -4172,11 +4622,39 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private spawnEnforcementUnits(): void {
-    // 1. Articulated KAROTA Officers (natural waving/directing stance + red/green STOP/GO baton paddle).
-    // karota-officer.glb on disk has 0 bones & 0 animations (frozen T-pose arms wide open), so we render
-    // our animated buildKarotaOfficer() uniform rig instead so officers look alive and natural.
+    // 1. Use REAL .glb KAROTA Officer models (karota-officer.glb / karota-lifestyle.glb / police-man.glb)
+    // with a small floating STOP/GO baton badge instead of boxy procedural dolls!
     const spawnKarotaUnit = (x: number, z: number, rotY: number, axis: 'ns' | 'ew', phase: number, isMarketOfficer: boolean) => {
+      const glbKey = isMarketOfficer
+        ? 'karota-lifestyle'
+        : phase % 2 > 0.8
+          ? 'karota-officer-khaki'
+          : 'karota-officer';
+      const cloned =
+        this.assets.clone(glbKey) ||
+        this.assets.clone('karota-officer-khaki') ||
+        this.assets.clone('karota-officer') ||
+        this.assets.clone('karota-lifestyle') ||
+        this.assets.clone('police-man');
       const rig = buildKarotaOfficer();
+      if (cloned) {
+        const holder = new THREE.Group();
+        cloned.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = false;
+        });
+        holder.add(cloned.group);
+        // Subtle crisp KAROTA chest/paddle indicator above officer shoulder
+        const paddleMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        const paddle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 10), paddleMat);
+        paddle.rotation.x = Math.PI / 2;
+        paddle.position.set(0.45, 1.48, 0.25);
+        holder.add(paddle);
+        holder.position.set(x, 0.04, z);
+        holder.rotation.y = rotY;
+        this.scene.add(holder);
+        this.karotaPosts.push({ x, z, axis, group: holder, rig: { ...rig, group: holder, paddleMat }, paddleMat, phase, isMarketOfficer });
+        return;
+      }
       rig.group.position.set(x, 0.04, z);
       rig.group.rotation.y = rotY;
       rig.group.traverse((obj) => {
@@ -4440,7 +4918,33 @@ export class KanoRunEngine implements GameEngineHandle {
     }
     this.activeMarketTicketHud = currentTicket;
 
-    // 4. NO PARKING sign wrong-parking enforcement (with fair 3.5s grace window)
+    // 4. NO PARKING sign wrong-parking enforcement (fair 10s countdown + EXEMPTIONS for real traffic & life situations!)
+    const waitingAtTrafficLight =
+      Boolean(this.trafficSignalHud) &&
+      this.trafficSignalHud!.color !== 'GREEN' &&
+      this.trafficSignalHud!.distanceM <= 24;
+    const fwdX = Math.sin(this.heading);
+    const fwdZ = Math.cos(this.heading);
+    const blockedByTrafficAhead = this.traffic.some((t) => {
+      if (!t.mesh.visible) return false;
+      const dx = t.mesh.position.x - this.px;
+      const dz = t.mesh.position.z - this.pz;
+      const along = dx * fwdX + dz * fwdZ;
+      const lateral = Math.abs(dx * fwdZ - dz * fwdX);
+      return along > 0.5 && along < 11.5 && lateral < 3.4 && t.speed < 2.2;
+    });
+    const nearPassengerStop =
+      this.waitingPickups.some((w) => Math.hypot(w.job.originX - this.px, w.job.originZ - this.pz) < 10.5) ||
+      this.onboardJobs.some((j) => Math.hypot(j.destX - this.px, j.destZ - this.pz) < 10.5);
+    const ticketExempt =
+      waitingAtTrafficLight ||
+      blockedByTrafficAhead ||
+      nearPassengerStop ||
+      this.onFoot ||
+      Boolean(this.activeStreetStop) ||
+      Boolean(this.karotaFight) ||
+      Boolean(this.arrestState);
+
     let matchedZone: (typeof NO_PARKING_ZONES)[number] | null = null;
     for (const np of NO_PARKING_ZONES) {
       if (Math.hypot(this.px - np.x, this.pz - np.z) <= np.radius) {
@@ -4449,7 +4953,7 @@ export class KanoRunEngine implements GameEngineHandle {
       }
     }
 
-    if (matchedZone && Math.abs(this.speed) < 0.9 && this.noParkingCooldown <= 0) {
+    if (matchedZone && Math.abs(this.speed) < 0.9 && this.noParkingCooldown <= 0 && !ticketExempt) {
       if (this.noParkingZoneId !== matchedZone.id) {
         this.noParkingZoneId = matchedZone.id;
         this.noParkingTimer = 0;
@@ -4612,29 +5116,25 @@ export class KanoRunEngine implements GameEngineHandle {
       return true;
     };
 
-    // Guarantee real goat.glb models right beside the opening spawn corridor
-    const openingGoats: Array<[number, number]> = [
-      [-7.6, 22],
-      [21.2, 34],
-      [-21.2, 42],
-    ];
-    for (const [gx, gz] of openingGoats) {
-      addGlbAnimal('goat', gx, gz, 1.05);
-    }
-
-    const anchors: Array<[number, number]> = [
+    // Place real goat.glb models strictly OFF asphalt road corridors (sandy pastures & compound yards)
+    const pastureAnchors: Array<[number, number]> = [
+      [-24, 30], [26, 36], [-26, 48], [28, 56],
       [-232, 114], [-248, 128], [-220, 138], [-264, 114], [-240, 146], [-210, 118],
-      [-24.2, 54], [24.2, 84], [-24.2, 118], [24.2, 152],
-      [-114, -50], [-128, -68], [114, -48], [128, -70],
-      [-10, 12], [12, -16], [-52, 8], [52, -10],
+      [-28, 58], [30, 88], [-32, 122], [32, 156],
+      [-118, -56], [-132, -72], [118, -54], [134, -74],
     ];
 
-    const goatCount = Math.min(count, 16);
+    const goatCount = Math.min(count, 10);
     for (let i = 0; i < goatCount; i++) {
-      const [ax, az] = anchors[i % anchors.length];
-      const x = ax + (Math.random() - 0.5) * 8;
-      const z = az + (Math.random() - 0.5) * 8;
-      addGlbAnimal('goat', x, z, 1.05 + Math.random() * 0.25);
+      const [ax, az] = pastureAnchors[i % pastureAnchors.length];
+      let x = ax + (Math.random() - 0.5) * 6;
+      let z = az + (Math.random() - 0.5) * 6;
+      // Push clear of every asphalt road centerline
+      for (const rc of ROAD_CENTERS) {
+        if (Math.abs(x - rc) < 11.5) x = rc + (x >= rc ? 13 : -13);
+        if (Math.abs(z - rc) < 11.5) z = rc + (z >= rc ? 13 : -13);
+      }
+      addGlbAnimal('goat', x, z, 0.72 + Math.random() * 0.18);
     }
   }
 
@@ -4720,11 +5220,16 @@ export class KanoRunEngine implements GameEngineHandle {
         t.halfWidth = Math.max(0.55, Math.min(1.28, cloned.size.x * 0.45));
       }
 
-      // Attach seated rider ONLY on open vehicles (okada & traffic keke driver) for mobile FPS!
+      // Attach seated rider on ALL open motorcycles & traffic kekes (guaranteed fallback so zero vehicles run riderless!)
       if (!t.hasRider && t.currentKey) {
         const shirt = t.shirtHex ?? 0x1d4ed8;
         const pants = t.pantsHex ?? 0x1f2937;
-        if (t.currentKey === 'okada') {
+        const isBareBike =
+          t.currentKey === 'okada' ||
+          t.currentKey === 'classic-motorcycle' ||
+          t.currentKey === 'honda-motorcycle' ||
+          t.currentKey === 'motorcycle-low-poly';
+        if (isBareBike) {
           const rider =
             this.createRealSeatedDriver(0.9, shirt, pants) ||
             buildOkadaRider(shirt, pants, 0xf59e0b);
@@ -4732,12 +5237,12 @@ export class KanoRunEngine implements GameEngineHandle {
           t.mesh.add(rider);
           t.hasRider = true;
         } else if (t.currentKey.startsWith('keke')) {
-          const driver = this.createRealSeatedDriver(0.84, shirt, pants);
-          if (driver) {
-            driver.position.set(0, 0.24, 0.32);
-            t.mesh.add(driver);
-            t.hasRider = true;
-          }
+          const driver =
+            this.createRealSeatedDriver(0.84, shirt, pants) ||
+            buildOkadaRider(shirt, pants, shirt);
+          driver.position.set(0, this.assets.has('man-suit') ? 0.24 : 0.08, 0.32);
+          t.mesh.add(driver);
+          t.hasRider = true;
         }
       }
     }
@@ -5041,11 +5546,12 @@ export class KanoRunEngine implements GameEngineHandle {
         pGroup = cloned.group;
         this.tintCharacterClone(pGroup, chosenKey, this.nextJobId * 7 + guard);
         if (cloned.animations.length > 0) {
-          mixer = new THREE.AnimationMixer(pGroup);
-          const wave =
-            cloned.animations.find((c) => /clap|wave|idle/i.test(c.name)) || cloned.animations[0];
-          mixer.clipAction(wave).play();
-          mixer.update(0.08 + (guard % 5) * 0.14);
+          const idleClip = cloned.animations.find((c) => /idle|stand/i.test(c.name));
+          if (idleClip) {
+            mixer = new THREE.AnimationMixer(pGroup);
+            mixer.clipAction(idleClip).play();
+            mixer.update(0.08 + (guard % 5) * 0.14);
+          }
         }
       }
       if (!pGroup) {
@@ -5195,13 +5701,14 @@ export class KanoRunEngine implements GameEngineHandle {
     this.sunLight.target.position.set(snapX, 0, snapZ);
 
     this.shadowTick++;
-    const moveThreshold = this.isMobileDevice ? 2.8 : 1.0;
+    const moveThreshold = this.isMobileDevice ? 4.2 : 1.1;
     const dxSh = snapX - this.shadowLastX;
     const dzSh = snapZ - this.shadowLastZ;
     const movedForShadow = dxSh * dxSh + dzSh * dzSh >= moveThreshold * moveThreshold;
-    const sunMoved = Math.abs(angle - this.shadowLastAngle) >= 0.012;
-    const periodic = this.isMobileDevice ? this.shadowTick % 16 === 0 : this.shadowTick % 4 === 0;
-    if (this.renderer.shadowMap.enabled && (movedForShadow || sunMoved || (Math.abs(this.speed) > 0.4 && periodic))) {
+    const sunMoved = Math.abs(angle - this.shadowLastAngle) >= 0.015;
+    const periodic = this.isMobileDevice ? this.shadowTick % 24 === 0 : this.shadowTick % 5 === 0;
+    const allowPeriodic = !(this.isMobileDevice && this.fpsValue > 0 && this.fpsValue < 26);
+    if (this.renderer.shadowMap.enabled && (movedForShadow || sunMoved || (allowPeriodic && Math.abs(this.speed) > 0.4 && periodic))) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowLastX = snapX;
       this.shadowLastZ = snapZ;
@@ -5357,9 +5864,10 @@ export class KanoRunEngine implements GameEngineHandle {
     const damageFactor = this.healthLocal < 30 ? 0.8 : 1.0;
     const loadFactor = 1 - Math.min(this.onboardJobs.length, 8) * 0.024;
     const isSpeedFast = mode.id === 'SPEED_FAST';
+    const turboMult = this.turboTimer > 0 ? 1.38 : 1.0;
     const grip = this.weatherSystem.getGripFactor();
-    const maxSpeed = spec.maxSpeed * 0.68 * (isSpeedFast ? 1.3 : 1.0) * pt.maxSpeedMultiplier * (1 + up.engine * 0.08) * tiredFactor * damageFactor * (0.9 + loadFactor * 0.1);
-    const accelPower = spec.accel * 0.62 * (isSpeedFast ? 1.25 : 1.0) * pt.accelMultiplier * (1 + up.engine * 0.1) * loadFactor * (0.92 + grip * 0.08);
+    const maxSpeed = spec.maxSpeed * 0.84 * (isSpeedFast ? 1.24 : 1.0) * turboMult * pt.maxSpeedMultiplier * (1 + up.engine * 0.08) * tiredFactor * damageFactor * (0.9 + loadFactor * 0.1);
+    const accelPower = spec.accel * 0.78 * (isSpeedFast ? 1.22 : 1.0) * (this.turboTimer > 0 ? 1.32 : 1.0) * pt.accelMultiplier * (1 + up.engine * 0.1) * loadFactor * (0.92 + grip * 0.08);
     const brakingPower = spec.braking * 1.25 * (1 + up.tires * 0.08) * (0.76 + grip * 0.24);
     const handling = spec.handling * (1 + up.tires * 0.07) * (0.92 + loadFactor * 0.08);
     const suspStiff = 1 + up.suspension * 0.22;
@@ -5428,9 +5936,9 @@ export class KanoRunEngine implements GameEngineHandle {
     // 2. GTA-style On-Foot Free Exploration mode (Mosque, Church, Shops, NPC Opinion Debates!)
     if (this.onFoot) {
       const fwdMove = throttle - brake;
-      const moveSpeed = drift ? 8.2 : 5.4;
-      if (Math.abs(steerIn) > 0.05) {
-        this.driverFootHeading += steerIn * 2.9 * dt;
+      const moveSpeed = drift ? 8.8 : 5.9;
+      if (Math.abs(steerIn) > 0.04) {
+        this.driverFootHeading += steerIn * 3.25 * dt;
       }
       if (Math.abs(fwdMove) > 0.05) {
         const fx = Math.sin(this.driverFootHeading);
@@ -5482,13 +5990,24 @@ export class KanoRunEngine implements GameEngineHandle {
       const mesh = this.ensureDriverOnFootMesh();
       if (mesh) {
         const isMoving = Math.abs(fwdMove) > 0.05;
-        const bob = isMoving ? Math.abs(Math.sin(this.driverWalkPhase)) * 0.08 : 0;
+        const bob = isMoving ? Math.abs(Math.sin(this.driverWalkPhase)) * 0.085 : 0;
         const gY = this.getSurfaceElevation(this.driverFootX, this.driverFootZ, 0.16, false);
         mesh.visible = true;
         mesh.position.set(this.driverFootX, gY + bob, this.driverFootZ);
         mesh.rotation.y = this.driverFootHeading;
-        mesh.rotation.z = isMoving ? Math.sin(this.driverWalkPhase) * 0.04 : 0;
+        mesh.rotation.x = isMoving ? 0.07 * Math.sign(fwdMove) : 0;
+        mesh.rotation.z = isMoving ? Math.sin(this.driverWalkPhase) * 0.05 : 0;
+        if (this.driverOnFootMixer) {
+          this.driverOnFootMixer.update(dt * (isMoving ? (drift ? 1.55 : 1.15) : 0));
+        }
       }
+      const kb = this.ensureParkedKekeBeacon();
+      kb.position.set(this.px, this.py, this.pz);
+      kb.rotation.y += dt * 1.9;
+      const kekeDist = Math.hypot(this.driverFootX - this.px, this.driverFootZ - this.pz);
+      const beaconScale = THREE.MathUtils.clamp(1 + Math.max(0, kekeDist - 12) * 0.018, 1, 2.2);
+      kb.scale.set(beaconScale, 1, beaconScale);
+      kb.visible = true;
       this.updateLifeProximity(this.driverFootX, this.driverFootZ);
       return;
     }
@@ -5588,71 +6107,73 @@ export class KanoRunEngine implements GameEngineHandle {
     const boostMul = this.driftBoostTimer > 0 ? 1.0 + Math.min(0.18, this.driftBoostTimer * 0.28) : 1.0;
 
     if (throttle > 0) {
-      const curveFactor = Math.max(0.28, 1 - (Math.abs(this.speed) / maxSpeed) * 0.72);
-      this.speed += accelPower * boostMul * throttle * curveFactor * dt;
+      // Snappy Kano Keke low-end launch torque with smooth top-end taper
+      const speedRatio = Math.min(1, Math.abs(this.speed) / Math.max(1, maxSpeed));
+      const curveFactor = Math.max(0.32, 1 - Math.pow(speedRatio, 1.32) * 0.68);
+      this.speed += accelPower * 1.08 * boostMul * throttle * curveFactor * dt;
     }
     if (brake > 0) {
-      if (this.speed > 1.2) {
-        this.speed -= brakingPower * brake * dt;
+      if (this.speed > 1.0) {
+        this.speed -= brakingPower * 1.12 * brake * dt;
       } else {
-        this.speed -= accelPower * 0.55 * brake * dt;
+        this.speed -= accelPower * 0.52 * brake * dt;
       }
     }
     if (drift && Math.abs(this.speed) > 4) {
       // Gentle speed scrubbing so sweeping roundabouts stay fast & controllable
-      this.speed *= Math.max(0, 1 - (onRoad ? 0.56 : 0.85) * dt);
+      this.speed *= Math.max(0, 1 - (onRoad ? 0.52 : 0.82) * dt);
     }
     if (throttle === 0 && brake === 0) {
       const sign = Math.sign(this.speed);
-      this.speed = sign * Math.max(0, Math.abs(this.speed) - (drag + 2.25) * dt);
-    } else if (!onRoad && Math.abs(this.speed) > maxSpeed * 0.76) {
-      this.speed *= Math.max(0, 1 - 1.9 * dt);
+      const coastDecel = drag + (Math.abs(this.speed) > 10 ? 2.4 : 1.9);
+      this.speed = sign * Math.max(0, Math.abs(this.speed) - coastDecel * dt);
+    } else if (!onRoad && Math.abs(this.speed) > maxSpeed * 0.78) {
+      this.speed *= Math.max(0, 1 - 1.75 * dt);
     }
-    const maxWithBoost = maxSpeed * (this.driftBoostTimer > 0 ? 1.09 : 1.0);
+    const maxWithBoost = maxSpeed * (this.driftBoostTimer > 0 ? 1.1 : 1.0);
     this.speed = THREE.MathUtils.clamp(this.speed, -maxSpeed * 0.42, maxWithBoost);
 
     // Driving Physics Preset tuning (CASUAL / BALANCED / SIMULATION) for authentic 3-wheel Keke handling
     const preset = this.save.drivingPreset || 'BALANCED';
-    const steerExp = preset === 'CASUAL' ? 1.06 : preset === 'SIMULATION' ? 1.28 : 1.18;
-    const stabilityK = preset === 'CASUAL' ? 0.04 : preset === 'SIMULATION' ? 0.022 : 0.032;
-    const yawDampMul = preset === 'CASUAL' ? 1.18 : preset === 'SIMULATION' ? 0.84 : 1.0;
-    const slipMul = preset === 'CASUAL' ? 0.72 : preset === 'SIMULATION' ? 1.32 : 1.0;
-    const latDampMul = preset === 'CASUAL' ? 1.22 : preset === 'SIMULATION' ? 0.78 : 1.0;
+    const steerExp = preset === 'CASUAL' ? 1.04 : preset === 'SIMULATION' ? 1.24 : 1.12;
+    const stabilityK = preset === 'CASUAL' ? 0.036 : preset === 'SIMULATION' ? 0.02 : 0.028;
+    const yawDampMul = preset === 'CASUAL' ? 1.22 : preset === 'SIMULATION' ? 0.88 : 1.08;
+    const slipMul = preset === 'CASUAL' ? 0.68 : preset === 'SIMULATION' ? 1.26 : 0.94;
+    const latDampMul = preset === 'CASUAL' ? 1.25 : preset === 'SIMULATION' ? 0.82 : 1.06;
 
-    // Progressive steering curve: silky dead-center precision + agile full-lock Keke U-turns
+    // Progressive steering curve: crisp center precision + agile Kano roundabout maneuvers
     const steerMag = Math.abs(steerIn);
     const curvedSteer = Math.sign(steerIn) * Math.pow(steerMag, steerExp);
-    const maxSteerAngle = drift ? 0.52 : preset === 'SIMULATION' ? 0.48 : 0.45;
+    const maxSteerAngle = drift ? 0.54 : preset === 'SIMULATION' ? 0.49 : 0.46;
     const targetSteer = THREE.MathUtils.clamp(curvedSteer, -1, 1) * maxSteerAngle;
     const returningCenter = Math.abs(targetSteer) < Math.abs(this.steerAngle);
     const counterSteering = targetSteer * this.yawVel < -0.02;
-    const steerDamp = (returningCenter ? 11.8 : counterSteering ? 14.5 : 8.8) * yawDampMul;
+    const steerDamp = (returningCenter ? 14.8 : counterSteering ? 17.5 : 10.8) * yawDampMul;
     this.steerAngle = THREE.MathUtils.damp(this.steerAngle, targetSteer, steerDamp, dt);
 
     const absSpeed = Math.abs(this.speed);
-    const speedTurnFactor = THREE.MathUtils.clamp(absSpeed / 3.4, 0, 1);
-    // Slightly fuller mid-speed agility, confident high-speed poise
+    const speedTurnFactor = THREE.MathUtils.clamp(absSpeed / 2.6, 0, 1);
     const highSpeedStability = 1 / (1 + absSpeed * stabilityK);
     const reverseSign = this.speed >= -0.2 ? 1 : -1;
-    const driftTurnBoost = drift ? 1.38 + (1 - effectiveGrip) * 0.25 : 1.0 + Math.max(0, 0.9 - effectiveGrip) * 0.4;
+    const driftTurnBoost = drift ? 1.4 + (1 - effectiveGrip) * 0.25 : 1.0 + Math.max(0, 0.9 - effectiveGrip) * 0.35;
     const targetYawVel =
-      this.steerAngle * handling * speedTurnFactor * highSpeedStability * driftTurnBoost * reverseSign * 1.08;
-    // Damped angular momentum eliminates twitchiness on rapid left/right weaves
-    const yawDamp = (drift ? 7.4 : counterSteering ? 13.0 : 11.2) * yawDampMul;
+      this.steerAngle * handling * speedTurnFactor * highSpeedStability * driftTurnBoost * reverseSign * 1.16;
+    // Planted angular momentum eliminates wobble on quick lane weaves
+    const yawDamp = (drift ? 8.2 : counterSteering ? 15.0 : 12.8) * yawDampMul;
     this.yawVel = THREE.MathUtils.damp(this.yawVel, targetYawVel, yawDamp, dt);
     this.heading += this.yawVel * dt;
 
     // Smooth rear-slip drift physics with automatic mild tail-kick on slick/high-speed corners
     const activeDrift = drift && absSpeed > 5.0 && Math.abs(this.yawVel) > 0.28;
-    const autoSlide = !drift && absSpeed > 11.5 && Math.abs(this.yawVel) > 0.65 && effectiveGrip < 0.95;
+    const autoSlide = !drift && absSpeed > 12.2 && Math.abs(this.yawVel) > 0.68 && effectiveGrip < 0.94;
     const slipScale =
       (activeDrift
-        ? 0.145 + (1 - effectiveGrip) * 0.085
+        ? 0.14 + (1 - effectiveGrip) * 0.08
         : autoSlide
-          ? (0.95 - effectiveGrip) * 0.16
+          ? (0.94 - effectiveGrip) * 0.14
           : 0) * slipMul;
-    const targetLat = THREE.MathUtils.clamp(-this.yawVel * absSpeed * slipScale, -6.2, 6.2);
-    const latDamp = (activeDrift ? 4.8 : onRoad ? 8.8 : 5.4) * latDampMul;
+    const targetLat = THREE.MathUtils.clamp(-this.yawVel * absSpeed * slipScale, -5.8, 5.8);
+    const latDamp = (activeDrift ? 5.2 : onRoad ? 9.6 : 5.8) * latDampMul;
     this.lateralVel = THREE.MathUtils.damp(this.lateralVel, targetLat, latDamp, dt);
 
     // Visual tail swing (rear kicks out cleanly toward outside of corner during drifts)
@@ -5793,6 +6314,33 @@ export class KanoRunEngine implements GameEngineHandle {
         t.speed = THREE.MathUtils.clamp(shoveAlong > 0 ? Math.max(t.speed, hitV * 0.35) : 0, 0, t.baseSpeed * 1.15);
         t.hitWobble = Math.max(t.hitWobble || 0, Math.min(1, hitV / 12));
         collided = true;
+      } else if (
+        this.nearMissCooldown <= 0 &&
+        Math.abs(this.speed) > 6.8 &&
+        ox > -2.65 &&
+        oz > -2.65
+      ) {
+        // Near-miss traffic dodge combo bonus — awards real cash & points in ALL modes!
+        this.nearMissCooldown = 1.05;
+        this.nearMissCount += 1;
+        this.runCombo = Math.min(12, this.runCombo + 1);
+        const dodgePts = 100 * Math.max(1, this.runCombo);
+        const baseCash = this.activeModeId === 'TRAFFIC_DODGE' || this.activeModeId === 'HIGH_SCORE' ? 200 : 120;
+        const cashBonus = baseCash * Math.min(3, Math.ceil(this.runCombo / 3));
+        this.runScorePoints += dodgePts;
+        this.runEarnings += cashBonus;
+        this.driftBoostTimer = Math.max(this.driftBoostTimer, 0.28);
+        this.callbacks.onSaveMutate((prev) => ({
+          ...prev,
+          scorePoints: prev.scorePoints + dodgePts,
+          cash: prev.cash + cashBonus,
+        }));
+        this.audio.playPickup();
+        this.pushNotification(
+          `Near Miss Bonus ×${this.runCombo}!`,
+          `+₦${cashBonus} cash · +${dodgePts} pts clean dodge!`,
+          'positive',
+        );
       }
     }
 
@@ -5895,6 +6443,13 @@ export class KanoRunEngine implements GameEngineHandle {
 
     if (collided && impactSpeed > 2.4 && this.collisionCooldown <= 0) {
       this.collisionCooldown = 0.42;
+      if (this.shieldTimer > 0) {
+        this.shieldTimer = 0;
+        this.audio.playPickup();
+        this.emitImpactBurst(impactX, 0.95, impactZ, 0.65, false);
+        this.pushNotification('Shield Absorbed Hit!', 'Zero damage taken — grab another Shield ahead!', 'positive');
+        return;
+      }
       const intensity = Math.min(1, impactSpeed / 16);
       const dmg = mode.allowDamage ? Math.min(16, impactSpeed * 0.62) / (1 + up.suspension * 0.15) : 0;
       if (impactSpeed > 6.5) {
@@ -6097,7 +6652,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.engineTemp = Math.max(25, this.engineTemp - 18.0 * dt);
       this.energyLocal = Math.min(100, this.energyLocal + 8.5 * dt);
       if (this.engineTemp <= 42) this.engineOverheated = false;
-      if (Math.random() < 0.14) this.emitDust(this.px, 1.1, this.pz - fwdZ * 0.7, 1);
+      if (Math.random() < 0.06) this.emitDust(this.px - fwdX * 1.48, this.py + 0.24, this.pz - fwdZ * 1.48, 1);
     } else if (Math.abs(this.speed) > 0.5) {
       const weatherCool = Math.max(0.42, 1 - this.weatherSystem.getEngineCoolBonus());
       const heatGain = (((0.18 + (Math.abs(this.speed) / maxSpeed) * 0.28) * ptHeatMult) / heatResist) * weatherCool;
@@ -6108,7 +6663,7 @@ export class KanoRunEngine implements GameEngineHandle {
       }
       if (this.engineOverheated) {
         this.speed *= Math.max(0, 1 - 1.1 * dt);
-        if (Math.random() < 0.25) this.emitDust(this.px, 1.15, this.pz - fwdZ * 0.7, 1);
+        if (Math.random() < 0.14) this.emitDust(this.px - fwdX * 1.48, this.py + 0.24, this.pz - fwdZ * 1.48, 1);
       }
     } else {
       this.engineTemp = Math.max(28, this.engineTemp - 4.5 * dt);
@@ -6416,7 +6971,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.redLightCooldown <= 0 &&
       found.along >= 3.2 &&
       found.along <= 7.8 &&
-      this.speed > 5.0
+      this.speed > 6.5
     ) {
       this.redLightCooldown = 12;
       this.issueKarotaTicket(
@@ -7127,12 +7682,14 @@ export class KanoRunEngine implements GameEngineHandle {
       const tz = ba.kind === 'ENTERING' ? doorZ : ba.endZ;
       const curX = THREE.MathUtils.lerp(startX, tx, ease);
       const curZ = THREE.MathUtils.lerp(startZ, tz, ease);
-      ba.group.position.set(curX, 0.04 + Math.abs(Math.sin(ba.t * 11)) * 0.09, curZ);
-      ba.group.rotation.set(
-        0.05 + Math.abs(Math.sin(ba.t * 11)) * 0.03,
-        Math.atan2(tx - startX, tz - startZ),
-        Math.sin(ba.t * 11) * 0.075,
-      );
+      ba.group.position.set(curX, 0.04 + Math.abs(Math.sin(ba.t * 11)) * 0.06, curZ);
+      const moveDx = tx - curX;
+      const moveDz = tz - curZ;
+      if (Math.hypot(moveDx, moveDz) > 0.08) {
+        ba.group.rotation.y = Math.atan2(moveDx, moveDz);
+      }
+      ba.group.rotation.x = 0.04;
+      ba.group.rotation.z = Math.sin(ba.t * 11) * 0.04;
       if (ba.mixer) ba.mixer.update(dt);
       if (ba.t >= ba.duration) {
         this.scene.remove(ba.group);
@@ -7236,18 +7793,18 @@ export class KanoRunEngine implements GameEngineHandle {
     const fwdX = Math.sin(this.heading);
     const fwdZ = Math.cos(this.heading);
     const spec = this.getActiveVehicleSpec();
-    const speedRatio = Math.min(1, Math.abs(this.speed) / (spec.maxSpeed * 0.68));
+    const speedRatio = Math.min(1, Math.abs(this.speed) / (spec.maxSpeed * 0.84));
 
     const isPortrait = this.camera.aspect < 0.85;
     const isReversing = this.speed < -0.6;
     if (isReversing && this.screen === 'PLAYING') {
       this.audio.playReverseBeep();
     }
-    const speedPull = reduced ? 0 : speedRatio * 1.15 + (isReversing ? 0.95 : 0) + (this.driftBoostTimer > 0 ? 0.55 : 0);
+    const speedPull = reduced ? 0 : speedRatio * 1.32 + (isReversing ? 0.95 : 0) + (this.driftBoostTimer > 0 ? 0.65 : 0);
     let camBack = (isPortrait ? 7.2 : 6.4) + speedPull;
     let camUp = (isPortrait ? 3.85 : 3.25) + (this.onFlyover ? 0.35 : 0);
-    let lookAhead = (isPortrait ? 2.6 : 3.4) + (reduced ? 0 : speedRatio * 2.2);
-    let targetFov = (isPortrait ? 64 : 58) + (reduced ? 0 : speedRatio * 6 + (this.driftBoostTimer > 0 ? 4.2 : 0));
+    let lookAhead = (isPortrait ? 2.8 : 3.6) + (reduced ? 0 : speedRatio * 2.8);
+    let targetFov = (isPortrait ? 64 : 58) + (reduced ? 0 : speedRatio * 7.5 + (this.driftBoostTimer > 0 ? 5.2 : 0));
 
     if (mode === 'CLOSE') {
       camBack = (isPortrait ? 5.8 : 4.9) + speedPull * 0.55;
@@ -7533,17 +8090,113 @@ export class KanoRunEngine implements GameEngineHandle {
       potholesHit: this.potholesHit,
       raceCheckpointsHit: this.activeModeId === 'KEKE_RACE' || this.activeModeId === 'SPEED_FAST' ? this.raceCheckpointsHit : undefined,
       racePosition: this.activeModeId === 'KEKE_RACE' || this.activeModeId === 'SPEED_FAST' ? this.racePosition : undefined,
-      raceTotalRacers: this.activeModeId === 'KEKE_RACE' ? 4 : undefined,
+      raceTotalRacers: this.activeModeId === 'KEKE_RACE' ? (this.activeRaceBracket === 'TRIBE' ? 3 : 4) : undefined,
       raceCountdown: this.activeModeId === 'KEKE_RACE' && this.raceCountdown > 0 ? Math.ceil(this.raceCountdown) : 0,
       raceRivalName: this.activeModeId === 'KEKE_RACE' ? this.raceRivalName : undefined,
       raceRivalGapM: this.activeModeId === 'KEKE_RACE' ? this.raceRivalGapM : undefined,
+      raceBracketLabel: this.activeModeId === 'KEKE_RACE' ? (this.activeRaceBracket === 'TRIBE' ? 'Tribe Cup' : 'Party Cup') : undefined,
+      raceTeamLabel: this.activeModeId === 'KEKE_RACE' ? KEKE_RACE_TEAMS.find((t) => t.id === this.activeRaceTeamId)?.label : undefined,
       nextRaceGateDist: this.activeModeId === 'KEKE_RACE' || this.activeModeId === 'SPEED_FAST' ? this.nextRaceGateDist : undefined,
       ghostActive: this.activeModeId === 'TIME_ATTACK' && Boolean(this.ghostGroup),
       activeChapterTitle: getChapterById(this.activeChapterId)?.title,
       nearbyAdId: this.nearbyAdId,
       nearbyAdLabel: this.nearbyAdLabel,
+      shieldSec: this.shieldTimer > 0 ? Math.ceil(this.shieldTimer) : 0,
+      turboSec: this.turboTimer > 0 ? Math.ceil(this.turboTimer) : 0,
+      gems: this.gemsCollected,
+      nearMissCount: this.nearMissCount,
+      canFightKarota: this.canFightKarota && !this.karotaFight && this.karotaFightCooldown <= 0,
+      kekeDistM: this.onFoot ? Math.round(Math.hypot(this.driverFootX - this.px, this.driverFootZ - this.pz)) : 0,
+      pendingEtiquettePrompt: this.pendingEtiquettePrompt,
+      prayerAlert: this.prayerAlert,
+      karotaFight: this.karotaFight
+        ? {
+            officerName: this.karotaFight.officerName,
+            driverGrip: Math.round(this.karotaFight.driverGrip),
+            officerHp: Math.round(this.karotaFight.officerHp),
+            playerStamina: Math.round(this.karotaFight.playerStamina),
+            cooldown: this.karotaFight.cooldown,
+          }
+        : null,
       gameOver: this.gameOver,
     });
+  }
+
+  private checkPrayerAndChurchAlerts(): void {
+    if (this.screen !== 'PLAYING') return;
+    const hoursFloat = (this.timeOfDay * 24) % 24;
+    const day = this.save.dayNumber || 1;
+    const schedule: Array<{
+      id: string;
+      title: string;
+      timeLabel: string;
+      message: string;
+      kind: 'ISLAMIC' | 'CHURCH';
+      match: boolean;
+    }> = [
+      {
+        id: `d${day}-subh`,
+        title: 'Subh Prayer Time',
+        timeLabel: '5:35 AM',
+        message: 'Time for Subh (Fajr) prayer. Pull over safely or visit Emirate Central Mosque.',
+        kind: 'ISLAMIC',
+        match: hoursFloat >= 5.58 && hoursFloat <= 5.85,
+      },
+      {
+        id: `d${day}-zuhr`,
+        title: 'Zuhr Prayer Time',
+        timeLabel: '12:45 PM – 2:00 PM',
+        message: 'Time for Zuhr prayer. You can park safely at the Mosque entrance.',
+        kind: 'ISLAMIC',
+        match: hoursFloat >= 12.75 && hoursFloat <= 14.0,
+      },
+      {
+        id: `d${day}-asr`,
+        title: 'Asr Prayer Time',
+        timeLabel: '3:40 PM – 4:00 PM',
+        message: 'Time for Asr prayer. Remember to excuse any onboard passengers politely.',
+        kind: 'ISLAMIC',
+        match: hoursFloat >= 15.67 && hoursFloat <= 16.0,
+      },
+      {
+        id: `d${day}-maghrib`,
+        title: 'Maghrib Prayer Time',
+        timeLabel: '6:10 PM',
+        message: 'Sunset — time for Maghrib prayer at Emirate Central Mosque.',
+        kind: 'ISLAMIC',
+        match: hoursFloat >= 18.17 && hoursFloat <= 18.45,
+      },
+      {
+        id: `d${day}-ishai`,
+        title: 'Ishai Prayer Time',
+        timeLabel: '7:20 PM',
+        message: 'Evening — time for Ishai prayer before wrapping up the day.',
+        kind: 'ISLAMIC',
+        match: hoursFloat >= 19.33 && hoursFloat <= 19.65,
+      },
+      {
+        id: `d${day}-church`,
+        title: 'Sunday Church Service',
+        timeLabel: 'Sunday Morning',
+        message: "Sunday service is open at St. George's Chapel in Sabon Gari.",
+        kind: 'CHURCH',
+        match: day % 7 === 0 && hoursFloat >= 8.5 && hoursFloat <= 11.2,
+      },
+    ];
+    for (const s of schedule) {
+      if (s.match && !this.alertedPrayerKeys.has(s.id)) {
+        this.alertedPrayerKeys.add(s.id);
+        this.prayerAlert = {
+          id: s.id,
+          title: s.title,
+          timeLabel: s.timeLabel,
+          message: s.message,
+          kind: s.kind,
+        };
+        this.audio.playPickup();
+        break;
+      }
+    }
   }
 
   private updateNearbyAdAttribution(): void {
@@ -7770,13 +8423,13 @@ export class KanoRunEngine implements GameEngineHandle {
       this.fpsAccum = 0;
       this.fpsFrames = 0;
 
-      // Adaptive DPR governor: reacts swiftly on budget Android phones without oscillating sharpness
+      // Adaptive DPR governor: reacts swiftly on budget Android phones while keeping embedded iframes sharp
       if (!this.isSoftwareGl && this.screen === 'PLAYING' && this.assetsReady) {
-        const floorDpr = 1.0;
-        if (this.fpsValue > 0 && this.fpsValue < 28) {
+        const floorDpr = window.devicePixelRatio >= 1.5 ? 1.15 : 1.0;
+        if (this.fpsValue > 0 && this.fpsValue < 26) {
           this.lowFpsAccum += stepDt;
           this.highFpsAccum = 0;
-          if (this.lowFpsAccum >= 1.5 && this.adaptiveDpr > floorDpr) {
+          if (this.lowFpsAccum >= 1.0 && this.adaptiveDpr > floorDpr) {
             this.adaptiveDpr = Math.max(floorDpr, Number((this.adaptiveDpr - 0.15).toFixed(2)));
             this.renderer.setPixelRatio(this.adaptiveDpr);
             this.composer?.setPixelRatio(this.adaptiveDpr);
@@ -7834,9 +8487,94 @@ export class KanoRunEngine implements GameEngineHandle {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
         this.updateCamera(dt);
       } else if (this.screen === 'PLAYING' && !this.pendingScenario && !this.arrestState) {
-        this.updatePhysics(dt);
+        if (this.karotaFight) {
+          this.speed *= 0.6;
+          this.lateralVel = 0;
+          const f = this.karotaFight;
+          f.cooldown = Math.max(0, f.cooldown - dt);
+          f.playerStamina = Math.min(100, f.playerStamina + dt * 22);
+          f.driverGrip = Math.max(0, f.driverGrip - dt * 10.5);
+          if (f.officerRef) f.officerRef.group.rotation.x = THREE.MathUtils.lerp(f.officerRef.group.rotation.x, 0, Math.min(1, dt * 8));
+          if (f.driverGrip <= 0) {
+            const title = f.officerName;
+            this.karotaFight = null;
+            this.arrestState = {
+              tickets: [...this.activeTickets],
+              penaltyFine: ARREST_PENALTY_FINE,
+              totalOwed: ARREST_PENALTY_FINE + this.activeTickets.reduce((s, t) => s + t.fine, 0),
+              officerTitle: title,
+            };
+            this.audio.playWhistle();
+            this.pushNotification('Overpowered!', 'KAROTA detained your Keke — settle the fine to roll again.', 'warning');
+          }
+        } else {
+          this.updatePhysics(dt);
+        }
       } else {
         this.audio.update(0, 0, false, this.getSunClock().phase === 'Night', dt, this.inMarketNoise);
+      }
+      if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+      if (this.turboTimer > 0) this.turboTimer = Math.max(0, this.turboTimer - dt);
+      if (this.nearMissCooldown > 0) this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
+      if (this.karotaFightCooldown > 0) this.karotaFightCooldown = Math.max(0, this.karotaFightCooldown - dt);
+      if (this.screen === 'PLAYING' && !this.arrestState) {
+        const px = this.onFoot ? this.driverFootX : this.px;
+        const pz = this.onFoot ? this.driverFootZ : this.pz;
+        // Driver can ALWAYS step out to fight/punch KAROTA officers (anywhere on foot or within 32m of a post!)
+        this.canFightKarota = this.onFoot || this.karotaPosts.some((kp) => Math.hypot(px - kp.x, pz - kp.z) < 32);
+        const nowSec = now * 0.001;
+        for (const art of this.roadArtifacts) {
+          if (art.respawnTimer > 0) {
+            art.respawnTimer = Math.max(0, art.respawnTimer - dt);
+            art.group.visible = art.respawnTimer <= 0;
+            continue;
+          }
+          art.group.visible = true;
+          const core = art.group.children[1];
+          const ring = art.group.children[2];
+          if (core) {
+            core.rotation.y += dt * 1.9;
+            core.position.y = 1.05 + Math.sin(nowSec * 2.8 + art.phase) * 0.16;
+          }
+          if (ring) {
+            ring.rotation.x += dt * 1.4;
+            ring.rotation.y -= dt * 1.1;
+          }
+          if (Math.hypot(px - art.x, pz - art.z) < 2.85) {
+            art.respawnTimer = 26;
+            art.group.visible = false;
+            this.audio.playPickup();
+            if (art.kind === 'SHIELD') {
+              this.shieldTimer = 12;
+              this.pushNotification('Shield Active (12s)!', 'Blocks your next collision damage!', 'positive');
+            } else if (art.kind === 'TURBO') {
+              this.turboTimer = 6;
+              this.pushNotification('Turbo Boost (6s)!', '+38% Keke top speed — hang tight!', 'positive');
+            } else if (art.kind === 'GEM') {
+              this.gemsCollected += 1;
+              this.runScorePoints += 250;
+              this.healthLocal = Math.min(100, this.healthLocal + 15);
+              this.callbacks.onSaveMutate((prev) => ({ ...prev, scorePoints: prev.scorePoints + 250 }));
+              this.pushNotification('Life Saver Gem!', '+1 Gem · +250 pts · +15% health!', 'positive');
+            } else if (art.kind === 'FUEL') {
+              this.fuelLocal = Math.min(100, this.fuelLocal + 35);
+              this.pushNotification('Fuel Jerrycan!', '+35% Fuel tank refill!', 'positive');
+            } else if (art.kind === 'ARMOR') {
+              this.healthLocal = Math.min(100, this.healthLocal + 35);
+              this.pushNotification('Equipment Kit!', '+35% Keke armor & body repair!', 'positive');
+            } else {
+              this.runScorePoints += 400;
+              this.runEarnings += 1000;
+              this.callbacks.onSaveMutate((prev) => ({
+                ...prev,
+                cash: prev.cash + 1000,
+                scorePoints: prev.scorePoints + 400,
+              }));
+              this.audio.playCash();
+              this.pushNotification('Golden Kano Artifact!', '+₦1,000 cash · +400 score pts!', 'positive');
+            }
+          }
+        }
       }
       if (this.hitstopTimer <= 0 && this.screen !== 'PAUSED' && !this.pendingScenario && !this.arrestState) {
         this.updateTrafficAndPeds(dt, now * 0.001);
@@ -7866,6 +8604,7 @@ export class KanoRunEngine implements GameEngineHandle {
     const hudInterval = this.isMobileDevice ? 0.11 : 0.085;
     if (this.hudEmitAccum >= hudInterval) {
       this.hudEmitAccum = 0;
+      this.checkPrayerAndChurchAlerts();
       this.emitHud();
     }
 
@@ -7896,6 +8635,7 @@ export class KanoRunEngine implements GameEngineHandle {
     else if (e.code === 'KeyR' && this.screen === 'PLAYING') this.nextRadioStation();
     else if (e.code === 'KeyE' && this.screen === 'PLAYING') this.interactStation();
     else if (e.code === 'KeyF' && this.screen === 'PLAYING') this.toggleOnFoot();
+    else if (e.code === 'KeyP' && this.screen === 'PLAYING') this.punchKarota();
   };
 
   private updateLifeProximity(px: number, pz: number): void {

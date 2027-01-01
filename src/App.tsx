@@ -24,6 +24,7 @@ import {
   ListMusic,
   MapPin,
   Menu,
+  Mic,
   Navigation,
   Palette,
   Pause,
@@ -59,9 +60,11 @@ import { KanoArcadeBanner } from './components/KanoArcadeBanner';
 import { LifeInteractModal } from './components/LifeInteractModal';
 import { LifePanel } from './components/LifePanel';
 import { Minimap } from './components/Minimap';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { TouchControls } from './components/TouchControls';
+import { VoiceStudioModal } from './components/VoiceStudioModal';
 import { trackAdClick, trackEvent } from './game/analytics';
-import { formatNaira, KANO_ROUTES, xpRequiredForLevel } from './game/data';
+import { formatNaira, KANO_ROUTES, KEKE_RACE_TEAMS, xpRequiredForLevel } from './game/data';
 import { resolveActiveCampaign, type RuffNeckHubSectionId } from './game/ruffneckCatalog';
 import { claimNaijaChallenge, formatMissionValue } from './game/economy';
 import { KanoRunEngine } from './game/engine';
@@ -99,6 +102,7 @@ import {
   GameModeId,
   HudSnapshot,
   NaijaCulture,
+  RaceBracket,
   RoadTrafficMode,
 } from './game/types';
 
@@ -152,6 +156,7 @@ export default function App() {
   const [driveModelsOpen, setDriveModelsOpen] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const [voiceStudioOpen, setVoiceStudioOpen] = useState(false);
   const [lifeInteraction, setLifeInteraction] = useState<import('./game/lifePlaces').ActiveLifeInteraction | null>(null);
   const [onboardDismissed, setOnboardDismissed] = useState(() => {
     try {
@@ -252,6 +257,9 @@ export default function App() {
   const [profileModalEdit, setProfileModalEdit] = useState(false);
   const [activeAdId, setActiveAdId] = useState<string | null>(null);
   const [ruffneckHubSection, setRuffneckHubSection] = useState<RuffNeckHubSectionId | null>(null);
+  const [raceModalOpen, setRaceModalOpen] = useState(false);
+  const [selectedRaceBracket, setSelectedRaceBracket] = useState<RaceBracket>('TRIBE');
+  const [selectedRaceTeamId, setSelectedRaceTeamId] = useState<string>('tribe-hausa');
   const pendingLaunchRef = useRef<null | (() => void)>(null);
   const [cloudUser, setCloudUser] = useState<{ uid: string; displayName: string; emailVerified: boolean } | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -559,7 +567,11 @@ export default function App() {
   // Global keyboard shortcuts for pause/panels
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (e.code === 'Escape') {
+        if (raceModalOpen) {
+          setRaceModalOpen(false);
+          return;
+        }
         if (panel) {
           setPanel(null);
           if (hud.screen === 'PAUSED') engineRef.current?.setScreen('PLAYING');
@@ -574,7 +586,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [panel, hud.screen]);
+  }, [panel, hud.screen, raceModalOpen]);
 
   const wasPlayingRef = useRef(false);
 
@@ -642,12 +654,27 @@ export default function App() {
   };
 
   const handleStartMode = (modeId: GameModeId) => {
+    if (modeId === 'KEKE_RACE') {
+      setRaceModalOpen(true);
+      return;
+    }
     ensureProfileThenRun(() => {
       setPanel(null);
       wasPlayingRef.current = false;
       trackEvent('mode_start', { modeId });
       recordRunPlayed();
       engineRef.current?.startMode(modeId);
+    });
+  };
+
+  const handleLaunchKekeRace = (bracket: RaceBracket, teamId: string) => {
+    setRaceModalOpen(false);
+    ensureProfileThenRun(() => {
+      setPanel(null);
+      wasPlayingRef.current = false;
+      trackEvent('mode_start', { modeId: 'KEKE_RACE', bracket, teamId });
+      recordRunPlayed();
+      engineRef.current?.startMode('KEKE_RACE', { raceBracket: bracket, raceTeam: teamId });
     });
   };
 
@@ -991,6 +1018,9 @@ export default function App() {
                   <span className="truncate">RuffNeck Entertainment · Hassan Zakariya</span>
                   <span className="shrink-0 whitespace-nowrap">Kano, Nigeria</span>
                 </div>
+                <div className="pt-1">
+                  <PWAInstallButton />
+                </div>
               </div>
             </div>
           </div>
@@ -1157,13 +1187,13 @@ export default function App() {
               <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
                 <div className="px-8 py-4 rounded-3xl bg-[#090d16]/90 border-2 border-[#fde047] shadow-[0_18px_48px_rgba(0,0,0,0.65)] text-center">
                   <div className="text-[11px] font-black uppercase tracking-[0.22em] text-[#c084fc]">
-                    Kano Street Grand Prix
+                    {hud.raceBracketLabel || 'Kano Street Grand Prix'} {hud.raceTeamLabel ? `· ${hud.raceTeamLabel}` : ''}
                   </div>
                   <div className="font-display text-6xl sm:text-7xl font-black text-[#fde047] leading-none mt-1">
                     {hud.raceCountdown}
                   </div>
                   <div className="text-xs font-semibold text-white/85 mt-1">
-                    3 AI rival Kekes ready on the line
+                    {Math.max(1, (hud.raceTotalRacers || 4) - 1)} rival Kekes ready on the line
                   </div>
                 </div>
               </div>
@@ -1242,18 +1272,18 @@ export default function App() {
 
             <div className="flex items-start justify-between gap-2 sm:gap-3 w-full">
             {/* Top-Left Wallet, Day, Surge & Active Fare */}
-            <div className="flex flex-col gap-1 sm:gap-2 max-w-[152px] sm:max-w-[265px] min-w-0 pointer-events-auto">
-              <div className="hud-card-gold px-2 py-1.5 sm:px-3.5 sm:py-2.5 rounded-xl">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-mono-num text-base sm:text-xl font-bold text-[#f59e0b]">
+            <div className="flex flex-col gap-1 sm:gap-2 max-w-[132px] sm:max-w-[265px] min-w-0 pointer-events-auto">
+              <div className="hud-card-gold px-2 py-1 sm:px-3.5 sm:py-2.5 rounded-lg sm:rounded-xl">
+                <div className="flex items-baseline justify-between gap-1 sm:gap-2">
+                  <span className="font-mono-num text-sm sm:text-xl font-bold text-[#f59e0b]">
                     {formatNaira(hud.cash)}
                   </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => engineRef.current?.cycleWeather()}
                       title={`Weather: ${hud.weatherLabel} (${hud.weatherMode}) — tap to switch`}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#f7f2e8]/10 hover:bg-[#f7f2e8]/20 text-[9px] sm:text-[10px] font-semibold transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-1 py-0.5 sm:px-1.5 rounded bg-[#f7f2e8]/10 hover:bg-[#f7f2e8]/20 text-[9px] sm:text-[10px] font-semibold transition-colors cursor-pointer"
                       style={{
                         color:
                           hud.weather === 'HARMATTAN'
@@ -1276,7 +1306,7 @@ export default function App() {
                       )}
                       <span className="hidden sm:inline">{hud.weatherLabel}</span>
                     </button>
-                    <span className="text-[10px] sm:text-xs font-mono-num text-[#f7f2e8]/75 shrink-0">
+                    <span className="text-[9px] sm:text-xs font-mono-num text-[#f7f2e8]/75 shrink-0">
                       {hud.clockLabel}
                     </span>
                   </div>
@@ -1293,7 +1323,7 @@ export default function App() {
                     Bal {Math.min(100, Math.round((hud.dailyEarnings / (hud.dailyBalanceTarget ?? 3500)) * 100))}%
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-[#f7f2e8]/78 mt-0.5 font-mono-num">
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[8.5px] sm:text-[11px] text-[#f7f2e8]/78 mt-0.5 font-mono-num">
                   <span>D{hud.dayNumber}</span>
                   <span aria-hidden="true">·</span>
                   <span>Lv{hud.level}</span>
@@ -1315,7 +1345,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <div className="h-1 rounded bg-[#f7f2e8]/12 mt-1.5 overflow-hidden">
+                <div className="h-0.5 sm:h-1 rounded bg-[#f7f2e8]/12 mt-1 sm:mt-1.5 overflow-hidden">
                   <div
                     className="h-full bg-[#f59e0b] transition-all"
                     style={{ width: `${Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100)}%` }}
@@ -1661,7 +1691,7 @@ export default function App() {
 
             {/* Top-Right Compact Controls & Minimap */}
             <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0 pointer-events-auto">
-              <div className="relative flex items-center gap-1.5">
+              <div className="relative flex items-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
                   title="Kano Hustler Phone — News, Calls & Wallet"
@@ -1671,7 +1701,7 @@ export default function App() {
                     engineRef.current?.setScreen('PAUSED');
                     setPhoneOpen(true);
                   }}
-                  className="h-8 sm:h-9 px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/94 border border-[#34d399]/65 text-[#a7f3d0] text-[11px] font-semibold hover:bg-[#10b981] hover:text-[#052e16] transition-colors whitespace-nowrap"
+                  className="w-7 h-7 sm:w-auto sm:h-9 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/94 border border-[#34d399]/65 text-[#a7f3d0] text-[11px] font-semibold hover:bg-[#10b981] hover:text-[#052e16] transition-colors whitespace-nowrap"
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Phone</span>
@@ -1681,7 +1711,7 @@ export default function App() {
                   title="Game Menu"
                   aria-label="Open Game Menu"
                   onClick={() => setHudMenuOpen((v) => !v)}
-                  className="relative h-8 sm:h-9 px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/94 border border-[#f59e0b]/70 text-[#fde68a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
+                  className="relative w-7 h-7 sm:w-auto sm:h-9 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/94 border border-[#f59e0b]/70 text-[#fde68a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
                 >
                   <Menu className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   <span className="hidden sm:inline">Menu</span>
@@ -1697,92 +1727,107 @@ export default function App() {
                     setHudMenuOpen(false);
                     engineRef.current?.setScreen(hud.screen === 'PAUSED' ? 'PLAYING' : 'PAUSED');
                   }}
-                  className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/94 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
+                  className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-[#140e0a]/94 border border-[var(--border-hairline)] hover:border-[#f59e0b]"
                 >
-                  {hud.screen === 'PAUSED' ? <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+                  {hud.screen === 'PAUSED' ? <Play className="w-3 h-3 sm:w-4 sm:h-4" /> : <Pause className="w-3 h-3 sm:w-4 sm:h-4" />}
                 </button>
 
-                {/* Crisp solid Menu popover drawer — zero backdrop-blur over WebGL */}
+                {/* Crisp grouped Menu popover drawer — faster 1-tap navigation, zero backdrop-blur */}
                 {hudMenuOpen && (
-                  <div className="absolute right-0 top-10 sm:top-11 z-40 w-48 rounded-xl bg-[#160f0b] border border-[#f59e0b]/55 shadow-2xl p-1.5 space-y-1 text-xs font-semibold text-[#f7f2e8]">
+                  <div className="absolute right-0 top-10 sm:top-11 z-40 w-52 rounded-xl bg-[#160f0b] border border-[#f59e0b]/55 shadow-2xl p-2 space-y-2 text-xs font-semibold text-[#f7f2e8]">
                     {[
-                      { label: 'Modes & Chapters', icon: <Trophy className="w-3.5 h-3.5 text-[#fbbf24]" />, action: () => openPanel('MODES') },
-                      { label: 'Routes (60+)', icon: <MapPin className="w-3.5 h-3.5 text-[#38bdf8]" />, action: () => openPanel('ROUTES') },
-                      { label: 'Garage & Fleet', icon: <Wrench className="w-3.5 h-3.5 text-[#10b981]" />, action: () => openPanel('GARAGE') },
-                      { label: 'Life & Hustle', icon: <Coffee className="w-3.5 h-3.5 text-[#f472b6]" />, action: () => openPanel('LIFE') },
-                      { label: 'Challenges', icon: <Crown className="w-3.5 h-3.5 text-[#fde047]" />, action: () => openPanel('CHALLENGES') },
-                      { label: 'Paint Shop', icon: <Palette className="w-3.5 h-3.5 text-[#c084fc]" />, action: () => openPanel('SHOP') },
-                      { label: t.settings, icon: <Settings className="w-3.5 h-3.5 text-[#fde68a]" />, action: () => openPanel('SETTINGS') },
-                    ].map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        onClick={() => {
-                          setHudMenuOpen(false);
-                          item.action();
-                        }}
-                        className="w-full min-h-[36px] px-2.5 rounded-lg flex items-center gap-2.5 hover:bg-[#2a1d15] transition-colors text-left"
-                      >
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </button>
+                      {
+                        title: 'Drive & Compete',
+                        items: [
+                          { label: 'Modes & Races', icon: <Trophy className="w-3.5 h-3.5 text-[#fbbf24]" />, action: () => openPanel('MODES') },
+                          { label: 'Routes (60+)', icon: <MapPin className="w-3.5 h-3.5 text-[#38bdf8]" />, action: () => openPanel('ROUTES') },
+                          { label: 'Rewards & Top 3', icon: <Crown className="w-3.5 h-3.5 text-[#fde047]" />, action: () => openPanel('CHALLENGES') },
+                        ],
+                      },
+                      {
+                        title: 'Garage & Life',
+                        items: [
+                          { label: 'Garage & Fleet', icon: <Wrench className="w-3.5 h-3.5 text-[#10b981]" />, action: () => openPanel('GARAGE') },
+                          { label: 'Life & Hustle', icon: <Coffee className="w-3.5 h-3.5 text-[#f472b6]" />, action: () => openPanel('LIFE') },
+                          { label: 'Paint Shop', icon: <Palette className="w-3.5 h-3.5 text-[#c084fc]" />, action: () => openPanel('SHOP') },
+                        ],
+                      },
+                      {
+                        title: 'Audio & Tools',
+                        items: [
+                          {
+                            label: 'Voice Studio',
+                            icon: <Mic className="w-3.5 h-3.5 text-[#fb923c]" />,
+                            action: () => {
+                              engineRef.current?.setScreen('PAUSED');
+                              setVoiceStudioOpen(true);
+                            },
+                          },
+                          { label: t.settings, icon: <Settings className="w-3.5 h-3.5 text-[#fde68a]" />, action: () => openPanel('SETTINGS') },
+                        ],
+                      },
+                    ].map((group, gi) => (
+                      <div key={group.title} className={gi > 0 ? 'pt-1.5 border-t border-white/10' : ''}>
+                        <div className="px-2 pb-1 text-[9px] font-black uppercase tracking-wider text-[#fde68a]/60">
+                          {group.title}
+                        </div>
+                        <div className="space-y-0.5">
+                          {group.items.map((item) => (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => {
+                                setHudMenuOpen(false);
+                                item.action();
+                              }}
+                              className="w-full min-h-[34px] px-2 rounded-lg flex items-center gap-2.5 hover:bg-[#2a1d15] transition-colors text-left"
+                            >
+                              {item.icon}
+                              <span>{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
                 )}
               </div>
               <Minimap hud={hud} colorblind={colorblind} />
-              {/* Compact Mobile Radio Pill tucked under Minimap — tap frequency to pick any of 21 stations! */}
+              {/* Ultra-Slim Mobile Radio Chip tucked under Minimap — keeps road 100% open! */}
               <div
-                className="flex sm:hidden flex-col gap-0.5 px-1.5 py-1 rounded-lg bg-[#090d16]/94 border max-w-[134px]"
+                className="flex sm:hidden items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[#090d16]/94 border max-w-[104px]"
                 style={{ borderColor: hud.radio.enabled ? `${hud.radio.accentHex}99` : '#334155' }}
               >
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={hud.radio.enabled ? 'Mute Radio' : 'Turn on Radio'}
-                    onClick={() => engineRef.current?.toggleRadio()}
-                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded bg-[#201610]"
+                <button
+                  type="button"
+                  aria-label={hud.radio.enabled ? 'Mute Radio' : 'Turn on Radio'}
+                  onClick={() => engineRef.current?.toggleRadio()}
+                  className="w-4 h-4 shrink-0 flex items-center justify-center rounded bg-[#201610]"
+                  style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
+                >
+                  <Radio className="w-2.5 h-2.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Choose radio station"
+                  onClick={() => setRadioPickerOpen((v) => !v)}
+                  className="min-w-0 flex-1 leading-none text-left"
+                >
+                  <span
+                    className="font-mono-num text-[8.5px] font-bold truncate block"
                     style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
                   >
-                    <Radio className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Choose radio station"
-                    onClick={() => setRadioPickerOpen((v) => !v)}
-                    className="min-w-0 flex-1 leading-tight text-left"
-                  >
-                    <div
-                      className="font-mono-num text-[9px] font-bold truncate"
-                      style={{ color: hud.radio.enabled ? hud.radio.accentHex : '#a8a29e' }}
-                    >
-                      {hud.radio.frequency}
-                    </div>
-                    <div className="text-[8px] text-white/85 truncate">
-                      {hud.radio.enabled ? hud.radio.stationName : 'Off'}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next radio station"
-                    onClick={() => engineRef.current?.nextRadioStation()}
-                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded bg-[#1e293b] text-white"
-                  >
-                    <SkipForward className="w-2.5 h-2.5" />
-                  </button>
-                </div>
-                {hud.radio.enabled && (
-                  <div className="flex items-center justify-between gap-1 px-0.5">
-                    <div className="flex items-end gap-[2px] h-2" aria-hidden="true">
-                      <span className="w-[2px] h-full rounded-sm eq-bar" style={{ backgroundColor: hud.radio.accentHex }} />
-                      <span className="w-[2px] h-full rounded-sm eq-bar eq-bar-2" style={{ backgroundColor: hud.radio.accentHex }} />
-                      <span className="w-[2px] h-full rounded-sm eq-bar eq-bar-3" style={{ backgroundColor: hud.radio.accentHex }} />
-                    </div>
-                    <span className="text-[7px] font-mono-num font-bold tracking-wider uppercase" style={{ color: hud.radio.accentHex }}>
-                      LIVE · ∞
-                    </span>
-                  </div>
-                )}
+                    {hud.radio.enabled ? hud.radio.frequency : 'Radio'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next radio station"
+                  onClick={() => engineRef.current?.nextRadioStation()}
+                  className="w-4 h-4 shrink-0 flex items-center justify-center rounded bg-[#1e293b] text-white"
+                >
+                  <SkipForward className="w-2.5 h-2.5" />
+                </button>
               </div>
               <button
                 type="button"
@@ -1790,7 +1835,7 @@ export default function App() {
                   if (hud.screen === 'PLAYING') engineRef.current?.setScreen('PAUSED');
                   setRuffneckHubSection('all');
                 }}
-                className="pointer-events-auto self-end inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#090d16]/90 border border-[#f59e0b]/55 text-[9px] sm:text-[10px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors shadow whitespace-nowrap"
+                className="hidden sm:inline-flex pointer-events-auto self-end items-center gap-1 px-2 py-0.5 rounded-md bg-[#090d16]/90 border border-[#f59e0b]/55 text-[10px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors shadow whitespace-nowrap"
                 title="Open RuffNeck Entertainment Business Hub"
               >
                 <span>RuffNeck Ent.</span>
@@ -1894,32 +1939,39 @@ export default function App() {
             </div>
           ) : null}
 
-          {/* Compact GTA 6 / Lagos Life Context Chips: Step Out, Enter Keke, Mosque/Church, Shop, Talk & Opinions */}
+          {/* Context Action Chips: tucked on far-left above compact speedometer on phones (NEVER over the Keke roof!) */}
           {hud.screen === 'PLAYING' && !hud.driverIntroActive && !lifeInteraction && (
             <div
-              className="fixed left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto max-w-[92vw]"
+              className="fixed left-2 sm:left-1/2 sm:-translate-x-1/2 z-20 flex flex-wrap items-center justify-start sm:justify-center gap-1 pointer-events-auto max-w-[58vw] sm:max-w-[92vw]"
               style={{
                 bottom: save.settings.touchControls
-                  ? 'max(11.9rem, calc(env(safe-area-inset-bottom) + 11.2rem))'
-                  : 'max(6.8rem, env(safe-area-inset-bottom))',
+                  ? 'max(6.85rem, calc(env(safe-area-inset-bottom) + 6.5rem))'
+                  : 'max(5.5rem, env(safe-area-inset-bottom))',
               }}
             >
-              {hud.onFoot && hud.canEnterKeke && (
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.toggleOnFoot()}
-                  className="px-3 py-1.5 rounded-xl bg-[#f59e0b] text-[#120d0a] font-extrabold text-[11px] shadow-lg whitespace-nowrap"
-                >
-                  Enter Keke (F)
-                </button>
+              {hud.onFoot && (
+                <div className="flex items-center gap-1 px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-[#082f49]/95 border border-[#38bdf8]/60 text-[9px] sm:text-[10px] font-bold text-[#e0f2fe]">
+                  <span className="truncate">KEKE {hud.kekeDistM ?? 0}m</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      (hud.kekeDistM ?? 0) <= 8.5
+                        ? engineRef.current?.toggleOnFoot()
+                        : engineRef.current?.returnToKeke()
+                    }
+                    className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[#38bdf8] text-[#082f49] font-black text-[9px] sm:text-[10px] whitespace-nowrap"
+                  >
+                    {(hud.kekeDistM ?? 0) <= 8.5 ? 'Enter' : 'Return'}
+                  </button>
+                </div>
               )}
               {!hud.onFoot && hud.speedKmh < 18 && !hud.activeStreetStop && !hud.nearStation && (
                 <button
                   type="button"
                   onClick={() => engineRef.current?.toggleOnFoot()}
-                  className="px-3 py-1.5 rounded-xl bg-[#0f172a]/90 border border-white/25 text-[#fde68a] font-bold text-[11px] shadow-lg whitespace-nowrap hover:border-[#f59e0b]"
+                  className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-[#0f172a]/90 border border-white/25 text-[#fde68a] font-bold text-[9.5px] sm:text-[11px] shadow-lg whitespace-nowrap hover:border-[#f59e0b]"
                 >
-                  Step Out (F)
+                  Step Out
                 </button>
               )}
               {hud.nearLifePlace && (
@@ -1931,16 +1983,16 @@ export default function App() {
                       setLifeInteraction({ kind: place.kind, place });
                     }
                   }}
-                  className="px-3.5 py-1.5 rounded-xl text-[#090d16] font-extrabold text-[11px] shadow-lg whitespace-nowrap"
+                  className="px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-lg sm:rounded-xl text-[#090d16] font-extrabold text-[9.5px] sm:text-[11px] shadow-lg whitespace-nowrap"
                   style={{ backgroundColor: hud.nearLifePlace.accentHex }}
                 >
                   {hud.nearLifePlace.kind === 'HOME'
-                    ? 'Enter Home · Rest & Routine'
+                    ? 'Home'
                     : hud.nearLifePlace.kind === 'MOSQUE'
-                      ? 'Enter Mosque · Pray'
+                      ? 'Mosque'
                       : hud.nearLifePlace.kind === 'CHURCH'
-                        ? 'Enter Church · Pray'
-                        : `Shop · ${hud.nearLifePlace.name.split(' ')[0]}`}
+                        ? 'Church'
+                        : hud.nearLifePlace.name.split(' ')[0]}
                 </button>
               )}
               {hud.nearNpcTalk && (
@@ -1956,32 +2008,56 @@ export default function App() {
                       });
                     }
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-[#1e293b]/95 border border-[#fbbf24]/50 text-[#fef08a] font-bold text-[11px] shadow-lg whitespace-nowrap"
+                  className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-[#1e293b]/95 border border-[#fbbf24]/50 text-[#fef08a] font-bold text-[9.5px] sm:text-[11px] shadow-lg whitespace-nowrap"
                 >
-                  Talk · Debate Opinion
+                  Talk
                 </button>
+              )}
+              {hud.canFightKarota && !hud.karotaFight && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.startKarotaFight()}
+                  className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-[#dc2626] border border-[#fca5a5] text-white font-black text-[9.5px] sm:text-[11px] shadow-lg whitespace-nowrap"
+                >
+                  {hud.onFoot ? 'Punch KAROTA' : 'Fight KAROTA'}
+                </button>
+              )}
+              {Boolean(hud.shieldSec || hud.turboSec || hud.gems || hud.nearMissCount) && (
+                <div className="flex items-center gap-1 rounded-lg bg-[#090d16]/88 border border-white/15 px-1.5 py-0.5 text-[8.5px] sm:text-[10px] font-bold">
+                  {Boolean(hud.shieldSec) && <span className="text-[#38bdf8]">SHD {hud.shieldSec}s</span>}
+                  {Boolean(hud.turboSec) && <span className="text-[#fb7185]">TRB {hud.turboSec}s</span>}
+                  {Boolean(hud.gems) && <span className="text-[#34d399]">GEM {hud.gems}</span>}
+                  {Boolean(hud.nearMissCount) && <span className="text-[#fde047]">DODGE {hud.nearMissCount}</span>}
+                </div>
               )}
             </div>
           )}
 
-          {/* Bottom-Left Compact Speedometer & Vehicle/Driver Vitals (never covers Keke!) */}
+          {/* Bottom-Left Ultra-Compact Speedometer Strip on mobile (never covers Keke!) */}
           <div
             className="fixed z-20 pointer-events-none"
             style={{
-              left: 'max(0.5rem, env(safe-area-inset-left))',
+              left: 'max(0.45rem, env(safe-area-inset-left))',
               bottom: save.settings.touchControls
-                ? 'max(4.9rem, calc(env(safe-area-inset-bottom) + 4.7rem))'
-                : 'max(1rem, env(safe-area-inset-bottom))',
+                ? 'max(3.55rem, calc(env(safe-area-inset-bottom) + 3.4rem))'
+                : 'max(0.85rem, env(safe-area-inset-bottom))',
             }}
           >
-            <div className="px-2 py-1 sm:px-4 sm:py-3 rounded-xl bg-[#090d16]/90 border border-[var(--border-hairline)] min-w-[112px] sm:min-w-[186px]">
-              <div className="flex items-baseline gap-1.5 sm:gap-2">
-                <span className="font-display text-lg sm:text-4xl font-extrabold font-mono-num leading-none text-[#f7f2e8]">
-                  {hud.speedKmh}
-                </span>
-                <div className="text-[8px] sm:text-[11px] text-[#f7f2e8]/75 leading-tight flex sm:block items-center gap-1">
-                  <span>km/h</span>
-                  <span className="font-mono-num font-bold text-[#f59e0b]">G{hud.gear}</span>
+            <div className="px-1.5 py-1 sm:px-4 sm:py-3 rounded-lg sm:rounded-xl bg-[#090d16]/88 border border-[var(--border-hairline)] min-w-[104px] max-w-[150px] sm:max-w-none sm:min-w-[186px]">
+              <div className="flex items-baseline justify-between gap-1 sm:gap-2">
+                <div className="flex items-baseline gap-1">
+                  <span className="font-display text-base sm:text-4xl font-extrabold font-mono-num leading-none text-[#f7f2e8]">
+                    {hud.speedKmh}
+                  </span>
+                  <div className="text-[7.5px] sm:text-[11px] text-[#f7f2e8]/75 leading-tight flex sm:block items-center gap-0.5">
+                    <span>km/h</span>
+                    <span className="font-mono-num font-bold text-[#f59e0b]">G{hud.gear}</span>
+                  </div>
+                </div>
+                <div className="flex sm:hidden items-center gap-1 text-[7.5px] font-mono-num text-[#f7f2e8]/80">
+                  <span className={hud.fuel < 22 ? 'text-[#f87171]' : 'text-[#fde68a]'}>F{Math.round(hud.fuel)}</span>
+                  <span className="text-[#6ee7b7]">B{Math.round(hud.health)}</span>
+                  <span className={hud.energy < 25 ? 'text-[#f87171]' : 'text-[#fbbf24]'}>E{Math.round(hud.energy)}</span>
                 </div>
               </div>
               {/* RPM Bar */}
@@ -1994,8 +2070,8 @@ export default function App() {
                   }}
                 />
               </div>
-              {/* Fuel, Body & Energy */}
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2 mt-1 sm:mt-2.5 text-[8.5px] sm:text-[10px] font-mono-num text-[#f7f2e8]/75">
+              {/* Fuel, Body & Energy bars (sm+ full bars; mobile shows inline compact row above) */}
+              <div className="hidden sm:grid grid-cols-3 gap-2 mt-2.5 text-[10px] font-mono-num text-[#f7f2e8]/75">
                 <div>
                   <div className="flex justify-between mb-0.5">
                     <span className="inline-flex items-center gap-0.5">
@@ -2058,12 +2134,12 @@ export default function App() {
               </div>
 
               {/* Compact Engine Cooling, Rest, Quick Snacks & One-Way/Two-Way Strip */}
-              <div className="flex items-center gap-1 mt-1.5 pt-1.5 border-t border-white/10 pointer-events-auto">
+              <div className="flex items-center gap-1 mt-1 pt-1 sm:mt-1.5 sm:pt-1.5 border-t border-white/10 pointer-events-auto">
                 <button
                   type="button"
                   title="Pull over to rest & cool Keke engine"
                   onClick={() => engineRef.current?.toggleRestAndCool()}
-                  className={`flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg border text-[9px] sm:text-[10px] font-bold font-mono-num transition-colors ${
+                  className={`flex-1 inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1 py-0.5 sm:px-1.5 sm:py-1 rounded-md sm:rounded-lg border text-[8px] sm:text-[10px] font-bold font-mono-num transition-colors ${
                     hud.isResting
                       ? 'bg-[#065f46] border-[#34d399] text-[#d1fae5]'
                       : hud.engineOverheated || (hud.engineTemp ?? 38) >= 82
@@ -2072,13 +2148,13 @@ export default function App() {
                   }`}
                 >
                   {hud.isResting ? (
-                    <Snowflake className="w-3 h-3 text-[#6ee7b7]" />
+                    <Snowflake className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#6ee7b7]" />
                   ) : (
-                    <Thermometer className="w-3 h-3" />
+                    <Thermometer className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                   )}
                   <span>
                     {hud.isResting
-                      ? 'Cooling'
+                      ? 'Cool'
                       : `${Math.round(hud.engineTemp ?? 38)}°`}
                   </span>
                 </button>
@@ -2086,14 +2162,14 @@ export default function App() {
                   type="button"
                   title="Roadside snacks: Pure water, sugarcane, groundnuts, roasted corn"
                   onClick={() => setSnackMenuOpen((v) => !v)}
-                  className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg border text-[9px] sm:text-[10px] font-bold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-0.5 sm:gap-1 px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md sm:rounded-lg border text-[8px] sm:text-[10px] font-bold transition-colors ${
                     snackMenuOpen
                       ? 'bg-[#f59e0b] border-[#f59e0b] text-[#120d0a]'
                       : 'bg-[#1a130e] border-white/15 text-[#fde68a] hover:border-[#f59e0b]'
                   }`}
                 >
-                  <ShoppingBag className="w-3 h-3" />
-                  <span>Top-up</span>
+                  <ShoppingBag className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                  <span className="hidden sm:inline">Top-up</span>
                 </button>
                 <button
                   type="button"
@@ -2187,20 +2263,17 @@ export default function App() {
                     </div>
                     <div className="text-[9px] text-[#f7f2e8]/75 truncate">
                       {hud.radio.enabled
-                        ? `${hud.radio.autoAdvance === false ? 'REPEAT 1' : 'AUTO NEXT'} · ${hud.radio.stationIndex + 1}/${KANO_RADIO_STATIONS.length} FM`
+                        ? `MANUAL FM · ${hud.radio.stationIndex + 1}/${KANO_RADIO_STATIONS.length}`
                         : 'Muted'}
                     </div>
                   </div>
                 </button>
-                <button
-                  type="button"
-                  aria-label={hud.radio.autoAdvance === false ? 'Enable auto next after track ends' : 'Repeat current station'}
-                  title={hud.radio.autoAdvance === false ? 'Repeating this station (tap for auto-next)' : 'Auto-next after full track ends (tap to repeat)'}
-                  onClick={() => engineRef.current?.toggleRadioAutoAdvance()}
-                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-white/90 hover:text-[#fbbf24] hover:bg-[#334155] transition-colors"
+                <span
+                  title="Manual station lock — stations never auto-switch"
+                  className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-[#1e293b] text-[#fbbf24]"
                 >
-                  {hud.radio.autoAdvance === false ? <Repeat1 className="w-3.5 h-3.5 text-[#fbbf24]" /> : <Shuffle className="w-3.5 h-3.5" />}
-                </button>
+                  <Repeat1 className="w-3.5 h-3.5" />
+                </span>
                 <button
                   type="button"
                   aria-label="Open radio station list"
@@ -2266,18 +2339,10 @@ export default function App() {
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--border-hairline)] bg-[#19120d]">
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.toggleRadioAutoAdvance()}
-                    className="flex-1 min-h-[38px] rounded-lg px-3 text-xs font-semibold border border-[var(--border-hairline)] flex items-center justify-center gap-1.5"
-                    style={{
-                      backgroundColor: hud.radio.autoAdvance === false ? '#f59e0b' : '#241a13',
-                      color: hud.radio.autoAdvance === false ? '#120d0a' : '#f7f2e8',
-                    }}
-                  >
-                    {hud.radio.autoAdvance === false ? <Repeat1 className="w-3.5 h-3.5" /> : <Shuffle className="w-3.5 h-3.5" />}
-                    {hud.radio.autoAdvance === false ? 'Repeat This Station' : 'Auto Next After Full Track'}
-                  </button>
+                  <div className="flex-1 min-h-[38px] rounded-lg px-3 text-xs font-semibold border border-[#f59e0b]/45 bg-[#241a13] text-[#fde68a] flex items-center justify-center gap-1.5">
+                    <Repeat1 className="w-3.5 h-3.5" />
+                    Manual Station Lock · Repeat Only
+                  </div>
                   <button
                     type="button"
                     onClick={() => audioUploadRef.current?.click()}
@@ -2387,6 +2452,32 @@ export default function App() {
               >
                 <Camera className="w-4 h-4" />
                 <span>{save.settings.cameraMode}</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Switch Portrait or Landscape Display"
+                onClick={() => {
+                  const cur = save.settings.displayOrientation || 'AUTO';
+                  const next = cur === 'AUTO' ? 'PORTRAIT' : cur === 'PORTRAIT' ? 'LANDSCAPE' : 'AUTO';
+                  mutateSave((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, displayOrientation: next },
+                  }));
+                  try {
+                    const orient = screen.orientation as ScreenOrientation & {
+                      lock?: (o: string) => Promise<void>;
+                      unlock?: () => void;
+                    };
+                    if (next === 'PORTRAIT') void orient.lock?.('portrait').catch(() => {});
+                    else if (next === 'LANDSCAPE') void orient.lock?.('landscape').catch(() => {});
+                    else orient.unlock?.();
+                  } catch {
+                    // Browser orientation lock unavailable
+                  }
+                }}
+                className="h-10 px-2.5 flex items-center gap-1 rounded-xl bg-[#140e0a]/88 border border-[var(--border-hairline)] text-[10px] font-bold hover:border-[#f59e0b]"
+              >
+                {save.settings.displayOrientation || 'AUTO'}
               </button>
               <button
                 type="button"
@@ -2585,6 +2676,206 @@ export default function App() {
         )}
       </Suspense>
 
+      {/* Prayer Time & Sunday Church Service Alert Banner */}
+      {hud.prayerAlert && hud.screen === 'PLAYING' && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-md pointer-events-auto">
+          <div
+            className="rounded-2xl border-2 px-4 py-3 shadow-2xl flex items-start justify-between gap-3"
+            style={{
+              backgroundColor: hud.prayerAlert.kind === 'ISLAMIC' ? '#052e16' : '#082f49',
+              borderColor: hud.prayerAlert.kind === 'ISLAMIC' ? '#10b981' : '#38bdf8',
+            }}
+          >
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-wider text-[#fef08a]">
+                {hud.prayerAlert.kind === 'ISLAMIC' ? 'Daily Prayer Alert' : 'Sunday Service Alert'} · {hud.prayerAlert.timeLabel}
+              </div>
+              <div className="text-sm font-black text-white">{hud.prayerAlert.title}</div>
+              <p className="text-[11px] text-white/85 mt-0.5 leading-snug">{hud.prayerAlert.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.dismissPrayerAlert()}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 text-white text-[10px] font-bold"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Passenger Excuse Etiquette Prompt (when buying/stopping with onboard passengers) */}
+      {hud.pendingEtiquettePrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 pointer-events-auto">
+          <div className="w-full max-w-sm rounded-2xl bg-[#140e0a] border-2 border-[#f59e0b] p-5 space-y-3 shadow-2xl">
+            <h3 className="font-display text-xl font-black text-[#fef08a]">
+              Passengers Are Onboard!
+            </h3>
+            <p className="text-xs text-[#f7f2e8]/90 leading-relaxed">
+              You have <strong>{hud.pendingEtiquettePrompt.passengerCount}</strong> passenger(s) onboard (
+              <strong>{hud.pendingEtiquettePrompt.leadPassenger}</strong>) while trying to{' '}
+              <strong>{hud.pendingEtiquettePrompt.actionLabel}</strong>. Ask politely first?
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.resolveEtiquetteChoice(true)}
+                className="w-full py-2.5 rounded-xl bg-[#10b981] text-[#052e16] font-black text-xs"
+              >
+                Apologize &amp; Ask Politely (“Dan Allah ku yi hakuri…”)
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.resolveEtiquetteChoice(false)}
+                className="w-full py-2.5 rounded-xl bg-[#7f1d1d] border border-[#f87171]/60 text-white font-bold text-xs"
+              >
+                Buy Without Asking (Passengers Will Complain)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keke NAPEP Race Selector Modal: Tribe Cup (Hausa/Yoruba/Igbo) vs Political Party Cup (NDC/APC/PDP/ADC) */}
+      {raceModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose Keke NAPEP Race Cup"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#160f0b] border-2 border-[#a855f7]/70 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-2xl font-extrabold text-[#f7f2e8]">
+                  Keke NAPEP Race Cup
+                </h2>
+                <p className="text-xs text-[#f7f2e8]/72">
+                  Pick your bracket and choose your Keke team colors!
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRaceModalOpen(false)}
+                className="w-9 h-9 rounded-xl border border-white/15 flex items-center justify-center text-[#f7f2e8] hover:bg-white/10"
+                aria-label="Close race selector"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRaceBracket('TRIBE');
+                  setSelectedRaceTeamId('tribe-hausa');
+                }}
+                className={`py-2.5 rounded-xl border font-bold text-xs transition-colors ${
+                  selectedRaceBracket === 'TRIBE'
+                    ? 'bg-[#f59e0b] text-[#120d0a] border-[#fde047]'
+                    : 'bg-[#241811] text-[#f7f2e8] border-white/15 hover:border-[#f59e0b]/60'
+                }`}
+              >
+                Tribe Cup (3 Racers)
+                <div className="text-[10px] font-normal opacity-85">Hausa · Yoruba · Igbo</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRaceBracket('PARTY');
+                  setSelectedRaceTeamId('party-ndc');
+                }}
+                className={`py-2.5 rounded-xl border font-bold text-xs transition-colors ${
+                  selectedRaceBracket === 'PARTY'
+                    ? 'bg-[#a855f7] text-white border-[#e9d5ff]'
+                    : 'bg-[#241811] text-[#f7f2e8] border-white/15 hover:border-[#a855f7]/60'
+                }`}
+              >
+                Party Cup (4 Racers)
+                <div className="text-[10px] font-normal opacity-85">NDC · APC · PDP · ADC</div>
+              </button>
+            </div>
+
+            <div className={`grid gap-2 ${selectedRaceBracket === 'TRIBE' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {KEKE_RACE_TEAMS.filter((tm) => tm.bracket === selectedRaceBracket).map((tm) => {
+                const active = selectedRaceTeamId === tm.id;
+                return (
+                  <button
+                    key={tm.id}
+                    type="button"
+                    onClick={() => setSelectedRaceTeamId(tm.id)}
+                    className="p-3 rounded-xl border-2 text-center transition-all"
+                    style={{
+                      backgroundColor: active ? `${tm.bodyHex}33` : '#241811',
+                      borderColor: active ? tm.bodyHex : 'rgba(255,255,255,0.14)',
+                    }}
+                  >
+                    <div className="mx-auto w-8 h-3 rounded-full mb-1.5 border border-white/50" style={{ background: `linear-gradient(90deg, ${tm.bodyHex} 60%, ${tm.canopyHex} 60%)` }} />
+                    <div className="font-display text-base font-extrabold text-[#f7f2e8]">{tm.label}</div>
+                    <div className="text-[10px] text-[#f7f2e8]/68">{tm.tagline}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={!assetsReady}
+              onClick={() => handleLaunchKekeRace(selectedRaceBracket, selectedRaceTeamId)}
+              className="w-full min-h-[48px] rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#120d0a] font-display text-lg font-extrabold disabled:opacity-50"
+            >
+              START {selectedRaceBracket === 'TRIBE' ? 'TRIBE' : 'PARTY'} RACE
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* KAROTA Tussle / Dragging Struggle & PUNCH Button */}
+      {hud.karotaFight && (
+        <div className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 pointer-events-auto">
+          <div className="w-full max-w-sm rounded-2xl bg-[#140808]/95 border-2 border-[#ef4444] p-4 shadow-2xl space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-black text-[#fef08a]">
+              <span>{hud.karotaFight.officerName}</span>
+              <span className="text-[#f87171]">TUSSLE!</span>
+            </div>
+            <div className="space-y-1.5 text-[10px] font-bold">
+              <div>
+                <div className="flex justify-between text-[#f8fafc] mb-0.5">
+                  <span>Break-Free Grip</span>
+                  <span>{hud.karotaFight.driverGrip}%</span>
+                </div>
+                <div className="h-2.5 rounded-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#ef4444] via-[#f59e0b] to-[#10b981] transition-all duration-100"
+                    style={{ width: `${Math.max(0, Math.min(100, hud.karotaFight.driverGrip))}%` }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-[#fca5a5] mb-0.5">
+                  <span>Officer Balance</span>
+                  <span>{hud.karotaFight.officerHp}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-[#ef4444] transition-all duration-100"
+                    style={{ width: `${Math.max(0, Math.min(100, hud.karotaFight.officerHp))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.punchKarota()}
+              className="w-full py-3 rounded-xl bg-[#f59e0b] active:scale-95 text-[#120d0a] font-black text-base tracking-wide shadow-lg border border-[#fef08a]"
+            >
+              PUNCH! (P)
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* KAROTA Capture & Police Arrest Modal (triggered when tickets exceed 3) */}
       {hud.arrestState && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
@@ -2652,6 +2943,14 @@ export default function App() {
           <LifeInteractModal
             interaction={lifeInteraction}
             cash={hud.cash}
+            timeText={hud.clockLabel}
+            needs={{
+              energy: save.energy,
+              hunger: save.hunger ?? 80,
+              thirst: save.thirst ?? 80,
+              hygiene: save.hygiene ?? 80,
+              stress: save.stress ?? 15,
+            }}
             onClose={() => setLifeInteraction(null)}
             onPrayer={(act) => engineRef.current?.performPrayerAction(act)}
             onBuyItem={(item) => engineRef.current?.buyShopItem(item)}
@@ -2659,6 +2958,10 @@ export default function App() {
             onHomeAction={(act) => engineRef.current?.performHomeAction(act)}
           />
         </Suspense>
+      )}
+      {/* In-App Hausa Voice Recording & Upload Studio */}
+      {voiceStudioOpen && (
+        <VoiceStudioModal onClose={() => setVoiceStudioOpen(false)} />
       )}
       {/* Driver Name, Location, Tribe & Avatar Setup / Edit Modal */}
       {profileModalOpen && (

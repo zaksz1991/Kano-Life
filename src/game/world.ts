@@ -12,6 +12,7 @@ import {
   WORLD_HALF_SIZE,
 } from './data';
 import { KanoAssetLibrary } from './assets';
+import { KANO_LIFE_PLACES } from './lifePlaces';
 import { mountKanoBuildingTitles } from './buildingSigns';
 import { mountRuffNeckBillboardsAndSigns } from './ruffneckAds';
 import { ProceduralTexturePack } from './textures';
@@ -716,13 +717,15 @@ export function buildKanoWorld(
         pickupPoints.push({ x: curbX, z: bz + (rand() - 0.5) * 18, label: nearestLabel });
         pickupPoints.push({ x: narrowCx + (rand() - 0.5) * 8, z: bz + blockSpan * 0.48 + 1.2, label: nearestLabel });
 
-        // Streetlamps along pulled-back outer sidewalk curb
+        // Streetlamps along pulled-back outer sidewalk curb (solid collision poles!)
         [bz - blockSpan * 0.4, bz + blockSpan * 0.4].forEach((lz) => {
-          dummy.position.set(bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 0.9 : -FLYOVER_CORRIDOR_HALF_W - 0.9, 0.16, lz);
+          const lx = bx > 0 ? FLYOVER_CORRIDOR_HALF_W + 0.9 : -FLYOVER_CORRIDOR_HALF_W - 0.9;
+          dummy.position.set(lx, 0.16, lz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           lampMatrices.push(dummy.matrix.clone());
+          colliders.push({ minX: lx - 0.34, maxX: lx + 0.34, minZ: lz - 0.34, maxZ: lz + 0.34 });
         });
 
         // Dedicated Ado Bayero Mall slot on the pulled-back East Zoo Road block (30, 150)
@@ -778,7 +781,7 @@ export function buildKanoWorld(
       pickupPoints.push({ x: bx - blockSpan * 0.48 - 1.2, z: bz + (rand() - 0.5) * 14, label });
       pickupPoints.push({ x: bx + (rand() - 0.5) * 14, z: bz + blockSpan * 0.48 + 1.2, label });
 
-      // Streetlamp corners
+      // Streetlamp corners (solid collision poles!)
       const lo = blockSpan * 0.46;
       [
         [bx - lo, bz - lo],
@@ -789,6 +792,7 @@ export function buildKanoWorld(
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         lampMatrices.push(dummy.matrix.clone());
+        colliders.push({ minX: lx - 0.34, maxX: lx + 0.34, minZ: lz - 0.34, maxZ: lz + 0.34 });
       });
 
       // Block (-90, -90): Emirate Mosque Landmark + glowing emerald prayer entrance pad
@@ -1093,7 +1097,10 @@ export function buildKanoWorld(
           }
         }
         placeGlb('goat', bx - 16, bz + 15, rand() * 6, 0.18, 1.0);
-        placeGlb('goat', bx - 14, bz + 16.5, rand() * 6, 0.18, 0.92);
+        placeGlb('chicken', bx - 12.5, bz + 15.8, rand() * 6, 0.18, 1.0);
+        placeGlb('chicken', bx - 11.4, bz + 16.4, rand() * 6, 0.18, 0.92);
+        placeGlb('wheelbarrow-lite', bx + 13.5, bz + 13.2, -0.6, 0.18, 1.0);
+        placeGlb('child-seller', bx + 11.2, bz + 14.8, 0.4, 0.18, 1.0, true);
         continue;
       }
 
@@ -1107,6 +1114,9 @@ export function buildKanoWorld(
         placeGlb('cow', bx - 5, bz + 4, 0.8, 0.18, 1.05);
         placeGlb('cow', bx - 2, bz + 7, 2.2, 0.18, 0.95);
         placeGlb('goat', bx + 8, bz - 4, 1.3, 0.18, 1.0);
+        placeGlb('chicken', bx + 6, bz + 5, 0.5, 0.18, 1.0);
+        placeGlb('chicken', bx + 7.2, bz + 6.1, 2.4, 0.18, 0.9);
+        placeGlb('child-seller', bx - 9, bz + 11, 0.2, 0.18, 1.0, true);
         continue;
       }
 
@@ -2630,8 +2640,118 @@ export function buildKanoWorld(
       minZ: rg.z - 7.8,
       maxZ: rg.z - 4.0,
     });
-    placeGlb('repair-kits', rg.x + 3.8, rg.z - 3.6, -Math.PI / 5, 0.04, 1.0, false);
+    placeGlb('repair-kits', rg.x + 2.8, rg.z - 2.35, -Math.PI / 6, 0.06, 1.65, false);
     placeGlb('motorcycle-low-poly', rg.x - 5.2, rg.z - 3.4, Math.PI / 4, 0.04, 1.0, false);
+  });
+
+  // 11b. Visible Physical Entry / Exit Doorways & Signs for Home, Mosque, Church, Mall & Shops
+  KANO_LIFE_PLACES.forEach((lp) => {
+    const accentHex = new THREE.Color(lp.accentHex).getHex();
+    const portal = new THREE.Group();
+    portal.position.set(lp.x, 0, lp.z);
+
+    // Glowing floor entry ring
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(2.8, 3.85, 28),
+      new THREE.MeshBasicMaterial({
+        color: accentHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        toneMapped: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.07;
+    portal.add(ring);
+
+    // Architectural Entry/Exit twin pillars + illuminated header beam
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.3 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: accentHex, toneMapped: false });
+    const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.1, 0.42), pillarMat);
+    leftPillar.position.set(-2.35, 2.05, 0);
+    const rightPillar = leftPillar.clone();
+    rightPillar.position.x = 2.35;
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.55, 0.55), glowMat);
+    lintel.position.set(0, 4.15, 0);
+    portal.add(leftPillar, rightPillar, lintel);
+
+    // High-contrast double-sided ENTRY / EXIT signboard
+    const bgHex =
+      lp.kind === 'MOSQUE'
+        ? '#052e16'
+        : lp.kind === 'CHURCH'
+          ? '#082f49'
+          : lp.kind === 'HOME'
+            ? '#2e1065'
+            : '#431407';
+    const signMat = makeStopSign(
+      `ENTRY / EXIT · ${lp.kind}`,
+      `${lp.name.toUpperCase()}`,
+      bgHex,
+      lp.accentHex,
+      '#fef9c3',
+    );
+    const signFront = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.38), signMat);
+    signFront.position.set(0, 4.95, 0.3);
+    const signBack = signFront.clone();
+    signBack.position.z = -0.3;
+    signBack.rotation.y = Math.PI;
+    portal.add(signFront, signBack);
+
+    // Ensure physical building / storefront is visibly present right behind the Entry/Exit doorway
+    if (lp.kind === 'SHOP') {
+      const facadeMat = new THREE.MeshStandardMaterial({
+        color: lp.id === 'sufi-mart' ? 0x0f766e : lp.id === 'sabon-gari-mall' ? 0x1d4ed8 : 0xb45309,
+        roughness: 0.65,
+      });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(9.6, 5.2, 6.0), facadeMat);
+      body.position.set(0, 2.6, -5.8);
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(10.0, 0.35, 2.4),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45 }),
+      );
+      awning.position.set(0, 3.3, -2.5);
+      portal.add(body, awning);
+      placeGlb(
+        lp.id === 'sabon-gari-mall' ? 'mall' : 'kirana',
+        lp.x,
+        lp.z - 8.5,
+        0,
+        0.04,
+        lp.id === 'sabon-gari-mall' ? 0.45 : 0.9,
+        false,
+      );
+    } else if (lp.kind === 'HOME') {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(8.5, 4.0, 6.0),
+        new THREE.MeshStandardMaterial({ color: 0xddd6fe, roughness: 0.8 }),
+      );
+      wall.position.set(0, 2.0, -5.4);
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(9.2, 0.45, 6.6),
+        new THREE.MeshStandardMaterial({ color: 0x581c87, roughness: 0.55 }),
+      );
+      roof.position.set(0, 4.2, -5.4);
+      portal.add(wall, roof);
+    } else if (lp.kind === 'MOSQUE') {
+      placeGlb('mosque', lp.x, lp.z - 12.0, 0, 0.04, 0.52, false);
+    } else if (lp.kind === 'CHURCH') {
+      const nave = new THREE.Mesh(
+        new THREE.BoxGeometry(8.8, 6.2, 9.0),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 }),
+      );
+      nave.position.set(0, 3.1, -6.8);
+      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.2, 0.25), glowMat);
+      crossV.position.set(0, 7.2, -3.2);
+      const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.25), glowMat);
+      crossH.position.set(0, 7.55, -3.2);
+      portal.add(nave, crossV, crossH);
+    }
+
+    group.add(portal);
   });
 
   // 11b. Official Keke NAPEP Queue Stops (roadside bays where multiple passengers line up per destination)

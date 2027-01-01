@@ -279,30 +279,86 @@ export async function registerPlayerOnce(uid: string): Promise<boolean> {
   }
 }
 
+const GLOBAL_COUNTED_KEY = 'kano_run_global_player_counted_v2';
+
+function hasLocalGlobalCountFlag(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(GLOBAL_COUNTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setLocalGlobalCountFlag(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(GLOBAL_COUNTED_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Ensures guest players are counted once in Firestore stats/global via anonymous auth
- * (falls back silently if anonymous sign-in is disabled in the Firebase console).
+ * Ensures EVERY unique player browser/device is counted once in Firestore stats/global,
+ * whether signed in with Google or playing as a guest (no dependency on anonymous auth).
  */
 export async function ensureGuestPlayerCounted(): Promise<GlobalStatsSnapshot | null> {
   if (isFirestoreOfflineNow()) return null;
+  const statsRef = doc(db, 'stats', 'global');
   try {
-    let user = auth.currentUser;
-    if (!user) {
-      const cred = await signInAnonymously(auth);
-      user = cred.user;
-    }
+    const user = auth.currentUser;
     if (user?.uid) {
-      await registerPlayerOnce(user.uid);
+      const didReg = await registerPlayerOnce(user.uid);
+      if (didReg) setLocalGlobalCountFlag();
+      return await fetchGlobalStats();
     }
+
+    if (!hasLocalGlobalCountFlag()) {
+      // Optional anonymous sign-in attempt only if enabled in console; otherwise use atomic guest increment
+      try {
+        const cred = await signInAnonymously(auth);
+        if (cred.user?.uid) {
+          const didReg = await registerPlayerOnce(cred.user.uid);
+          if (didReg || (await getDoc(doc(db, 'players', cred.user.uid))).exists()) {
+            setLocalGlobalCountFlag();
+          }
+          return await fetchGlobalStats();
+        }
+      } catch {
+        // Anonymous auth is disabled by default — proceed with direct atomic +1 increment on /stats/global
+      }
+
+      const snap = await getDoc(statsRef);
+      if (snap.exists()) {
+        await setDoc(
+          statsRef,
+          {
+            totalPlayers: increment(1),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        );
+      } else {
+        await setDoc(statsRef, {
+          totalPlayers: 1,
+          totalRuns: 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setLocalGlobalCountFlag();
+      firestoreOfflineUntil = 0;
+    }
+
     return await fetchGlobalStats();
-  } catch {
+  } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      markFirestoreOffline();
+    }
     return null;
   }
 }
 
 export async function incrementGlobalRuns(): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || isFirestoreOfflineNow()) return;
+  if (isFirestoreOfflineNow()) return;
   const statsRef = doc(db, 'stats', 'global');
   try {
     const snap = await getDoc(statsRef);
@@ -321,7 +377,7 @@ export async function incrementGlobalRuns(): Promise<void> {
       markFirestoreOffline();
       return;
     }
-    handleFirestoreError(error, OperationType.UPDATE, 'stats/global');
+    console.warn('Could not increment global runs:', error);
   }
 }
 

@@ -1,9 +1,12 @@
 import { getHornPack } from './fleet';
+import { hausaVoiceEngine } from './hausaVoiceEngine';
 import { radioManager } from './radioManager';
 
 const ENGINE_AUDIO_URL = '/assets/models/audio/engine.mp3';
 const HORN_AUDIO_URL = '/assets/models/audio/horn.mp3';
 const WHISTLE_AUDIO_URL = '/assets/models/audio/whistle.mp3';
+const MARKET_AMBIENCE_URL = '/audio/ambience/market_kano_loop.mp3';
+const STREET_AMBIENCE_URL = '/audio/ambience/street_morning_loop.mp3';
 
 /**
  * Kano Run real audio engine backed by compressed recordings in /assets/models/audio/:
@@ -33,6 +36,7 @@ export class KanoAudioEngine {
   private enabled = true;
   private masterVol = 0.72;
   private ambientVol = 0.45;
+  private engineVol = 0.75;
   private initialized = false;
   private hornCooldown = 0;
   private whistleCooldown = 0;
@@ -47,6 +51,9 @@ export class KanoAudioEngine {
   private hornBuffer: AudioBuffer | null = null;
   private hornLoading = false;
   private whistleEl: HTMLAudioElement | null = null;
+  private marketLoopEl: HTMLAudioElement | null = null;
+  private streetLoopEl: HTMLAudioElement | null = null;
+  private ambientLoopsFailed = false;
 
   constructor() {
     radioManager.setStaticBurstHook(() => this.playStaticBurst());
@@ -110,13 +117,7 @@ export class KanoAudioEngine {
     this.ensureSfxEls();
     radioManager.setMasterVolume(this.enabled, this.getRadioVolume());
     radioManager.unlock();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.getVoices();
-      } catch {
-        // Ignore browsers that restrict voice lookup
-      }
-    }
+    hausaVoiceEngine.unlock();
 
     if (this.initialized) {
       if (this.ctx?.state === 'suspended') {
@@ -249,10 +250,26 @@ export class KanoAudioEngine {
     }
   }
 
-  public setConfig(enabled: boolean, volume: number, ambientVolume: number): void {
-    this.enabled = enabled;
+  public setConfig(
+    enabled: boolean,
+    volume: number,
+    ambientVolume: number,
+    extras?: {
+      voiceVolume?: number;
+      engineVolume?: number;
+      radioVolume?: number;
+      subtitlesEnabled?: boolean;
+      hausaDialogueEnabled?: boolean;
+      muteAll?: boolean;
+    },
+  ): void {
+    const muteAll = Boolean(extras?.muteAll);
+    this.enabled = enabled && !muteAll;
     this.masterVol = Math.max(0, Math.min(1, volume));
     this.ambientVol = Math.max(0, Math.min(1, ambientVolume));
+    if (typeof extras?.engineVolume === 'number' && Number.isFinite(extras.engineVolume)) {
+      this.engineVol = Math.max(0, Math.min(1, extras.engineVolume));
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(
         this.enabled ? this.masterVol : 0,
@@ -260,7 +277,17 @@ export class KanoAudioEngine {
         0.06,
       );
     }
-    radioManager.setMasterVolume(this.enabled, this.getRadioVolume());
+    const radioVol = extras?.radioVolume !== undefined
+      ? Math.max(0, Math.min(1, extras.radioVolume)) * this.masterVol
+      : this.getRadioVolume();
+    radioManager.setMasterVolume(this.enabled, radioVol);
+    hausaVoiceEngine.setSettings({
+      enabled: extras?.hausaDialogueEnabled ?? true,
+      subtitlesEnabled: extras?.subtitlesEnabled ?? true,
+      muted: !this.enabled,
+      masterVolume: this.masterVol,
+      voiceVolume: extras?.voiceVolume ?? 0.9,
+    });
     if (this.engineEl && !this.enabled) {
       this.engineEl.volume = 0;
       this.engineEl.pause();
@@ -340,7 +367,10 @@ export class KanoAudioEngine {
       if (this.enabled && isPlaying && this.initialized) {
         const targetVol = Math.max(
           0,
-          Math.min(0.42, this.masterVol * (0.12 + speedRatio * 0.22 + Math.abs(throttle) * 0.08)),
+          Math.min(
+            0.42,
+            this.masterVol * this.engineVol * (0.12 + speedRatio * 0.22 + Math.abs(throttle) * 0.08),
+          ),
         );
         const targetRate = Math.max(
           0.75,
@@ -357,6 +387,54 @@ export class KanoAudioEngine {
       } else {
         this.engineEl.volume = 0;
         if (!this.engineEl.paused) this.engineEl.pause();
+      }
+    }
+
+    // Soft real-world Kano street & market ambient loops (trimmed mono MP3s under /public/audio/ambience)
+    if (typeof Audio !== 'undefined' && !this.ambientLoopsFailed) {
+      if (!this.marketLoopEl) {
+        const el = new Audio();
+        el.src = MARKET_AMBIENCE_URL;
+        el.loop = true;
+        el.preload = 'none';
+        el.volume = 0;
+        el.addEventListener('error', () => {
+          this.ambientLoopsFailed = true;
+        });
+        this.marketLoopEl = el;
+      }
+      if (!this.streetLoopEl) {
+        const el = new Audio();
+        el.src = STREET_AMBIENCE_URL;
+        el.loop = true;
+        el.preload = 'none';
+        el.volume = 0;
+        el.addEventListener('error', () => {
+          this.ambientLoopsFailed = true;
+        });
+        this.streetLoopEl = el;
+      }
+
+      const wantMarket = this.enabled && isPlaying && nearMarket;
+      const targetMarketVol = wantMarket
+        ? Math.min(0.22, (isNight ? 0.05 : 0.14) * this.masterVol * this.ambientVol)
+        : 0;
+      this.marketLoopEl.volume = targetMarketVol;
+      if (targetMarketVol > 0.008) {
+        if (this.marketLoopEl.paused) void this.marketLoopEl.play().catch(() => {});
+      } else if (!this.marketLoopEl.paused) {
+        this.marketLoopEl.pause();
+      }
+
+      const wantStreet = this.enabled && isPlaying && !nearMarket && !isNight;
+      const targetStreetVol = wantStreet
+        ? Math.min(0.14, 0.075 * this.masterVol * this.ambientVol)
+        : 0;
+      this.streetLoopEl.volume = targetStreetVol;
+      if (targetStreetVol > 0.008) {
+        if (this.streetLoopEl.paused) void this.streetLoopEl.play().catch(() => {});
+      } else if (!this.streetLoopEl.paused) {
+        this.streetLoopEl.pause();
       }
     }
 
@@ -384,7 +462,9 @@ export class KanoAudioEngine {
     const baseFreq = 50 + speedRatio * 105 + Math.abs(throttle) * 24;
     this.engineOsc.frequency.setTargetAtTime(baseFreq, t, 0.05);
     this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.05);
-    const vol = usingRealEngine ? 0 : 0.045 + speedRatio * 0.065 + Math.abs(throttle) * 0.025;
+    const vol = usingRealEngine
+      ? 0
+      : (0.045 + speedRatio * 0.065 + Math.abs(throttle) * 0.025) * this.engineVol;
     this.engineGain.gain.setTargetAtTime(vol, t, 0.06);
 
     const targetAmbFreq = isNight ? 980 : 390 + speedRatio * 200;
@@ -563,30 +643,13 @@ export class KanoAudioEngine {
 
   public speakDestination(destinationName: string, isDropoff = false): void {
     if (!this.enabled) return;
-    const clean = destinationName.trim();
-    if (!clean) return;
+    if (!destinationName.trim()) return;
     this.playStreetCallChime(isDropoff);
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      const synth = window.speechSynthesis;
-      if (synth.speaking || synth.pending) synth.cancel();
-      const callouts = isDropoff
-        ? [`Akwai! ${clean}!`, `Oya stop here, ${clean}!`, `Yauwa, mun iso ${clean}!`]
-        : [`Mai Keke! ${clean}!`, `Abeg go ${clean}!`, `Gaskiya, ${clean} zani!`, `Oya ${clean} sharp-sharp!`];
-      const text = callouts[Math.floor(Math.random() * callouts.length)];
-      const u = new SpeechSynthesisUtterance(text);
-      const voices = synth.getVoices?.() || [];
-      const enVoice =
-        voices.find((v) => /^en-(NG|GH|ZA|GB|US)/i.test(v.lang)) ||
-        voices.find((v) => /^en/i.test(v.lang));
-      if (enVoice) u.voice = enVoice;
-      u.rate = isDropoff ? 1.04 : 0.96;
-      u.pitch = isDropoff ? 1.08 : 1.02;
-      u.volume = Math.max(0.25, Math.min(0.95, this.masterVol * 0.92));
-      synth.speak(u);
-    } catch {
-      // Gracefully ignore browsers without speech synthesis
-    }
+    // Uses prerecorded human Hausa voice clips only (never robotic browser TTS).
+    hausaVoiceEngine.playContextRandom(isDropoff ? 'dropoff' : 'pickup', {
+      distanceMeters: 4,
+      maxDistanceMeters: 32,
+    });
   }
 
   public playPhoneRing(): void {
@@ -758,6 +821,39 @@ export class KanoAudioEngine {
     });
   }
 
+  public playPunchImpact(heavy = false): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = heavy ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 185 : 155, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+    g.gain.setValueAtTime(heavy ? 0.3 : 0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.17);
+
+    if (this.noiseBufferRef) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBufferRef;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1100, t);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.18, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      n.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      n.start(t);
+      n.stop(t + 0.1);
+    }
+  }
+
   public dispose(): void {
     // Detach static burst hook cleanly, but NEVER kill the persistent radioManager singleton!
     radioManager.setStaticBurstHook(null);
@@ -777,6 +873,16 @@ export class KanoAudioEngine {
         this.whistleEl.src = '';
         this.whistleEl = null;
       }
+      if (this.marketLoopEl) {
+        this.marketLoopEl.pause();
+        this.marketLoopEl.src = '';
+        this.marketLoopEl = null;
+      }
+      if (this.streetLoopEl) {
+        this.streetLoopEl.pause();
+        this.streetLoopEl.src = '';
+        this.streetLoopEl = null;
+      }
       this.hornBuffer = null;
       this.engineOsc?.stop();
       this.engineSubOsc?.stop();
@@ -790,54 +896,104 @@ export class KanoAudioEngine {
 }
 
 /**
- * Shared lightweight Hausa dialogue speech helper backed by browser SpeechSynthesis.
- * Respects autoplay restrictions (caller triggers only after user gesture),
- * cancels any active utterance to prevent overlapping dialogue, and uses
- * distinct pitch/rate profiles per Kano character role.
+ * Shared prerecorded Hausa voice helpers.
+ * Robotic browser TTS is intentionally disabled: missing human recordings
+ * play silently as timed subtitles without throwing errors.
  */
 export function isHausaVoiceSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return typeof Audio !== 'undefined';
 }
 
 export function stopHausaSpeech(): void {
-  if (!isHausaVoiceSupported()) return;
-  try {
-    const synth = window.speechSynthesis;
-    if (synth.speaking || synth.pending) synth.cancel();
-  } catch {
-    // Ignore restricted speech synthesis states
-  }
+  hausaVoiceEngine.stop();
 }
 
 export function speakHausaLine(
-  text: string,
-  options: { pitch?: number; rate?: number; volume?: number; onEnd?: () => void } = {},
+  textOrId: string,
+  options: { dialogueId?: string; volume?: number; onEnd?: () => void } = {},
 ): boolean {
-  if (!isHausaVoiceSupported()) return false;
-  const clean = text.trim();
-  if (!clean) return false;
-  try {
-    const synth = window.speechSynthesis;
-    if (synth.speaking || synth.pending) synth.cancel();
-    const u = new SpeechSynthesisUtterance(clean);
-    const voices = synth.getVoices?.() || [];
-    const bestVoice =
-      voices.find((v) => /^ha(-|$)/i.test(v.lang)) ||
-      voices.find((v) => /^en-(NG|GH|ZA|KE)/i.test(v.lang)) ||
-      voices.find((v) => /^en-(GB|US)/i.test(v.lang)) ||
-      voices[0];
-    if (bestVoice) u.voice = bestVoice;
-    u.lang = bestVoice?.lang || 'ha-NG';
-    u.pitch = options.pitch ?? 1.0;
-    u.rate = options.rate ?? 0.98;
-    u.volume = Math.max(0.0, Math.min(1.0, options.volume ?? 0.9));
-    if (options.onEnd) {
-      u.onend = options.onEnd;
-      u.onerror = options.onEnd;
-    }
-    synth.speak(u);
-    return true;
-  } catch {
-    return false;
+  hausaVoiceEngine.unlock();
+  if (typeof options.volume === 'number') {
+    hausaVoiceEngine.setSettings({ voiceVolume: options.volume });
   }
+  const targetId = options.dialogueId || textOrId;
+  const result = hausaVoiceEngine.playById(targetId, { onEnd: options.onEnd });
+  return result === 'playing';
+}
+
+let loadingChimeCtx: AudioContext | null = null;
+
+/**
+ * Lightweight Kano morning startup chime + subtle Keke ignition purr for the loading screen.
+ * Call strictly inside a user gesture handler (autoplay-safe).
+ */
+export function playLoadingStartupSound(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    stopLoadingStartupSound();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    loadingChimeCtx = ctx;
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(0.18, now + 0.08);
+    master.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+    master.connect(ctx.destination);
+
+    // Warm morning pentatonic sunrise chord (C4 - E4 - G4 - B4 - D5)
+    const notes = [261.63, 329.63, 392.0, 493.88, 587.33];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + i * 0.11;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.24 - i * 0.025, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.15);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + 1.2);
+    });
+
+    // Subtle soft Keke ignition starter thrum
+    const rev = ctx.createOscillator();
+    const revFilter = ctx.createBiquadFilter();
+    const revGain = ctx.createGain();
+    rev.type = 'sawtooth';
+    rev.frequency.setValueAtTime(52, now + 0.15);
+    rev.frequency.exponentialRampToValueAtTime(108, now + 0.55);
+    rev.frequency.exponentialRampToValueAtTime(64, now + 1.1);
+    revFilter.type = 'lowpass';
+    revFilter.frequency.value = 240;
+    revGain.gain.setValueAtTime(0.001, now + 0.15);
+    revGain.gain.linearRampToValueAtTime(0.11, now + 0.36);
+    revGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+    rev.connect(revFilter);
+    revFilter.connect(revGain);
+    revGain.connect(master);
+    rev.start(now + 0.15);
+    rev.stop(now + 1.3);
+
+    window.setTimeout(() => {
+      if (loadingChimeCtx === ctx) stopLoadingStartupSound();
+    }, 2000);
+  } catch {
+    // Ignore audio context errors on restricted browsers
+  }
+}
+
+export function stopLoadingStartupSound(): void {
+  if (!loadingChimeCtx) return;
+  try {
+    void loadingChimeCtx.close();
+  } catch {
+    // Ignore close errors
+  }
+  loadingChimeCtx = null;
 }

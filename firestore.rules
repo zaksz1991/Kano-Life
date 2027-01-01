@@ -180,23 +180,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // --- Collection: /stats/global (public read of aggregate player count only, zero PII) ---
+    // --- Collection: /stats/global (public aggregate player/run counter only, zero PII) ---
     match /stats/{statId} {
       allow get: if isValidId(statId) && statId == 'global';
       allow list: if false;
 
-      allow create: if isSignedIn()
-        && isValidId(statId)
+      allow create: if isValidId(statId)
         && statId == 'global'
         && isValidGlobalStats(incoming())
         && incoming().totalPlayers == 1
         && (!('totalRuns' in incoming()) || incoming().totalRuns == 0)
-        && incoming().updatedAt == request.time
-        && !exists(/databases/$(database)/documents/players/$(request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid));
+        && incoming().updatedAt == request.time;
 
-      allow update: if isSignedIn()
-        && isValidId(statId)
+      allow update: if isValidId(statId)
         && statId == 'global'
         && isValidGlobalStats(incoming())
         && incoming().updatedAt == request.time
@@ -204,13 +200,13 @@ service cloud.firestore {
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['totalPlayers', 'updatedAt'])
             && incoming().totalPlayers == existing().totalPlayers + 1
-            && !exists(/databases/$(database)/documents/players/$(request.auth.uid))
-            && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid))
           )
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['totalRuns', 'updatedAt'])
-            && ('totalRuns' in existing())
-            && incoming().totalRuns == existing().totalRuns + 1
+            && (
+              (!('totalRuns' in existing()) && incoming().totalRuns == 1)
+              || (('totalRuns' in existing()) && incoming().totalRuns == existing().totalRuns + 1)
+            )
           )
         );
 

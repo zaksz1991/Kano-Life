@@ -9,6 +9,8 @@ export type GameModeId =
   | 'MARKET_ROAD_CHALLENGE'
   | 'KEKE_RACE'
   | 'SPEED_FAST'
+  | 'HIGH_SCORE'
+  | 'TRAFFIC_DODGE'
   | 'TIME_ATTACK'
   | 'FUEL_CHALLENGE'
   | 'MATCH_DROP'
@@ -314,10 +316,17 @@ export interface GameSettings {
   audioEnabled: boolean;
   audioVolume: number;
   ambientVolume: number;
+  voiceVolume?: number;
+  engineVolume?: number;
+  radioVolume?: number;
+  subtitlesEnabled?: boolean;
+  hausaDialogueEnabled?: boolean;
+  muteAll?: boolean;
   touchControls: boolean;
   cameraMode: CameraMode;
   roadTrafficMode?: RoadTrafficMode;
   weatherMode?: WeatherMode;
+  displayOrientation?: 'AUTO' | 'PORTRAIT' | 'LANDSCAPE';
   accessibility: AccessibilitySettings;
 }
 
@@ -658,6 +667,8 @@ export interface HudSnapshot {
   raceCountdown?: number;
   raceRivalName?: string;
   raceRivalGapM?: number;
+  raceBracketLabel?: string;
+  raceTeamLabel?: string;
   nextRaceGateDist?: number;
   ghostActive?: boolean;
   activeChapterTitle?: string;
@@ -665,7 +676,43 @@ export interface HudSnapshot {
   activeStreetStop?: ActiveStreetStopHud | null;
   nearbyAdId?: string | null;
   nearbyAdLabel?: string | null;
+  shieldSec?: number;
+  turboSec?: number;
+  gems?: number;
+  nearMissCount?: number;
+  karotaFight?: null | {
+    officerName: string;
+    driverGrip: number;
+    officerHp: number;
+    playerStamina: number;
+    cooldown: number;
+  };
+  canFightKarota?: boolean;
+  kekeDistM?: number;
+  pendingEtiquettePrompt?: null | {
+    actionLabel: string;
+    passengerCount: number;
+    leadPassenger: string;
+  };
+  prayerAlert?: null | {
+    id: string;
+    title: string;
+    timeLabel: string;
+    message: string;
+    kind: 'ISLAMIC' | 'CHURCH';
+  };
   gameOver: GameOverSummary | null;
+}
+
+export type RaceBracket = 'TRIBE' | 'PARTY';
+
+export interface RaceTeamOption {
+  id: string;
+  label: string;
+  bracket: RaceBracket;
+  bodyHex: string;
+  canopyHex: string;
+  tagline: string;
 }
 
 export interface EngineDiagnosticsSnapshot {
@@ -694,7 +741,10 @@ export interface GameEngineHandle {
   applyGraphicsPreset(preset: GraphicsPreset): void;
   setScreen(screen: GameScreen): void;
   startRoute(routeId: string): void;
-  startMode(modeId: GameModeId, options?: { routeId?: string; chapterId?: string }): void;
+  startMode(
+    modeId: GameModeId,
+    options?: { routeId?: string; chapterId?: string; raceBracket?: RaceBracket; raceTeam?: string },
+  ): void;
   restartRun(): void;
   resumeSavedGame(): boolean;
   saveResumeSnapshot(): void;
@@ -708,6 +758,11 @@ export interface GameEngineHandle {
   startNewMorning(): void;
   cancelJob(jobId?: number): void;
   settleArrest(): void;
+  startKarotaFight(): void;
+  punchKarota(): void;
+  resolveEtiquetteChoice(apologized: boolean): void;
+  dismissPrayerAlert(): void;
+  returnToKeke(): void;
   toggleRadio(): void;
   prevRadioStation(): void;
   nextRadioStation(): void;

@@ -124,6 +124,10 @@ export const KANO_ASSET_SPECS: Record<string, AssetSpec> = {
   'mama-trader': { url: '/assets/models/chars/extra/mama-trader.glb', targetHeight: 1.68, isCharacter: true },
   'woman-crossed': { url: '/assets/models/chars/extra/woman-crossed.glb', targetHeight: 1.65, isCharacter: true },
   'pedestrian': { url: '/assets/models/chars/extra/pedestrian.glb', targetHeight: 1.74, isCharacter: true },
+  // Extra GitHub Kano life assets (chicken, wheelbarrow-lite, khaki KAROTA officer)
+  'chicken': { url: '/assets/models/props/chicken.glb', targetHeight: 0.46 },
+  'wheelbarrow-lite': { url: '/assets/models/lifestyle/wheelbarrow_lite.glb', targetLength: 1.7, alignLongestToZ: true },
+  'karota-officer-khaki': { url: '/assets/models/chars/karota-officer-khaki.glb', targetHeight: 1.8, isCharacter: true },
 };
 
 const NON_BODY_NAME =
@@ -257,10 +261,10 @@ export class KanoAssetLibrary {
       'hausa-man', 'bald-man', 'man-long-sleeves', 'man-casual', 'female', 'lady-hijab',
       'full-hijab', 'hijab-a', 'hijab-b', 'hijab-c', 'dancing-man', 'mama-trader', 'woman-crossed', 'pedestrian',
       'police-truck', 'classic-motorcycle', 'honda-motorcycle', 'riding-motorcycle', 'vespa-riders',
-      'workers', 'karota-lifestyle', 'child-seller',
+      'workers', 'karota-lifestyle', 'karota-officer-khaki', 'child-seller', 'wheelbarrow-lite',
       'ind-a', 'ind-b', 'ind-c', 'ind-d', 'ind-e',
       'sub-d', 'sub-e', 'sub-f', 'sub-g', 'sub-h',
-      'tree', 'cow', 'traffic-light', 'pole', 'stop-sign', 'cone',
+      'tree', 'cow', 'chicken', 'traffic-light', 'pole', 'stop-sign', 'cone',
       'cell-phone', 'weapon-set', 'cannabis-joints', 'bottle-pills',
     ];
     const rank = (k: string) => {

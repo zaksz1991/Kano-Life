@@ -108,10 +108,17 @@ export function getDefaultSettings(): GameSettings {
     audioEnabled: true,
     audioVolume: 0.72,
     ambientVolume: 0.45,
+    voiceVolume: 0.9,
+    engineVolume: 0.75,
+    radioVolume: 0.7,
+    subtitlesEnabled: true,
+    hausaDialogueEnabled: true,
+    muteAll: false,
     touchControls: isTouch,
     cameraMode: 'CHASE',
     roadTrafficMode: 'TWO_WAY',
     weatherMode: 'AUTO',
+    displayOrientation: 'AUTO',
     accessibility: {
       colorblindMode: false,
       highContrast: false,
@@ -623,6 +630,13 @@ export function migrateAndSanitizeSave(rawInput: unknown, now = new Date()): Car
       audioEnabled: typeof rawSet.audioEnabled === 'boolean' ? rawSet.audioEnabled : defaults.settings.audioEnabled,
       audioVolume: Math.max(0, Math.min(1, finiteNonNeg(rawSet.audioVolume, defaults.settings.audioVolume, 1))),
       ambientVolume: Math.max(0, Math.min(1, finiteNonNeg(rawSet.ambientVolume, defaults.settings.ambientVolume, 1))),
+      voiceVolume: Math.max(0, Math.min(1, finiteNonNeg(rawSet.voiceVolume, defaults.settings.voiceVolume ?? 0.9, 1))),
+      engineVolume: Math.max(0, Math.min(1, finiteNonNeg(rawSet.engineVolume, defaults.settings.engineVolume ?? 0.75, 1))),
+      radioVolume: Math.max(0, Math.min(1, finiteNonNeg(rawSet.radioVolume, defaults.settings.radioVolume ?? 0.7, 1))),
+      subtitlesEnabled: typeof rawSet.subtitlesEnabled === 'boolean' ? rawSet.subtitlesEnabled : true,
+      hausaDialogueEnabled:
+        typeof rawSet.hausaDialogueEnabled === 'boolean' ? rawSet.hausaDialogueEnabled : true,
+      muteAll: typeof rawSet.muteAll === 'boolean' ? rawSet.muteAll : false,
       touchControls: typeof rawSet.touchControls === 'boolean' ? rawSet.touchControls : defaults.settings.touchControls,
       cameraMode: VALID_CAM.includes(rawSet.cameraMode as CameraMode)
         ? (rawSet.cameraMode as CameraMode)
@@ -633,6 +647,10 @@ export function migrateAndSanitizeSave(rawInput: unknown, now = new Date()): Car
       weatherMode: VALID_WEATHER.includes(rawSet.weatherMode as WeatherMode)
         ? (rawSet.weatherMode as WeatherMode)
         : 'AUTO',
+      displayOrientation:
+        rawSet.displayOrientation === 'PORTRAIT' || rawSet.displayOrientation === 'LANDSCAPE'
+          ? rawSet.displayOrientation
+          : 'AUTO',
       accessibility: {
         colorblindMode: Boolean(rawAcc.colorblindMode),
         highContrast: Boolean(rawAcc.highContrast),

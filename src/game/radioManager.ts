@@ -49,8 +49,8 @@ export class RadioManager {
   private el: HTMLAudioElement | null = null;
   private customTracks: Array<{ name: string; url: string }> = [];
   private enabled = true;
-  private autoAdvance = true;
-  private stationIndex = Math.floor(Math.random() * KANO_RADIO_STATIONS.length);
+  private autoAdvance = false;
+  private stationIndex = 0;
   private targetVolume = 0.48;
   private isBuffering = false;
   private userUnlocked = false;
@@ -73,7 +73,8 @@ export class RadioManager {
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<RadioPrefs>;
       if (typeof parsed.enabled === 'boolean') this.enabled = parsed.enabled;
-      if (typeof parsed.autoAdvance === 'boolean') this.autoAdvance = parsed.autoAdvance;
+      // Strict manual station lock: stations never auto-switch
+      this.autoAdvance = false;
       if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
         this.targetVolume = Math.max(0, Math.min(1, parsed.volume));
       }
@@ -214,22 +215,18 @@ export class RadioManager {
         el.load();
         return;
       }
-      // Unrecoverable error on this specific file after retries -> switch station cleanly
+      // Strict manual station lock: do not auto-switch stations on error
       this.fatalErrorCount = 0;
-      this.switchRandomStation();
+      this.isBuffering = false;
     });
 
-    // STRICT track advancement ONLY inside the native `ended` event listener
+    // STRICT loop within native `ended` event listener — manual station switch only
     el.addEventListener('ended', () => {
       this.isBuffering = false;
       this.lastKnownTime = 0;
       if (!this.enabled) return;
-      if (this.autoAdvance) {
-        this.switchRandomStation();
-      } else {
-        el.currentTime = 0;
-        void el.play().catch(() => {});
-      }
+      el.currentTime = 0;
+      void el.play().catch(() => {});
     });
 
     this.el = el;
@@ -348,7 +345,8 @@ export class RadioManager {
   }
 
   public toggleAutoAdvance(): void {
-    this.autoAdvance = !this.autoAdvance;
+    // Manual station lock: automatic station switching is disabled by player request
+    this.autoAdvance = false;
     this.savePrefs();
   }
 

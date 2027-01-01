@@ -8,6 +8,7 @@ import {
   NaijaChallenge,
   PaintFinish,
   PowertrainType,
+  RaceTeamOption,
   RouteSpec,
   VehicleSpec,
 } from './types';
@@ -148,6 +149,36 @@ export const GAME_MODES: GameModeSpec[] = [
     allowScenarios: false,
     potholeDensity: 'HIGH',
     accentHex: '#f97316',
+  },
+  {
+    id: 'HIGH_SCORE',
+    name: 'Highest Score Challenge',
+    hausaTag: 'Mafi Girman Makin Wasa',
+    description: 'Push your personal best! Combine fast drops, near-miss traffic dodges, gems, and golden artifacts for peak score.',
+    timeLimitSec: 180,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.45,
+    allowDamage: true,
+    allowFuelDrain: false,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#facc15',
+  },
+  {
+    id: 'TRAFFIC_DODGE',
+    name: 'Traffic Dodge Rush',
+    hausaTag: 'Kauce wa Motoci',
+    description: 'Weave close past moving Kano traffic at speed to build Dodge Combos! Grab shields and turbo boosters along the avenue.',
+    timeLimitSec: 120,
+    startFuel: 100,
+    startHealth: 100,
+    fareMultiplier: 1.35,
+    allowDamage: true,
+    allowFuelDrain: false,
+    allowScenarios: false,
+    potholeDensity: 'LOW',
+    accentHex: '#06b6d4',
   },
   {
     id: 'FREE_ROAM',
@@ -339,13 +370,13 @@ export interface DriverAvatarSpec {
 }
 
 export const DRIVER_AVATARS: DriverAvatarSpec[] = [
-  // 7 Male Drivers (70%)
+  // 6 Male Drivers + 4 Female Drivers (hijab & non-hijab real GLBs)
   {
     id: 'hausa-man',
-    label: 'Mai Keke',
+    label: 'Mai Keke (Male)',
     gender: 'Male',
-    glbKey: 'hausa-flagging',
-    subtitle: 'Classic Kano driver',
+    glbKey: 'hausa-man',
+    subtitle: 'Classic Kano male GLB driver',
     accentHex: '#10b981',
   },
   {
@@ -378,7 +409,7 @@ export const DRIVER_AVATARS: DriverAvatarSpec[] = [
     id: 'zoo-road-captain',
     label: 'Zoo Road Pilot',
     gender: 'Male',
-    glbKey: 'hausa-flagging',
+    glbKey: 'man-casual',
     subtitle: 'Flyover lane master',
     accentHex: '#818cf8',
     tintHex: 0x4338ca,
@@ -387,7 +418,7 @@ export const DRIVER_AVATARS: DriverAvatarSpec[] = [
     id: 'dawanau-chief',
     label: 'Dawanau Hustler',
     gender: 'Male',
-    glbKey: 'man-suit',
+    glbKey: 'man-long-sleeves',
     subtitle: 'Market rush runner',
     accentHex: '#14b8a6',
     tintHex: 0x115e59,
@@ -400,21 +431,21 @@ export const DRIVER_AVATARS: DriverAvatarSpec[] = [
     subtitle: 'Senior Kano pilot',
     accentHex: '#eab308',
   },
-  // 3 Female Drivers (30%)
+  // Female Drivers — with hijab & without hijab real GLBs
   {
     id: 'hijab-woman',
-    label: 'Hijab Driver',
+    label: 'Female (Hijab)',
     gender: 'Female',
     glbKey: 'hijab-woman',
-    subtitle: 'Female Keke pilot',
+    subtitle: 'Female GLB driver with hijab',
     accentHex: '#ec4899',
   },
   {
     id: 'keke-female',
-    label: 'Keke Lady',
+    label: 'Female (No Hijab)',
     gender: 'Female',
-    glbKey: 'keke-female',
-    subtitle: 'Sisters on Wheels',
+    glbKey: 'female',
+    subtitle: 'Animated female GLB without hijab',
     accentHex: '#f472b6',
   },
   {
@@ -422,7 +453,7 @@ export const DRIVER_AVATARS: DriverAvatarSpec[] = [
     label: 'Hijab Youth',
     gender: 'Female',
     glbKey: 'muslim-girl',
-    subtitle: 'Campus Keke driver',
+    subtitle: 'Campus Keke driver (hijab)',
     accentHex: '#a855f7',
   },
 ];
@@ -587,14 +618,14 @@ export interface NoParkingZoneSpec {
  * Stopping past the grace window triggers a KAROTA wrong-parking fine.
  */
 export const NO_PARKING_ZONES: NoParkingZoneSpec[] = [
-  { id: 'np-nassarawa-e', label: 'Kofar Nassarawa Junction', x: 5.0, z: 6.5, signX: 7.4, signZ: 6.5, rotY: 0, radius: 6.8, fine: 500, graceSec: 3.5 },
-  { id: 'np-flyover-s', label: 'Zoo Rd Flyover Approach', x: -16.5, z: 42, signX: -19.8, signZ: 42, rotY: Math.PI / 2, radius: 7.2, fine: 500, graceSec: 3.5 },
-  { id: 'np-flyover-n', label: 'Zoo Rd Service Curb', x: 16.5, z: 160, signX: 19.8, signZ: 160, rotY: -Math.PI / 2, radius: 7.2, fine: 500, graceSec: 3.5 },
-  { id: 'np-emir-gate', label: "Emir's Palace Gate", x: -55.0, z: -112, signX: -52.2, signZ: -112, rotY: 0, radius: 7.0, fine: 600, graceSec: 3.5 },
-  { id: 'np-sabon-express', label: 'Sabon Gari Express Curb', x: 115.0, z: -10, signX: 112.2, signZ: -10, rotY: 0, radius: 7.0, fine: 500, graceSec: 3.5 },
-  { id: 'np-kurmi-gate', label: 'Kurmi Narrow Gate', x: -115.0, z: -12, signX: -112.2, signZ: -12, rotY: 0, radius: 7.0, fine: 550, graceSec: 3.5 },
-  { id: 'np-bata', label: 'Bata Busy Stop', x: 60.0, z: 4.5, signX: 67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 3.5 },
-  { id: 'np-murtala', label: 'Murtala Mohammed Way', x: -60.0, z: 4.5, signX: -67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 3.5 },
+  { id: 'np-nassarawa-e', label: 'Kofar Nassarawa Junction', x: 5.0, z: 6.5, signX: 7.4, signZ: 6.5, rotY: 0, radius: 6.8, fine: 500, graceSec: 10 },
+  { id: 'np-flyover-s', label: 'Zoo Rd Flyover Approach', x: -16.5, z: 42, signX: -19.8, signZ: 42, rotY: Math.PI / 2, radius: 7.2, fine: 500, graceSec: 10 },
+  { id: 'np-flyover-n', label: 'Zoo Rd Service Curb', x: 16.5, z: 160, signX: 19.8, signZ: 160, rotY: -Math.PI / 2, radius: 7.2, fine: 500, graceSec: 10 },
+  { id: 'np-emir-gate', label: "Emir's Palace Gate", x: -55.0, z: -112, signX: -52.2, signZ: -112, rotY: 0, radius: 7.0, fine: 600, graceSec: 10 },
+  { id: 'np-sabon-express', label: 'Sabon Gari Express Curb', x: 115.0, z: -10, signX: 112.2, signZ: -10, rotY: 0, radius: 7.0, fine: 500, graceSec: 10 },
+  { id: 'np-kurmi-gate', label: 'Kurmi Narrow Gate', x: -115.0, z: -12, signX: -112.2, signZ: -12, rotY: 0, radius: 7.0, fine: 550, graceSec: 10 },
+  { id: 'np-bata', label: 'Bata Busy Stop', x: 60.0, z: 4.5, signX: 67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 10 },
+  { id: 'np-murtala', label: 'Murtala Mohammed Way', x: -60.0, z: 4.5, signX: -67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 10 },
 ];
 
 export const KAROTA_TRAFFIC_POSTS: Array<{ x: number; z: number; rotY: number; axis: 'ns' | 'ew' }> = [
@@ -2086,3 +2117,64 @@ export function getNearestDistrict(x: number, z: number): District {
 export function formatNaira(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
 }
+
+export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
+  // Tribe Cup (3 racers: Hausa, Yoruba, Igbo)
+  {
+    id: 'tribe-hausa',
+    label: 'Hausa',
+    bracket: 'TRIBE',
+    bodyHex: '#10b981',
+    canopyHex: '#fef3c7',
+    tagline: 'Arewa Emerald',
+  },
+  {
+    id: 'tribe-yoruba',
+    label: 'Yoruba',
+    bracket: 'TRIBE',
+    bodyHex: '#f59e0b',
+    canopyHex: '#fef08a',
+    tagline: 'Omoluabi Gold',
+  },
+  {
+    id: 'tribe-igbo',
+    label: 'Igbo',
+    bracket: 'TRIBE',
+    bodyHex: '#0ea5e9',
+    canopyHex: '#e0f2fe',
+    tagline: 'Ogene Blue',
+  },
+  // Political Party Cup (4 racers: NDC, APC, PDP, ADC)
+  {
+    id: 'party-ndc',
+    label: 'NDC',
+    bracket: 'PARTY',
+    bodyHex: '#16a34a',
+    canopyHex: '#ef4444',
+    tagline: 'Green & Red Express',
+  },
+  {
+    id: 'party-apc',
+    label: 'APC',
+    bracket: 'PARTY',
+    bodyHex: '#0284c7',
+    canopyHex: '#22c55e',
+    tagline: 'Sky Blue Broom Run',
+  },
+  {
+    id: 'party-pdp',
+    label: 'PDP',
+    bracket: 'PARTY',
+    bodyHex: '#dc2626',
+    canopyHex: '#f8fafc',
+    tagline: 'Red & White Umbrella',
+  },
+  {
+    id: 'party-adc',
+    label: 'ADC',
+    bracket: 'PARTY',
+    bodyHex: '#0d9488',
+    canopyHex: '#a3e635',
+    tagline: 'Teal & Lime Sprint',
+  },
+];
