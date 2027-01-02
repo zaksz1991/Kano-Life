@@ -241,6 +241,91 @@ export const KANO_LIFE_SCENARIOS: LifeScenario[] = [
     ],
   },
   {
+    id: 'short-change-500',
+    category: 'Passenger',
+    hausaTag: 'Canji ₦500',
+    title: 'The ₦500 Short-Change Dispute',
+    description: 'In heavy gridlock a passenger hands over a torn ₦500 note claiming it is fine. Arguing blocks the lane and draws KAROTA eyes.',
+    choices: [
+      {
+        id: 'absorb-loss',
+        label: 'Absorb Loss & Move On',
+        hint: '−₦500 · +10 Respect · +30 XP',
+        effect: { cash: -500, respect: 10, mood: -4, xp: 30 },
+        outcomeText: 'Lane stays clear and surrounding riders applaud your maturity.',
+      },
+      {
+        id: 'polite-split',
+        label: 'Split Half Calmly',
+        hint: '−₦250 · +5 Respect',
+        effect: { cash: -250, respect: 5, xp: 20 },
+        outcomeText: 'Fair compromise! No traffic jam, no enforcement whistle.',
+      },
+      {
+        id: 'argue-lane',
+        label: 'Argue for Full Note',
+        hint: 'Save cash · −10 Mood · −4 Respect',
+        effect: { mood: -10, respect: -4, energy: -8 },
+        outcomeText: 'Horn blasts erupt behind you and stress spikes before they swap the note.',
+      },
+    ],
+  },
+  {
+    id: 'levy-receipt-check',
+    category: 'Taskforce',
+    hausaTag: 'Takardar Biya',
+    title: 'Receipt / Park Levy Check',
+    description: 'A union desk officer flags your Keke demanding proof of today’s clearance receipt before entering the market park.',
+    choices: [
+      {
+        id: 'show-clearance',
+        label: 'Verify Official Receipt',
+        hint: 'Requires road permit · +12 Respect',
+        requiresPermit: true,
+        effect: { respect: 12, mood: 8, xp: 40 },
+        outcomeText: 'Clean paperwork! They wave you straight into the front queue.',
+      },
+      {
+        id: 'contest-calmly',
+        label: 'Contest Invalid Demand',
+        hint: '−₦200 settlement · +6 Respect',
+        effect: { cash: -200, respect: 6, xp: 25, expenseKey: 'fines' },
+        outcomeText: 'Firm and polite tone wins a proper printed ticket at the lower rate.',
+      },
+      {
+        id: 'pay-levy',
+        label: 'Pay Park Levy Now',
+        hint: '−₦450 · Saves time',
+        requiresCash: 450,
+        effect: { cash: -450, expenseKey: 'fines', energy: 4 },
+        outcomeText: 'Paid and moving quickly while the rush queue still pays high.',
+      },
+    ],
+  },
+  {
+    id: 'medical-dash',
+    category: 'Passenger',
+    hausaTag: 'Gaggawa',
+    title: 'Passenger Medical Dash',
+    description: 'A worried mother needs to reach the clinic before traffic locks up near Zoo Road. High urgency, zero room for reckless crashes.',
+    choices: [
+      {
+        id: 'smooth-urgent',
+        label: 'Clean Urgent Run',
+        hint: '+₦900 · −12 Energy · +14 Respect',
+        effect: { cash: 900, energy: -12, respect: 14, mood: 12, xp: 55 },
+        outcomeText: 'You weave smoothly through legal lanes and reach the clinic gate in time!',
+      },
+      {
+        id: 'free-mercy',
+        label: 'Take Her Free of Charge',
+        hint: '+22 Respect · +18 Mood · +60 XP',
+        effect: { respect: 22, mood: 18, energy: -10, xp: 60 },
+        outcomeText: 'She prays deeply for your family and nearby riders remember your kindness.',
+      },
+    ],
+  },
+  {
     id: 'puncture-vulcanizer',
     category: 'Street',
     hausaTag: 'Batu / Puncture',
@@ -1552,3 +1637,64 @@ export const KANO_VS_LAGOS_COMPARISON: CityComparisonRow[] = [
   { category: 'Play Status', kano: 'LIVE 3D OPEN WORLD (Current)', lagos: 'MODULAR FUTURE EXPANSION (Planned)' },
 ];
 
+export interface FamilyCallChoice {
+  id: string;
+  label: string;
+  hint: string;
+  cashDelta?: number;
+  moodDelta?: number;
+  respectDelta?: number;
+  energyDelta?: number;
+  replyNote: string;
+}
+
+export interface FamilyCallSpec {
+  id: string;
+  caller: string;
+  role: string;
+  message: string;
+  choices: FamilyCallChoice[];
+}
+
+export const KANO_FAMILY_CALLS: FamilyCallSpec[] = [
+  {
+    id: 'call-mama-safe',
+    caller: 'Mama (Hajiya)',
+    role: 'Mother',
+    message: 'Sannu da aiki! Are you driving carefully near the flyover? Don’t rush today.',
+    choices: [
+      { id: 'reassure', label: 'I’m Safe Mama', hint: '+8 Mood · +3 Respect', moodDelta: 8, respectDelta: 3, replyNote: 'Mama prays for your safe hustle today!' },
+      { id: 'send-stipend', label: 'Send ₦500', hint: '−₦500 · +14 Mood · +8 Respect', cashDelta: -500, moodDelta: 14, respectDelta: 8, replyNote: 'Mama blesses your daily earnings.' },
+    ],
+  },
+  {
+    id: 'call-zainab-school',
+    caller: 'Zainab',
+    role: 'Wife / Home',
+    message: 'School bus money is short ₦800 this afternoon. Can you drop it or transfer?',
+    choices: [
+      { id: 'send-fees', label: 'Send ₦800', hint: '−₦800 · +10 Mood · +6 Respect', cashDelta: -800, moodDelta: 10, respectDelta: 6, replyNote: 'Sorted! Home feels peaceful tonight.' },
+      { id: 'promise-later', label: 'After Next 2 Trips', hint: 'No cost · −3 Mood', moodDelta: -3, replyNote: 'Keep pushing fares before evening.' },
+    ],
+  },
+  {
+    id: 'call-sani-rain',
+    caller: 'Sani',
+    role: 'Brother',
+    message: 'Clouds gathering near Sabon Gari! Roads get slick fast — check your wipers & fuel.',
+    choices: [
+      { id: 'thanks-bro', label: 'Good Looking Out', hint: '+5 Energy · +4 Mood', energyDelta: 5, moodDelta: 4, replyNote: 'Sani reminds you to keep a reserve tank.' },
+      { id: 'share-route', label: 'Ask Traffic Tip', hint: '+4 Respect', respectDelta: 4, replyNote: 'He flags heavy jam near Kurmi gate.' },
+    ],
+  },
+  {
+    id: 'call-owner-balance',
+    caller: 'Alhaji Musa',
+    role: 'Keke Owner',
+    message: 'Evening delivery coming up — keep your Keke body clean and bring balance on time.',
+    choices: [
+      { id: 'confirm-balance', label: 'On Track, Sir', hint: '+6 Respect', respectDelta: 6, replyNote: 'Alhaji notes your reliability.' },
+      { id: 'ask-grace', label: 'Request 1h Grace', hint: '+4 Energy · −2 Respect', energyDelta: 4, respectDelta: -2, replyNote: 'Extra breathing room granted this shift.' },
+    ],
+  },
+];

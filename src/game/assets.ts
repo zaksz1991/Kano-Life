@@ -84,23 +84,18 @@ export const KANO_ASSET_SPECS: Record<string, AssetSpec> = {
   // LifeStyle Kano Models (optimized for mobile FPS — Stage 2 streamed)
   'atm': { url: '/assets/models/lifestyle/atm.glb', targetHeight: 2.15 },
   'city-police-station': { url: '/assets/models/lifestyle/city_police_station.glb', targetLength: 18 },
-  'low-poly-police-station': { url: '/assets/models/lifestyle/low_poly_police_station.glb', targetLength: 16 },
   'roadside-food-stall': { url: '/assets/models/lifestyle/roadside_food_stall.glb', targetLength: 4.8 },
   'fast-food-poster': { url: '/assets/models/lifestyle/fast_food_poster.glb', targetHeight: 3.2 },
   'keke-stop': { url: '/assets/models/lifestyle/keke_stop.glb', targetLength: 6.4 },
   'motel': { url: '/assets/models/lifestyle/motel.glb', targetLength: 17 },
   'fuel-pump': { url: '/assets/models/lifestyle/fuel_pump.glb', targetHeight: 2.3 },
-  'lifestyle-fuel-station': { url: '/assets/models/lifestyle/fuel_station.glb', targetLength: 18 },
   'repair-kits': { url: '/assets/models/lifestyle/repair_kits.glb', targetLength: 1.85 },
   'police-man': { url: '/assets/models/lifestyle/police_man.glb', targetHeight: 1.8, isCharacter: true },
   'motorcycle-low-poly': { url: '/assets/models/lifestyle/motorcycle_low_poly.glb', targetLength: 2.2, alignLongestToZ: true },
   'vespa-rider': { url: '/assets/models/lifestyle/vespa_rider.glb', targetLength: 2.2, alignLongestToZ: true },
   'cell-phone': { url: '/assets/models/lifestyle/cell_phone.glb', targetHeight: 0.9 },
-  'weapon-set': { url: '/assets/models/lifestyle/weapon_set.glb', targetLength: 1.4 },
-  'cannabis-joints': { url: '/assets/models/lifestyle/cannabis_joints.glb', targetLength: 0.8 },
   // Previously heavy models — now aggressively simplified & meshopt+WebP compressed for phone FPS
   'police-truck': { url: '/assets/models/lifestyle/police_truck.glb', targetLength: 5.4, alignLongestToZ: true },
-  'bottle-pills': { url: '/assets/models/lifestyle/bottle_pills.glb', targetHeight: 0.65 },
   'classic-motorcycle': { url: '/assets/models/lifestyle/classic_motorcycle.glb', targetLength: 2.25, alignLongestToZ: true },
   'honda-motorcycle': { url: '/assets/models/lifestyle/honda_motorcycle.glb', targetLength: 2.25, alignLongestToZ: true },
   'workers': { url: '/assets/models/lifestyle/workers.glb', targetHeight: 1.78, isCharacter: true },
@@ -135,13 +130,10 @@ const NON_BODY_NAME =
 
 export const CORE_ASSET_KEYS = [
   'keke-4',
-  'okada',
   'car-1190',
-  'hausa-flagging',
-  'hijab-woman',
-  'muslim-girl',
-  'goat',
-  'karota-officer',
+  'flyover',
+  'traffic-light',
+  'tree',
 ];
 
 export class KanoAssetLibrary {
@@ -150,14 +142,41 @@ export class KanoAssetLibrary {
 
   private async loadOne(key: string, spec: AssetSpec): Promise<void> {
     if (this.cache.has(key) || this.loading.has(key)) return;
+    // Runtime format guard: standard Three.js GLTFLoader only supports .glb/.gltf (blocks .usdz, etc.)
+    if (!/\.(glb|gltf)(\?|$)/i.test(spec.url)) {
+      console.warn(`[KanoAssets] Skipped unsupported format for ${key}: ${spec.url}`);
+      return;
+    }
     this.loading.add(key);
     try {
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
       const baseDir = spec.url.slice(0, spec.url.lastIndexOf('/') + 1);
       if (baseDir) loader.setResourcePath(baseDir);
-      const gltf = await loader.loadAsync(spec.url);
-      const normalized = this.normalizeModel(gltf.scene, spec, key);
+
+      let lastErr: unknown;
+      let gltf: Awaited<ReturnType<GLTFLoader['parseAsync']>> | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch(spec.url, {
+            cache: attempt > 0 ? 'no-store' : 'default',
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const buffer = await res.arrayBuffer();
+          gltf = await loader.parseAsync(buffer, baseDir);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+          }
+        }
+      }
+      if (!gltf) throw lastErr ?? new Error('Unknown GLB fetch failure');
+      const hasAnimations = (gltf.animations?.length ?? 0) > 0;
+      const normalized = this.normalizeModel(gltf.scene, spec, key, hasAnimations);
       this.cache.set(key, {
         template: normalized.root,
         animations: gltf.animations || [],
@@ -209,7 +228,12 @@ export class KanoAssetLibrary {
           yawOffset: cfg.yawOffset,
           isCharacter: cfg.isCharacter,
         };
-        const normalized = this.normalizeModel(gltf.scene.clone(true), spec, key);
+        const normalized = this.normalizeModel(
+          gltf.scene.clone(true),
+          spec,
+          key,
+          (gltf.animations?.length ?? 0) > 0,
+        );
         this.cache.set(key, {
           template: normalized.root,
           animations: gltf.animations || [],
@@ -251,12 +275,13 @@ export class KanoAssetLibrary {
     onBatch?: () => void,
   ): Promise<void> {
     const priorityOrder = [
-      'keke-5', 'keke-3', 'man-suit', 'keke-female', 'hijab-woman-2',
+      'man-suit', 'okada', 'hijab-woman', 'muslim-girl', 'hausa-flagging', 'karota-officer', 'goat',
+      'keke-5', 'keke-3', 'keke-female', 'hijab-woman-2',
       'city_bus', 'truck-box', 'ambulance', 'karota', 'suv-1402', 'bmw', 'kia',
       'stall-veg', 'stall-meat', 'stall-pots', 'stall-fish',
-      'flyover', 'roadside-bldg', 'kirana', 'mosque', 'mall', 'keke-station', 'fuel-station',
+      'roadside-bldg', 'kirana', 'mosque', 'mall', 'keke-station', 'fuel-station',
       'atm', 'roadside-food-stall', 'fast-food-poster', 'keke-stop', 'fuel-pump', 'repair-kits',
-      'city-police-station', 'low-poly-police-station', 'motel', 'lifestyle-fuel-station',
+      'city-police-station', 'motel',
       'police-man', 'motorcycle-low-poly', 'vespa-rider',
       'hausa-man', 'bald-man', 'man-long-sleeves', 'man-casual', 'female', 'lady-hijab',
       'full-hijab', 'hijab-a', 'hijab-b', 'hijab-c', 'dancing-man', 'mama-trader', 'woman-crossed', 'pedestrian',
@@ -264,8 +289,8 @@ export class KanoAssetLibrary {
       'workers', 'karota-lifestyle', 'karota-officer-khaki', 'child-seller', 'wheelbarrow-lite',
       'ind-a', 'ind-b', 'ind-c', 'ind-d', 'ind-e',
       'sub-d', 'sub-e', 'sub-f', 'sub-g', 'sub-h',
-      'tree', 'cow', 'chicken', 'traffic-light', 'pole', 'stop-sign', 'cone',
-      'cell-phone', 'weapon-set', 'cannabis-joints', 'bottle-pills',
+      'cow', 'chicken', 'pole', 'stop-sign', 'cone',
+      'cell-phone',
     ];
     const rank = (k: string) => {
       const i = priorityOrder.indexOf(k);
@@ -278,7 +303,7 @@ export class KanoAssetLibrary {
     const total = allEntries.length;
     let done = this.cache.size;
 
-    const batchSize = 10;
+    const batchSize = 4;
     for (let i = 0; i < remaining.length; i += batchSize) {
       const slice = remaining.slice(i, i + batchSize);
       await Promise.all(
@@ -289,8 +314,8 @@ export class KanoAssetLibrary {
         }),
       );
       onBatch?.();
-      // Brief yield so rendering stays responsive while all user GLBs mount fast
-      await new Promise((r) => setTimeout(r, 12));
+      // Yield gently between small batches so dev proxy & mobile sockets never drop GLB fetches
+      await new Promise((r) => setTimeout(r, 35));
     }
   }
 
@@ -387,7 +412,68 @@ export class KanoAssetLibrary {
     });
   }
 
-  private normalizeModel(scene: THREE.Group, spec: AssetSpec, key: string): { root: THREE.Group; size: THREE.Vector3 } {
+  /**
+   * Relaxes skinned character bind/T-pose rigs that ship with 0 animation clips
+   * (such as ValveBiped workers.glb and bip01 mama-trader.glb) by rotating each
+   * horizontal UpperArm bone downward toward gravity using its actual world vector.
+   */
+  private relaxSkinnedCharacterArms(wrapper: THREE.Group): void {
+    wrapper.updateMatrixWorld(true);
+    const downWorld = new THREE.Vector3(0, -1, 0);
+    const bonePos = new THREE.Vector3();
+    const childPos = new THREE.Vector3();
+    const armDir = new THREE.Vector3();
+    const rotAxisWorld = new THREE.Vector3();
+    const parentWorldQuat = new THREE.Quaternion();
+    const deltaWorldQuat = new THREE.Quaternion();
+    const newWorldQuat = new THREE.Quaternion();
+
+    wrapper.traverse((obj) => {
+      const bone = obj as THREE.Bone;
+      if (!bone.isBone) return;
+      const isUpperArm = /upperarm/i.test(bone.name);
+      if (!isUpperArm) return;
+      const armChild = bone.children.find((c) => /forearm|lowerarm|elbow/i.test(c.name)) || bone.children[0];
+      if (!armChild) return;
+
+      bone.getWorldPosition(bonePos);
+      armChild.getWorldPosition(childPos);
+      armDir.subVectors(childPos, bonePos);
+      if (armDir.lengthSq() < 1e-6) return;
+      armDir.normalize();
+
+      // Only drop arms that are raised out toward horizontal T-pose/A-pose
+      const dotDown = armDir.dot(downWorld);
+      if (dotDown > 0.72) return;
+
+      const angleToDown = Math.acos(THREE.MathUtils.clamp(dotDown, -1, 1));
+      const dropRad = Math.min(1.18, angleToDown * 0.78);
+      if (dropRad < 0.08) return;
+
+      rotAxisWorld.crossVectors(armDir, downWorld);
+      if (rotAxisWorld.lengthSq() < 1e-6) return;
+      rotAxisWorld.normalize();
+
+      deltaWorldQuat.setFromAxisAngle(rotAxisWorld, dropRad);
+      bone.getWorldQuaternion(newWorldQuat);
+      newWorldQuat.premultiply(deltaWorldQuat);
+
+      if (bone.parent) {
+        bone.parent.getWorldQuaternion(parentWorldQuat);
+        bone.quaternion.copy(parentWorldQuat.invert().multiply(newWorldQuat));
+      } else {
+        bone.quaternion.copy(newWorldQuat);
+      }
+      bone.updateMatrixWorld(true);
+    });
+  }
+
+  private normalizeModel(
+    scene: THREE.Group,
+    spec: AssetSpec,
+    key: string,
+    hasAnimations = false,
+  ): { root: THREE.Group; size: THREE.Vector3 } {
     const wrapper = new THREE.Group();
     const inner = scene;
 
@@ -449,9 +535,12 @@ export class KanoAssetLibrary {
     inner.position.z -= center.z;
     inner.position.y -= box.min.y;
 
-    // Relax static T-pose / A-pose character GLBs so arms hang naturally at their sides
+    // Relax T-pose / A-pose character GLBs so arms hang naturally at their sides
     if (spec.isCharacter) {
       this.relaxStaticCharacterArms(wrapper, key);
+      if (!hasAnimations) {
+        this.relaxSkinnedCharacterArms(wrapper);
+      }
     }
 
     wrapper.updateMatrixWorld(true);

@@ -20,6 +20,7 @@ import {
   Gamepad2,
   Zap,
   HelpCircle,
+  Home,
   Landmark,
   ListMusic,
   MapPin,
@@ -60,11 +61,45 @@ import { KanoArcadeBanner } from './components/KanoArcadeBanner';
 import { LifeInteractModal } from './components/LifeInteractModal';
 import { LifePanel } from './components/LifePanel';
 import { Minimap } from './components/Minimap';
+import { OffDutyHomeModal } from './components/OffDutyHomeModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  advanceToNextMorning,
+  applyHubAction,
+  applyShiftSettlementToLife,
+  deriveProfileKind,
+  loadOffDutyLife,
+  type LifeState,
+  resolveLifeArcChoice,
+  saveOffDutyLife,
+} from './game/offDutyLife';
+import {
+  applySettlementToLifeState,
+  computeShiftSettlement,
+  computeShiftStartModifiers,
+  loadLifeStateRecord,
+  type LifeStateRecord,
+  resolveDriverRig,
+  saveLifeStateRecord,
+} from './game/lifeState';
+import { applyLifeEventChoice, pickNextLifeEvent } from './game/lifeEvents';
+import {
+  type DirectorAlert,
+  depositToEsusu,
+  evaluateMilestones,
+  loadTwoTierEconomy,
+  MILESTONE_DEFINITIONS,
+  NextStepController,
+  saveTwoTierEconomy,
+  spendCoinsForContinue,
+  type TwoTierEconomyState,
+  withdrawFromEsusu,
+} from './game/director';
 import { TouchControls } from './components/TouchControls';
 import { VoiceStudioModal } from './components/VoiceStudioModal';
 import { trackAdClick, trackEvent } from './game/analytics';
-import { formatNaira, KANO_ROUTES, KEKE_RACE_TEAMS, xpRequiredForLevel } from './game/data';
+import { formatNaira, GAME_MODES, KANO_ROUTES, KEKE_RACE_TEAMS, MISSION_BRIEFINGS, xpRequiredForLevel } from './game/data';
+import { CHALLENGE_LEVELS, loadChallengeCupSave, type ChallengeCupSave } from './game/challengeCup';
 import { resolveActiveCampaign, type RuffNeckHubSectionId } from './game/ruffneckCatalog';
 import { claimNaijaChallenge, formatMissionValue } from './game/economy';
 import { KanoRunEngine } from './game/engine';
@@ -155,8 +190,11 @@ export default function App() {
   const [snackMenuOpen, setSnackMenuOpen] = useState(false);
   const [driveModelsOpen, setDriveModelsOpen] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [offDutyOpen, setOffDutyOpen] = useState(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [voiceStudioOpen, setVoiceStudioOpen] = useState(false);
+  const [pendingBriefingMode, setPendingBriefingMode] = useState<GameModeId | null>(null);
   const [lifeInteraction, setLifeInteraction] = useState<import('./game/lifePlaces').ActiveLifeInteraction | null>(null);
   const [onboardDismissed, setOnboardDismissed] = useState(() => {
     try {
@@ -168,6 +206,13 @@ export default function App() {
   const audioUploadRef = useRef<HTMLInputElement | null>(null);
 
   const [save, setSave] = useState<CareerSave>(() => loadCareerSave());
+  const [offDutyLife, setOffDutyLife] = useState<LifeState>(() => loadOffDutyLife(loadCareerSave().playerAvatar));
+  const [lifeRecord, setLifeRecord] = useState<LifeStateRecord>(() =>
+    loadLifeStateRecord(loadCareerSave().playerAvatar, loadCareerSave().cash),
+  );
+  const [twoTierEcon, setTwoTierEcon] = useState<TwoTierEconomyState>(() => loadTwoTierEconomy());
+  const directorRef = useRef<NextStepController>(new NextStepController(18000));
+  const [directorAlert, setDirectorAlert] = useState<DirectorAlert | null>(null);
   const t = getTranslations(save.settings.language);
   const [hud, setHud] = useState<HudSnapshot>({
     screen: 'TITLE',
@@ -260,6 +305,8 @@ export default function App() {
   const [raceModalOpen, setRaceModalOpen] = useState(false);
   const [selectedRaceBracket, setSelectedRaceBracket] = useState<RaceBracket>('TRIBE');
   const [selectedRaceTeamId, setSelectedRaceTeamId] = useState<string>('tribe-hausa');
+  const [selectedChallengeLevelId, setSelectedChallengeLevelId] = useState<number>(1);
+  const [challengeCupSave, setChallengeCupSave] = useState<ChallengeCupSave>(() => loadChallengeCupSave());
   const pendingLaunchRef = useRef<null | (() => void)>(null);
   const [cloudUser, setCloudUser] = useState<{ uid: string; displayName: string; emailVerified: boolean } | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -533,6 +580,50 @@ export default function App() {
     }
   }, [panel]);
 
+  // Rate-limited DirectorAlert ("Why + What To Do Next") & milestone evaluator
+  useEffect(() => {
+    if (hud.screen !== 'PLAYING') return;
+    const lowestWearPct = hud.partWear
+      ? Math.min(hud.partWear.tyres, hud.partWear.brakes, hud.partWear.chain)
+      : 100;
+    const alert = directorRef.current.evaluate({
+      onFoot: Boolean(hud.onFoot),
+      kekeDistM: hud.kekeDistM ?? 0,
+      fuel: hud.fuel,
+      lowestWearPct,
+      onboardImpactCount: hud.onboardImpactCount ?? 0,
+      roadParkedActive: Boolean(hud.roadParkedAlert),
+      roadParkedSecsLeft: hud.roadParkedAlert?.secondsLeft,
+      tripsCompleted: hud.tripsCompleted,
+      netProfit: hud.shiftLedger?.netProfit ?? 0,
+      shiftHearts: twoTierEcon.shiftHearts,
+    });
+    if (alert) setDirectorAlert(alert);
+
+    setTwoTierEcon((prev) => {
+      const next = evaluateMilestones(prev, {
+        tripsCompleted: hud.tripsCompleted,
+        quotaMet: Boolean(hud.shiftLedger?.quotaMet),
+      });
+      if (next.achievementsUnlocked.length !== prev.achievementsUnlocked.length) {
+        saveTwoTierEconomy(next);
+        return next;
+      }
+      return prev;
+    });
+  }, [
+    hud.screen,
+    hud.onFoot,
+    hud.kekeDistM,
+    hud.fuel,
+    hud.partWear,
+    hud.onboardImpactCount,
+    hud.roadParkedAlert,
+    hud.tripsCompleted,
+    hud.shiftLedger,
+    twoTierEcon.shiftHearts,
+  ]);
+
   // Mount Three.js WebGL 3D engine once (no 2D fallback)
   useEffect(() => {
     const el = mountRef.current;
@@ -653,11 +744,8 @@ export default function App() {
     });
   };
 
-  const handleStartMode = (modeId: GameModeId) => {
-    if (modeId === 'KEKE_RACE') {
-      setRaceModalOpen(true);
-      return;
-    }
+  const launchModeConfirmed = (modeId: GameModeId) => {
+    setPendingBriefingMode(null);
     ensureProfileThenRun(() => {
       setPanel(null);
       wasPlayingRef.current = false;
@@ -667,14 +755,27 @@ export default function App() {
     });
   };
 
-  const handleLaunchKekeRace = (bracket: RaceBracket, teamId: string) => {
+  const handleStartMode = (modeId: GameModeId) => {
+    if (modeId === 'KEKE_RACE') {
+      setChallengeCupSave(loadChallengeCupSave());
+      setRaceModalOpen(true);
+      return;
+    }
+    setPendingBriefingMode(modeId);
+  };
+
+  const handleLaunchKekeRace = (bracket: RaceBracket, teamId: string, levelId = 1) => {
     setRaceModalOpen(false);
     ensureProfileThenRun(() => {
       setPanel(null);
       wasPlayingRef.current = false;
-      trackEvent('mode_start', { modeId: 'KEKE_RACE', bracket, teamId });
+      trackEvent('mode_start', { modeId: 'KEKE_RACE', bracket, teamId, challengeLevelId: levelId });
       recordRunPlayed();
-      engineRef.current?.startMode('KEKE_RACE', { raceBracket: bracket, raceTeam: teamId });
+      engineRef.current?.startMode('KEKE_RACE', {
+        raceBracket: bracket,
+        raceTeam: teamId,
+        challengeLevelId: levelId,
+      });
     });
   };
 
@@ -850,12 +951,19 @@ export default function App() {
                   · Kofar Nassarawa · 60+ Routes
                 </span>
               </div>
-              <h1 className="font-display text-[1.95rem] sm:text-5xl font-extrabold leading-[1.02] text-[#fffdf8] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
+              <h1 className="font-display text-[1.8rem] sm:text-5xl font-extrabold leading-[1.02] text-[#fffdf8] drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
                 {t.tagline}
               </h1>
-              <p className="hidden sm:block text-sm text-[#f7f2e8]/85 mt-2 max-w-md drop-shadow">
-                {t.subtitle}
+              <p className="text-[11px] sm:text-sm leading-snug text-[#f7f2e8]/90 mt-1.5 max-w-md drop-shadow">
+                Hustle Kano streets, survive fuel/owner debt &amp; Karota, and balance family life—or enter Tribe/Party cups.
               </p>
+              <div className="flex flex-wrap items-center gap-1 mt-1.5 text-[9.5px] sm:text-[11px] font-extrabold text-[#fef08a]">
+                <span className="px-1.5 py-0.5 rounded bg-black/55 border border-[#f59e0b]/45">1. Pick Fare</span>
+                <span className="text-[#f59e0b]">→</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/55 border border-[#f59e0b]/45">2. Beat Traffic &amp; Heat</span>
+                <span className="text-[#f59e0b]">→</span>
+                <span className="px-1.5 py-0.5 rounded bg-black/55 border border-[#10b981]/50 text-[#6ee7b7]">3. Settle &amp; Live</span>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2 w-full md:w-[390px] shrink-0">
@@ -883,23 +991,24 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Single clean 3-item quick-play row */}
+              {/* Single clean 3-item quick-play row visible without scrolling on 375px portrait */}
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   disabled={!assetsReady}
-                  onClick={() => handleStartMode('MARKET_ROAD_CHALLENGE')}
-                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#f97316]/55 text-[11px] font-bold text-[#fed7aa] hover:bg-[#ea580c] hover:text-[#120d0a] transition-colors disabled:opacity-50 truncate px-1.5"
+                  onClick={() => handleStartMode('KEKE_RACE')}
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#a855f7]/65 text-[10px] sm:text-[11px] font-bold text-[#e9d5ff] hover:bg-[#a855f7] hover:text-[#120d0a] transition-colors disabled:opacity-50 truncate px-1"
+                  title="Challenge Cup (Tribes & Parties)"
                 >
-                  Market Run
+                  Challenge Cup
                 </button>
                 <button
                   type="button"
-                  disabled={!assetsReady}
-                  onClick={() => handleStartMode('KEKE_RACE')}
-                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#a855f7]/55 text-[11px] font-bold text-[#e9d5ff] hover:bg-[#a855f7] hover:text-[#120d0a] transition-colors disabled:opacity-50 truncate px-1.5"
+                  onClick={() => openPanel('GUIDE')}
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#38bdf8]/60 text-[10px] sm:text-[11px] font-bold text-[#bae6fd] hover:bg-[#38bdf8] hover:text-[#082f49] transition-colors inline-flex items-center justify-center gap-1 truncate px-1"
                 >
-                  Keke Race
+                  <HelpCircle className="w-3 h-3 shrink-0" />
+                  <span>How to Play</span>
                 </button>
                 <button
                   type="button"
@@ -908,7 +1017,7 @@ export default function App() {
                     engineRef.current?.setRoadTrafficMode(next);
                     mutateSave((prev) => ({ ...prev, settings: { ...prev.settings, roadTrafficMode: next } }));
                   }}
-                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#f59e0b]/45 text-[11px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors inline-flex items-center justify-center gap-1 truncate px-1.5"
+                  className="h-9 rounded-lg bg-[#1c120d]/92 border border-[#f59e0b]/45 text-[10px] sm:text-[11px] font-bold text-[#fde68a] hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors inline-flex items-center justify-center gap-1 truncate px-1"
                 >
                   <ArrowLeftRight className="w-3 h-3 shrink-0" />
                   <span>{(save.settings.roadTrafficMode || 'TWO_WAY') === 'ONE_WAY' ? '1-Way' : '2-Way'}</span>
@@ -1185,26 +1294,48 @@ export default function App() {
             {/* 3-2-1-GO! Live Race Countdown Overlay */}
             {hud.screen === 'PLAYING' && hud.activeModeId === 'KEKE_RACE' && (hud.raceCountdown ?? 0) > 0 && (
               <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
-                <div className="px-8 py-4 rounded-3xl bg-[#090d16]/90 border-2 border-[#fde047] shadow-[0_18px_48px_rgba(0,0,0,0.65)] text-center">
+                <div className="px-7 py-4 rounded-3xl bg-[#090d16]/92 border-2 border-[#fde047] shadow-[0_18px_48px_rgba(0,0,0,0.65)] text-center">
+                  {hud.raceTeamEmblemUrl && (
+                    <img
+                      src={hud.raceTeamEmblemUrl}
+                      alt={hud.raceTeamLabel || 'Team emblem'}
+                      className="mx-auto w-11 h-11 rounded-xl object-cover border border-white/40 mb-1.5"
+                    />
+                  )}
                   <div className="text-[11px] font-black uppercase tracking-[0.22em] text-[#c084fc]">
                     {hud.raceBracketLabel || 'Kano Street Grand Prix'} {hud.raceTeamLabel ? `· ${hud.raceTeamLabel}` : ''}
+                    {hud.raceLevelTitle ? ` · ${hud.raceLevelTitle}` : ''}
                   </div>
                   <div className="font-display text-6xl sm:text-7xl font-black text-[#fde047] leading-none mt-1">
                     {hud.raceCountdown}
                   </div>
                   <div className="text-xs font-semibold text-white/85 mt-1">
+                    {hud.raceTargetGoal ? `${hud.raceTargetGoal} ${hud.raceTargetLabel || 'GATES'} · ` : ''}
                     {Math.max(1, (hud.raceTotalRacers || 4) - 1)} rival Kekes ready on the line
                   </div>
                 </div>
               </div>
             )}
 
-            {/* First-Ride Quick Onboarding Strip (dismisses permanently once tapped) */}
+            {/* Slim Primary Active Objective Pill (one clear task at a time) */}
+            {hud.screen === 'PLAYING' && !hud.onFoot && !hud.karotaFight && !hud.arrestState && (
+              <div className="fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none" style={{ top: 'max(0.5rem, env(safe-area-inset-top))' }}>
+                <div className="sm:hidden px-2.5 py-0.5 rounded-full bg-[#090d16]/90 border border-[#f59e0b]/60 text-[9.5px] font-black text-[#fef08a] whitespace-nowrap shadow">
+                  {hud.fuel < 20
+                    ? 'Refuel Before Stall!'
+                    : hud.activeJob
+                      ? `Drop-off: ${Math.max(0, Math.round(hud.distanceToTarget))}m`
+                      : `Pickup: ${hud.districtName || 'Sabon Gari'}`}
+                </div>
+              </div>
+            )}
+
+            {/* Guided First Job / FTUE Strip (auto-hides after first drop-off or Got it tap) */}
             {hud.screen === 'PLAYING' && !onboardDismissed && hud.tripsCompleted === 0 && !hud.activeJob && hud.activeModeId === 'CAREER' && (
               <div className="fixed left-1/2 -translate-x-1/2 bottom-[22%] sm:bottom-[15%] z-20 pointer-events-auto max-w-[92vw] sm:max-w-[520px]">
                 <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#0b0e14]/94 border border-[#fbbf24]/70 shadow-xl text-[10px] sm:text-[11px] text-[#f7f2e8]">
                   <div className="flex-1 leading-snug">
-                    <strong className="text-[#fde047]">Quick Start:</strong> Follow amber arrows to waving passengers (board from the side) · Slow down inside green <strong>AKWAI</strong> drop rings · Hold <strong>Drift</strong> on turns for a boost!
+                    <strong className="text-[#fde047]">Guided First Ride:</strong> Drive to Amber Zone → Honk/Stop → Drop at Market. Earn your first fare, then check <strong>Ledger</strong> for fuel, quota &amp; complaints!
                   </div>
                   <button
                     type="button"
@@ -1599,6 +1730,13 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              {(hud.onboardImpactCount ?? 0) > 3 && hud.onboardJobs.length > 0 && (
+                <div className="px-2 py-1 rounded-lg bg-[#7f1d1d]/95 border border-[#f87171] text-[9.5px] sm:text-[10px] font-bold text-[#fef08a] flex items-center justify-between gap-1.5">
+                  <span className="truncate">Riders complaining!</span>
+                  <span className="font-mono-num shrink-0">{hud.onboardImpactCount} hits</span>
+                </div>
+              )}
             </div>
 
             {/* Top-Center Seamless Navigation Guide & Live Traffic Signal Pill (sm+) */}
@@ -1705,6 +1843,66 @@ export default function App() {
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Phone</span>
+                </button>
+                <button
+                  type="button"
+                  title="Shift Ledger & Part Wear"
+                  aria-label="Open Shift Ledger"
+                  onClick={() => {
+                    setHudMenuOpen(false);
+                    setLedgerOpen((v) => !v);
+                  }}
+                  className="w-7 h-7 sm:w-auto sm:h-9 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#140e0a]/94 border border-[#fbbf24]/65 text-[#fef08a] text-[11px] font-semibold hover:bg-[#f59e0b] hover:text-[#120d0a] transition-colors whitespace-nowrap"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Ledger</span>
+                </button>
+                <button
+                  type="button"
+                  title="Home / Off-Duty Personal Life"
+                  aria-label="Open Home Off-Duty Mode"
+                  onClick={() => {
+                    setHudMenuOpen(false);
+                    setLedgerOpen(false);
+                    setOffDutyLife((prev) => {
+                      const profileKind = deriveProfileKind(save.playerAvatar);
+                      const synced = { ...prev, profileKind };
+                      const next = hud.shiftLedger
+                        ? applyShiftSettlementToLife(synced, {
+                            grossFares: hud.shiftLedger.grossFares,
+                            netProfit: hud.shiftLedger.netProfit,
+                            quotaMet: hud.shiftLedger.quotaMet,
+                            fines: hud.shiftLedger.fines,
+                          })
+                        : synced;
+                      saveOffDutyLife(next);
+                      return next;
+                    });
+                    setLifeRecord((prev) => {
+                      const synced: LifeStateRecord = { ...prev, driverRig: resolveDriverRig(save.playerAvatar), cash: save.cash };
+                      const next = hud.shiftLedger
+                        ? applySettlementToLifeState(
+                            synced,
+                            computeShiftSettlement({
+                              day: hud.dayNumber,
+                              grossFares: hud.shiftLedger.grossFares,
+                              fuelSpend: hud.shiftLedger.fuelSpend,
+                              partWearSpend: hud.shiftLedger.repairSpend,
+                              leviesAndFines: hud.shiftLedger.fines,
+                              ownerDelivery: hud.shiftLedger.ownerQuota,
+                            }),
+                          )
+                        : synced;
+                      saveLifeStateRecord(next);
+                      return next;
+                    });
+                    engineRef.current?.setScreen('PAUSED');
+                    setOffDutyOpen(true);
+                  }}
+                  className="hidden sm:flex h-9 px-2.5 items-center justify-center gap-1.5 rounded-lg bg-[#052e16]/94 border border-[#10b981]/65 text-[#6ee7b7] text-[11px] font-semibold hover:bg-[#10b981] hover:text-[#052e16] transition-colors whitespace-nowrap"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Home</span>
                 </button>
                 <button
                   type="button"
@@ -1950,8 +2148,13 @@ export default function App() {
               }}
             >
               {hud.onFoot && (
-                <div className="flex items-center gap-1 px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-[#082f49]/95 border border-[#38bdf8]/60 text-[9px] sm:text-[10px] font-bold text-[#e0f2fe]">
-                  <span className="truncate">KEKE {hud.kekeDistM ?? 0}m</span>
+                <div className="flex items-center gap-1.5 px-2 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-[#082f49]/95 border border-[#38bdf8]/70 text-[9px] sm:text-[10px] font-bold text-[#e0f2fe] shadow-lg">
+                  <Navigation
+                    className="w-3.5 h-3.5 text-[#38bdf8] shrink-0 transition-transform duration-150"
+                    style={{ transform: `rotate(${Math.round(hud.kekeBearingDeg ?? 0)}deg)` }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-mono-num">KEKE {hud.kekeDistM ?? 0}m</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1959,7 +2162,7 @@ export default function App() {
                         ? engineRef.current?.toggleOnFoot()
                         : engineRef.current?.returnToKeke()
                     }
-                    className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[#38bdf8] text-[#082f49] font-black text-[9px] sm:text-[10px] whitespace-nowrap"
+                    className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[#38bdf8] text-[#082f49] font-black text-[9px] sm:text-[10px] whitespace-nowrap active:scale-95"
                   >
                     {(hud.kekeDistM ?? 0) <= 8.5 ? 'Enter' : 'Return'}
                   </button>
@@ -2033,7 +2236,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Bottom-Left Ultra-Compact Speedometer Strip on mobile (never covers Keke!) */}
+          {/* Bottom-Left Mode-Split HUD: Dedicated ON FOOT card when stepped out, Speedometer when Driving */}
           <div
             className="fixed z-20 pointer-events-none"
             style={{
@@ -2043,6 +2246,49 @@ export default function App() {
                 : 'max(0.85rem, env(safe-area-inset-bottom))',
             }}
           >
+            {hud.onFoot ? (
+              <div className="px-2.5 py-2 sm:px-4 sm:py-3 rounded-xl bg-[#06131c]/92 border border-[#38bdf8]/70 min-w-[138px] max-w-[180px] sm:max-w-none sm:min-w-[200px] space-y-1.5 shadow-xl pointer-events-auto">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-black tracking-wide text-[#7dd3fc]">
+                    <User className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    ON FOOT
+                  </span>
+                  <span className="font-mono-num text-[9px] sm:text-[10px] font-bold text-[#fde68a]">
+                    {hud.onboardJobs.length}/{hud.passengerCapacity || 5} Seats
+                  </span>
+                </div>
+                <div className="text-[8.5px] sm:text-[10px] font-mono-num text-[#f7f2e8]/85 space-y-1">
+                  <div>
+                    <div className="flex justify-between mb-0.5">
+                      <span>Life Used {Math.max(0, 100 - Math.round(hud.energy))}%</span>
+                      <span className={hud.energy < 25 ? 'text-[#f87171]' : 'text-[#fde68a]'}>
+                        Left {Math.round(hud.energy)}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded bg-white/15 overflow-hidden flex">
+                      <div className="h-full bg-[#ef4444]/70" style={{ width: `${Math.max(0, 100 - Math.round(hud.energy))}%` }} />
+                      <div className="h-full bg-[#fbbf24]" style={{ width: `${Math.max(0, Math.round(hud.energy))}%` }} />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between mb-0.5">
+                      <span>Hunger</span>
+                      <span>{Math.round(save.hunger ?? 80)}%</span>
+                    </div>
+                    <div className="h-1 rounded bg-white/15 overflow-hidden">
+                      <div className="h-full bg-[#34d399]" style={{ width: `${Math.max(0, Math.min(100, Math.round(save.hunger ?? 80)))}%` }} />
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.returnToKeke()}
+                  className="w-full py-1 rounded-lg bg-[#0284c7] hover:bg-[#0ea5e9] text-white text-[9.5px] sm:text-[11px] font-bold"
+                >
+                  {hud.canEnterKeke ? 'Enter Your Keke (F)' : `Find Keke · ${Math.round(hud.kekeDistM ?? 0)}m`}
+                </button>
+              </div>
+            ) : (
             <div className="px-1.5 py-1 sm:px-4 sm:py-3 rounded-lg sm:rounded-xl bg-[#090d16]/88 border border-[var(--border-hairline)] min-w-[104px] max-w-[150px] sm:max-w-none sm:min-w-[186px]">
               <div className="flex items-baseline justify-between gap-1 sm:gap-2">
                 <div className="flex items-baseline gap-1">
@@ -2054,10 +2300,10 @@ export default function App() {
                     <span className="font-mono-num font-bold text-[#f59e0b]">G{hud.gear}</span>
                   </div>
                 </div>
-                <div className="flex sm:hidden items-center gap-1 text-[7.5px] font-mono-num text-[#f7f2e8]/80">
-                  <span className={hud.fuel < 22 ? 'text-[#f87171]' : 'text-[#fde68a]'}>F{Math.round(hud.fuel)}</span>
-                  <span className="text-[#6ee7b7]">B{Math.round(hud.health)}</span>
-                  <span className={hud.energy < 25 ? 'text-[#f87171]' : 'text-[#fbbf24]'}>E{Math.round(hud.energy)}</span>
+                <div className="flex sm:hidden items-center gap-1 text-[7.5px] font-mono-num text-[#f7f2e8]/85">
+                  <span className={hud.fuel < 22 ? 'text-[#f87171]' : 'text-[#fde68a]'}>
+                    {save.activePowertrain === 'ELECTRIC' ? 'BAT' : save.activePowertrain === 'CNG' ? 'CNG' : 'Fuel'} {Math.round(hud.fuel)}%
+                  </span>
                 </div>
               </div>
               {/* RPM Bar */}
@@ -2070,25 +2316,88 @@ export default function App() {
                   }}
                 />
               </div>
-              {/* Fuel, Body & Energy bars (sm+ full bars; mobile shows inline compact row above) */}
-              <div className="hidden sm:grid grid-cols-3 gap-2 mt-2.5 text-[10px] font-mono-num text-[#f7f2e8]/75">
+              {/* Mobile Compact Labeled Bars (zero overlap on 375px portrait) */}
+              <div className="sm:hidden grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1 text-[7.5px] font-mono-num text-[#f7f2e8]/85">
+                <div>
+                  <div className="flex justify-between leading-none">
+                    <span>Life</span>
+                    <span className={hud.energy < 25 ? 'text-[#f87171]' : 'text-[#fde68a]'}>{Math.round(hud.energy)}%</span>
+                  </div>
+                  <div className="h-1 rounded bg-[#f7f2e8]/15 mt-0.5 overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Math.round(hud.energy)))}%`,
+                        backgroundColor: hud.energy < 25 ? '#ef4444' : '#fbbf24',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between leading-none">
+                    <span>Seats</span>
+                    <span className={hud.onboardJobs.length > 5 ? 'text-[#fb923c]' : 'text-[#7dd3fc]'}>
+                      {hud.onboardJobs.length}/{hud.passengerCapacity || 5}
+                    </span>
+                  </div>
+                  <div className="h-1 rounded bg-[#f7f2e8]/15 mt-0.5 overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.min(100, Math.round((hud.onboardJobs.length / Math.max(1, hud.passengerCapacity || 5)) * 100))}%`,
+                        backgroundColor: hud.onboardJobs.length > 5 ? '#fb923c' : '#38bdf8',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between leading-none">
+                    <span>Food</span>
+                    <span>{Math.round(save.hunger ?? 80)}%</span>
+                  </div>
+                  <div className="h-1 rounded bg-[#f7f2e8]/15 mt-0.5 overflow-hidden">
+                    <div
+                      className="h-full bg-[#34d399]"
+                      style={{ width: `${Math.max(0, Math.min(100, Math.round(save.hunger ?? 80)))}%` }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between leading-none">
+                    <span>Cond</span>
+                    <span className={hud.health < 35 ? 'text-[#f87171]' : 'text-[#6ee7b7]'}>{Math.round(hud.health)}%</span>
+                  </div>
+                  <div className="h-1 rounded bg-[#f7f2e8]/15 mt-0.5 overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Math.round(hud.health)))}%`,
+                        backgroundColor: hud.health < 35 ? '#ef4444' : colorblind ? '#38bdf8' : '#10b981',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop Explicitly Labeled Status Bars: Fuel, Cond, Hunger, Seats & Life (Used vs Remaining) */}
+              <div className="hidden sm:grid grid-cols-2 gap-x-3 gap-y-1.5 mt-2.5 text-[10px] font-mono-num text-[#f7f2e8]/80">
                 <div>
                   <div className="flex justify-between mb-0.5">
                     <span className="inline-flex items-center gap-0.5">
                       {save.activePowertrain === 'ELECTRIC' && <Zap className="w-2.5 h-2.5 text-[#38bdf8]" />}
                       {save.activePowertrain === 'ELECTRIC'
-                        ? 'BAT'
+                        ? 'Battery'
                         : save.activePowertrain === 'CNG'
-                          ? 'CNG'
-                          : 'F'}
+                          ? 'CNG Gas'
+                          : 'Fuel'}
                     </span>
                     <span>{Math.round(hud.fuel)}%</span>
                   </div>
-                  <div className="h-1 rounded bg-[#f7f2e8]/12 overflow-hidden">
+                  <div className="h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
                     <div
                       className="h-full"
                       style={{
-                        width: `${Math.round(hud.fuel)}%`,
+                        width: `${Math.max(0, Math.min(100, Math.round(hud.fuel)))}%`,
                         backgroundColor:
                           hud.fuel < 22
                             ? '#ef4444'
@@ -2103,30 +2412,68 @@ export default function App() {
                 </div>
                 <div>
                   <div className="flex justify-between mb-0.5">
-                    <span>B</span>
+                    <span>Condition</span>
                     <span>{Math.round(hud.health)}%</span>
                   </div>
-                  <div className="h-1 rounded bg-[#f7f2e8]/12 overflow-hidden">
+                  <div className="h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
                     <div
                       className="h-full"
                       style={{
-                        width: `${Math.round(hud.health)}%`,
-                        backgroundColor: colorblind ? '#38bdf8' : '#10b981',
+                        width: `${Math.max(0, Math.min(100, Math.round(hud.health)))}%`,
+                        backgroundColor: hud.health < 35 ? '#ef4444' : colorblind ? '#38bdf8' : '#10b981',
                       }}
                     />
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between mb-0.5">
-                    <span>E</span>
-                    <span>{Math.round(hud.energy)}%</span>
+                    <span>Hunger</span>
+                    <span>{Math.round(save.hunger ?? 80)}%</span>
                   </div>
-                  <div className="h-1 rounded bg-[#f7f2e8]/12 overflow-hidden">
+                  <div className="h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
                     <div
                       className="h-full"
                       style={{
-                        width: `${Math.round(hud.energy)}%`,
-                        backgroundColor: hud.energy < 25 ? '#ef4444' : '#fbbf24',
+                        width: `${Math.max(0, Math.min(100, Math.round(save.hunger ?? 80)))}%`,
+                        backgroundColor: (save.hunger ?? 80) < 25 ? '#ef4444' : '#34d399',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between mb-0.5">
+                    <span>Seats / Cargo</span>
+                    <span className={hud.onboardJobs.length > 5 ? 'text-[#fb923c]' : 'text-[#7dd3fc]'}>
+                      {hud.onboardJobs.length}/{hud.passengerCapacity || 5}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded bg-[#f7f2e8]/12 overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.min(100, Math.round((hud.onboardJobs.length / Math.max(1, hud.passengerCapacity || 5)) * 100))}%`,
+                        backgroundColor: hud.onboardJobs.length > 5 ? '#fb923c' : '#38bdf8',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="col-span-2">
+                  <div className="flex justify-between mb-0.5 text-[9.5px]">
+                    <span>Life Used {Math.max(0, 100 - Math.round(hud.energy))}%</span>
+                    <span className={hud.energy < 25 ? 'text-[#f87171]' : 'text-[#fde68a]'}>
+                      Remaining {Math.round(hud.energy)}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded bg-[#f7f2e8]/15 overflow-hidden flex">
+                    <div
+                      className="h-full bg-[#ef4444]/65"
+                      style={{ width: `${Math.max(0, Math.min(100, 100 - Math.round(hud.energy)))}%` }}
+                    />
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Math.round(hud.energy)))}%`,
+                        backgroundColor: hud.energy < 25 ? '#f97316' : '#fbbf24',
                       }}
                     />
                   </div>
@@ -2215,6 +2562,7 @@ export default function App() {
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* Desktop Bottom-Center Kano FM Audio Player (full manual control + live track completion bar) */}
@@ -2531,7 +2879,14 @@ export default function App() {
           aria-label="Game Paused"
         >
           <div className="w-full max-w-xs rounded-2xl bg-[#160f0b] border border-[var(--border-hairline)] p-6 text-center space-y-3 shadow-2xl">
-            <h2 className="font-display text-3xl font-extrabold">{t.paused}</h2>
+            <h2 className="font-display text-3xl font-extrabold">
+              {hud.autoPaused ? 'Auto-Paused' : t.paused}
+            </h2>
+            {hud.autoPaused && (
+              <div className="rounded-lg bg-[#78350f]/55 border border-[#fbbf24]/60 px-3 py-1.5 text-[11px] font-semibold text-[#fef08a]">
+                You switched tabs or minimized. Your Keke &amp; riders are held safely.
+              </div>
+            )}
             <p className="text-xs text-[#f7f2e8]/68 font-mono-num">
               {hud.districtName} · {formatNaira(hud.dailyEarnings)} today
             </p>
@@ -2744,24 +3099,65 @@ export default function App() {
           aria-modal="true"
           aria-label="Choose Keke NAPEP Race Cup"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#160f0b] border-2 border-[#a855f7]/70 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#160f0b] border-2 border-[#a855f7]/70 p-4 sm:p-5 shadow-2xl space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-2xl font-extrabold text-[#f7f2e8]">
-                  Keke NAPEP Race Cup
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#fde68a] mb-0.5">
+                  Fictional / Arcade Game Brackets
+                </div>
+                <h2 className="font-display text-2xl font-extrabold text-[#f7f2e8] leading-tight">
+                  Kano Challenge Cup
                 </h2>
-                <p className="text-xs text-[#f7f2e8]/72">
-                  Pick your bracket and choose your Keke team colors!
+                <p className="text-[11px] text-[#f7f2e8]/72">
+                  Pick a fictional arcade team livery &amp; level for friendly Kano racing.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRaceModalOpen(false)}
-                className="w-9 h-9 rounded-xl border border-white/15 flex items-center justify-center text-[#f7f2e8] hover:bg-white/10"
+                className="w-9 h-9 shrink-0 rounded-xl border border-white/15 flex items-center justify-center text-[#f7f2e8] hover:bg-white/10"
                 aria-label="Close race selector"
               >
                 ×
               </button>
+            </div>
+
+            {/* 5-Level Challenge Progression Strip */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#fde68a]">
+                <span>Challenge Level (1–5)</span>
+                <span className="text-[#a7f3d0]">
+                  Unlocked: {challengeCupSave.highestUnlocked}/5
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {CHALLENGE_LEVELS.map((lvl) => {
+                  const prog = challengeCupSave.levels[lvl.id];
+                  const unlocked = lvl.id <= challengeCupSave.highestUnlocked;
+                  const active = selectedChallengeLevelId === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => setSelectedChallengeLevelId(lvl.id)}
+                      className={`py-2 px-1 rounded-xl border text-center transition-all disabled:opacity-40 ${
+                        active
+                          ? 'bg-[#2a1b12] text-[#f7f2e8] shadow-md'
+                          : 'bg-[#211610] text-[#f7f2e8]/80 border-white/10 hover:border-white/25'
+                      }`}
+                      style={active ? { borderColor: lvl.accentHex } : undefined}
+                    >
+                      <div className="font-display text-sm font-black leading-none">
+                        L{lvl.id}
+                      </div>
+                      <div className="text-[9px] leading-tight mt-0.5 truncate">
+                        {unlocked ? (prog?.stars ? '★'.repeat(prog.stars) : lvl.modeTag.split(' ')[0]) : 'Locked'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -2771,7 +3167,7 @@ export default function App() {
                   setSelectedRaceBracket('TRIBE');
                   setSelectedRaceTeamId('tribe-hausa');
                 }}
-                className={`py-2.5 rounded-xl border font-bold text-xs transition-colors ${
+                className={`py-2 rounded-xl border font-bold text-xs transition-colors ${
                   selectedRaceBracket === 'TRIBE'
                     ? 'bg-[#f59e0b] text-[#120d0a] border-[#fde047]'
                     : 'bg-[#241811] text-[#f7f2e8] border-white/15 hover:border-[#f59e0b]/60'
@@ -2786,7 +3182,7 @@ export default function App() {
                   setSelectedRaceBracket('PARTY');
                   setSelectedRaceTeamId('party-ndc');
                 }}
-                className={`py-2.5 rounded-xl border font-bold text-xs transition-colors ${
+                className={`py-2 rounded-xl border font-bold text-xs transition-colors ${
                   selectedRaceBracket === 'PARTY'
                     ? 'bg-[#a855f7] text-white border-[#e9d5ff]'
                     : 'bg-[#241811] text-[#f7f2e8] border-white/15 hover:border-[#a855f7]/60'
@@ -2805,39 +3201,631 @@ export default function App() {
                     key={tm.id}
                     type="button"
                     onClick={() => setSelectedRaceTeamId(tm.id)}
-                    className="p-3 rounded-xl border-2 text-center transition-all"
+                    className="p-2.5 rounded-xl border-2 text-center transition-all"
                     style={{
                       backgroundColor: active ? `${tm.bodyHex}33` : '#241811',
                       borderColor: active ? tm.bodyHex : 'rgba(255,255,255,0.14)',
                     }}
                   >
-                    <div className="mx-auto w-8 h-3 rounded-full mb-1.5 border border-white/50" style={{ background: `linear-gradient(90deg, ${tm.bodyHex} 60%, ${tm.canopyHex} 60%)` }} />
-                    <div className="font-display text-base font-extrabold text-[#f7f2e8]">{tm.label}</div>
-                    <div className="text-[10px] text-[#f7f2e8]/68">{tm.tagline}</div>
+                    <img
+                      src={tm.emblemUrl}
+                      alt={`${tm.label} emblem`}
+                      className="mx-auto w-11 h-11 rounded-lg object-cover border border-white/40 mb-1.5"
+                      loading="eager"
+                    />
+                    <div className="mx-auto w-8 h-1.5 rounded-full mb-1 border border-white/40" style={{ background: `linear-gradient(90deg, ${tm.bodyHex} 60%, ${tm.canopyHex} 60%)` }} />
+                    <div className="font-display text-sm sm:text-base font-extrabold text-[#f7f2e8] leading-tight">{tm.label}</div>
+                    <div className="text-[9.5px] text-[#f7f2e8]/68 truncate">{tm.tagline}</div>
                   </button>
                 );
               })}
             </div>
 
+            {(() => {
+              const lvl = CHALLENGE_LEVELS.find((l) => l.id === selectedChallengeLevelId) || CHALLENGE_LEVELS[0];
+              const prog = challengeCupSave.levels[lvl.id];
+              return (
+                <div className="rounded-xl bg-[#241811] border border-white/10 p-2.5 text-[11px] text-[#f7f2e8]/84 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-extrabold" style={{ color: lvl.accentHex }}>
+                      L{lvl.id}: {lvl.title} · {lvl.modeTag}
+                    </span>
+                    {prog?.bestTimeSec && (
+                      <span className="font-mono-num text-[10px] text-[#a7f3d0]">
+                        Best {prog.bestTimeSec.toFixed(1)}s
+                      </span>
+                    )}
+                  </div>
+                  <div><span className="font-bold text-[#fde68a]">Objective:</span> {lvl.objective}</div>
+                  <div><span className="font-bold text-[#fde68a]">How to Win:</span> {lvl.howToWin}</div>
+                  <div className="text-[10px] text-[#f7f2e8]/72 leading-snug">
+                    {lvl.rules.join(' · ')}
+                  </div>
+                  <div><span className="font-bold text-[#6ee7b7]">1st Prize:</span> {formatNaira(lvl.payoutFirst)} · <span className="text-[#fde68a]">2nd:</span> {formatNaira(lvl.payoutSecond)}</div>
+                </div>
+              );
+            })()}
+
+            {/* Mobile Graphics Mode Toggle */}
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[#211610] border border-white/10 px-2.5 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#f7f2e8]/78">
+                Mobile Graphics
+              </span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { label: 'LOW', value: 'LOW' },
+                    { label: 'BALANCED', value: 'MEDIUM' },
+                    { label: 'HIGH', value: 'HIGH' },
+                  ] as const
+                ).map((opt) => {
+                  const active = save.settings.graphics === opt.value || (opt.value === 'MEDIUM' && save.settings.graphics === 'AUTO');
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => {
+                        mutateSave((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, graphics: opt.value },
+                        }));
+                        engineRef.current?.applyGraphicsPreset(opt.value);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border transition-colors ${
+                        active
+                          ? 'bg-[#10b981] text-[#052e16] border-[#6ee7b7]'
+                          : 'bg-[#160f0b] text-[#f7f2e8]/75 border-white/15 hover:border-white/30'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
               type="button"
               disabled={!assetsReady}
-              onClick={() => handleLaunchKekeRace(selectedRaceBracket, selectedRaceTeamId)}
-              className="w-full min-h-[48px] rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#120d0a] font-display text-lg font-extrabold disabled:opacity-50"
+              onClick={() => handleLaunchKekeRace(selectedRaceBracket, selectedRaceTeamId, selectedChallengeLevelId)}
+              className="w-full min-h-[46px] rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#120d0a] font-display text-lg font-extrabold disabled:opacity-50"
             >
-              START {selectedRaceBracket === 'TRIBE' ? 'TRIBE' : 'PARTY'} RACE
+              START L{selectedChallengeLevelId} · {selectedRaceBracket === 'TRIBE' ? 'TRIBE' : 'PARTY'} RACE
             </button>
           </div>
         </div>
       )}
 
-      {/* KAROTA Tussle / Dragging Struggle & PUNCH Button */}
+      {/* Pre-Mission Briefing Card before starting a mode or challenge */}
+      {pendingBriefingMode && (() => {
+        const modeMeta = GAME_MODES.find((m) => m.id === pendingBriefingMode);
+        const briefing = MISSION_BRIEFINGS[pendingBriefingMode];
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mission Briefing"
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-[#160f0b] border-2 border-[#f59e0b]/75 p-5 shadow-2xl space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#fde68a]">
+                    Mission Briefing
+                  </div>
+                  <h2 className="font-display text-2xl font-extrabold text-[#f7f2e8] leading-tight">
+                    {modeMeta?.name || pendingBriefingMode}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingBriefingMode(null)}
+                  className="w-8 h-8 rounded-lg border border-white/15 flex items-center justify-center text-[#f7f2e8] hover:bg-white/10"
+                  aria-label="Close briefing"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="space-y-2 text-xs text-[#f7f2e8]/88 bg-[#211610] border border-white/10 rounded-xl p-3">
+                <div>
+                  <span className="font-bold text-[#fde68a]">Objective: </span>
+                  {briefing.objective}
+                </div>
+                <div>
+                  <span className="font-bold text-[#7dd3fc]">Rules: </span>
+                  {briefing.rules}
+                </div>
+                <div>
+                  <span className="font-bold text-[#fca5a5]">Win / Fail: </span>
+                  {briefing.winFail}
+                </div>
+                <div>
+                  <span className="font-bold text-[#6ee7b7]">Reward: </span>
+                  {briefing.reward}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingBriefingMode(null)}
+                  className="px-4 min-h-[44px] rounded-xl bg-[#241811] border border-white/15 text-xs font-semibold text-[#f7f2e8] hover:bg-[#2f2017]"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetsReady}
+                  onClick={() => launchModeConfirmed(pendingBriefingMode)}
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#120d0a] font-display text-base font-extrabold disabled:opacity-50"
+                >
+                  START MISSION
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Floating Edge-of-Screen Keke Compass Arrow (when walked >8.5m away on foot) */}
+      {hud.screen === 'PLAYING' && hud.onFoot && (hud.kekeDistM ?? 0) > 8.5 && !hud.karotaFight && !hud.arrestState && (
+        <button
+          type="button"
+          onClick={() => engineRef.current?.returnToKeke()}
+          aria-label={`Return to parked Keke ${hud.kekeDistM ?? 0} meters away`}
+          className="fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#082f49]/95 border border-[#38bdf8] text-[#e0f2fe] text-[10px] sm:text-xs font-black shadow-xl active:scale-95 pointer-events-auto"
+          style={{ top: 'max(4.25rem, calc(env(safe-area-inset-top) + 3.75rem))' }}
+        >
+          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#38bdf8]/20 border border-[#38bdf8]/60">
+            <Navigation
+              className="w-3 h-3 text-[#38bdf8] fill-[#38bdf8]/30 transition-transform duration-150"
+              style={{ transform: `rotate(${Math.round(hud.kekeBearingDeg ?? 0)}deg)` }}
+            />
+          </span>
+          <span className="font-mono-num tracking-wide">{hud.kekeDistM ?? 0}m KEKE</span>
+          <span className="px-1.5 py-0.5 rounded-full bg-[#38bdf8] text-[#082f49] text-[9px] font-black">RETURN</span>
+        </button>
+      )}
+
+      {/* Non-Blocking Incoming Family Call Toast (never locks driving controls) */}
+      {hud.screen === 'PLAYING' &&
+        hud.incomingFamilyCall &&
+        !hud.karotaFight &&
+        !hud.arrestState &&
+        !hud.pendingScenario &&
+        !panel && (
+          <div
+            className="fixed right-2 sm:right-4 z-40 w-[min(92vw,20rem)] rounded-2xl bg-[#0b1324]/95 border border-[#10b981]/75 p-3 shadow-2xl pointer-events-auto"
+            style={{ top: 'max(4.4rem, calc(env(safe-area-inset-top) + 3.9rem))' }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#064e3b] border border-[#10b981] flex items-center justify-center shrink-0">
+                  <Phone className="w-4 h-4 text-[#6ee7b7] animate-pulse" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-black text-white truncate">
+                    {hud.incomingFamilyCall.caller}
+                  </div>
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-[#6ee7b7]">
+                    {hud.incomingFamilyCall.role} · Calling
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.dismissFamilyCall()}
+                aria-label="Dismiss call"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] leading-snug text-slate-100 mt-2">
+              &ldquo;{hud.incomingFamilyCall.message}&rdquo;
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 mt-2.5">
+              {hud.incomingFamilyCall.choices.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => engineRef.current?.answerFamilyCall(c.id)}
+                  className="px-2 py-1.5 rounded-xl bg-[#10b981]/20 hover:bg-[#10b981]/35 border border-[#10b981]/60 text-left transition-colors active:scale-95"
+                >
+                  <div className="text-[10px] font-black text-[#ecfdf5] leading-tight">{c.label}</div>
+                  <div className="text-[8.5px] font-semibold text-[#6ee7b7] leading-tight mt-0.5">{c.hint}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+      {/* Compact Dismissible Shift Ledger & Part Wear Modal */}
+      {ledgerOpen && hud.shiftLedger && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 pointer-events-auto"
+          onClick={() => setLedgerOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#0b1324]/98 border border-[#f59e0b]/75 p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-[#fef08a] tracking-wide">
+                  SHIFT LEDGER · DAY {hud.dayNumber}
+                </h3>
+                <div className="text-[10px] font-bold text-[#94a3b8]">
+                  Rank: <span className="text-[#38bdf8]">{hud.shiftLedger.routeTier}</span>
+                  {hud.faithWaveActive && (
+                    <span className="ml-2 text-[#10b981]">
+                      · {hud.faithWaveActive.title} ({hud.faithWaveActive.demandBoost}x)
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Shift Ledger"
+                onClick={() => setLedgerOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-black/35 border border-white/10 p-3 space-y-1 text-[11px] font-semibold">
+              <div className="flex justify-between text-[#10b981]">
+                <span>Gross Fares</span>
+                <span className="font-mono-num">+{formatNaira(hud.shiftLedger.grossFares)}</span>
+              </div>
+              <div className="flex justify-between text-[#fca5a5]">
+                <span>Fuel Spend</span>
+                <span className="font-mono-num">−{formatNaira(hud.shiftLedger.fuelSpend)}</span>
+              </div>
+              <div className="flex justify-between text-[#fca5a5]">
+                <span>Repairs &amp; Parts</span>
+                <span className="font-mono-num">−{formatNaira(hud.shiftLedger.repairSpend)}</span>
+              </div>
+              <div className="flex justify-between text-[#fca5a5]">
+                <span>Fines &amp; Levies</span>
+                <span className="font-mono-num">−{formatNaira(hud.shiftLedger.fines)}</span>
+              </div>
+              <div className="flex justify-between text-[#fde68a]">
+                <span>Daily Owner Quota</span>
+                <span className="font-mono-num">
+                  −{formatNaira(hud.shiftLedger.ownerQuota)}{' '}
+                  {hud.shiftLedger.quotaMet ? '✓' : ''}
+                </span>
+              </div>
+              <div className="border-t border-white/15 pt-1.5 mt-1 flex justify-between text-xs font-black">
+                <span className="text-white">Net Profit</span>
+                <span
+                  className={`font-mono-num ${
+                    hud.shiftLedger.netProfit >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'
+                  }`}
+                >
+                  {hud.shiftLedger.netProfit >= 0 ? '+' : ''}
+                  {formatNaira(hud.shiftLedger.netProfit)}
+                </span>
+              </div>
+            </div>
+
+            {hud.partWear && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-300">
+                  Keke Mechanical Wear
+                </div>
+                {(
+                  [
+                    { label: 'Tyres', val: hud.partWear.tyres, color: '#38bdf8' },
+                    { label: 'Brakes', val: hud.partWear.brakes, color: '#a855f7' },
+                    { label: 'Chain / Drive', val: hud.partWear.chain, color: '#10b981' },
+                    { label: 'Engine Temp', val: hud.partWear.engineTemp, color: hud.partWear.engineTemp >= 85 ? '#ef4444' : '#f59e0b' },
+                  ] as const
+                ).map((item) => (
+                  <div key={item.label} className="text-[10px] font-bold">
+                    <div className="flex justify-between text-slate-200 mb-0.5">
+                      <span>{item.label}</span>
+                      <span className="font-mono-num">{item.val}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-150"
+                        style={{ width: `${Math.max(0, Math.min(100, item.val))}%`, backgroundColor: item.color }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {hud.fuelPumpState && (
+              <div className="rounded-lg bg-[#1e293b]/80 border border-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-slate-200">
+                Active Pump: <span className="text-[#fde68a] font-black">{hud.fuelPumpState.label}</span> · ₦{hud.fuelPumpState.pricePerPct}/%
+              </div>
+            )}
+
+            {/* Two-Tier Economy: Esusu Vault, Coins, Shift Hearts & Milestones */}
+            <div className="rounded-xl bg-[#0f172a]/90 border border-[#38bdf8]/45 p-2.5 space-y-2 text-[10px]">
+              <div className="flex items-center justify-between gap-2 font-black">
+                <span className="text-[#7dd3fc]">
+                  Esusu Vault: <span className="font-mono-num text-white">{formatNaira(twoTierEcon.esusuVault)}</span>
+                </span>
+                <span className="text-[#fde047] font-mono-num">
+                  {twoTierEcon.coins} Coins · {'♥'.repeat(twoTierEcon.shiftHearts)}
+                  {'♡'.repeat(Math.max(0, twoTierEcon.maxShiftHearts - twoTierEcon.shiftHearts))}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = depositToEsusu(twoTierEcon, save.cash, 500);
+                    if (res.ok) {
+                      setTwoTierEcon(res.state);
+                      saveTwoTierEconomy(res.state);
+                      setSave((prev) => ({ ...prev, cash: Math.max(0, prev.cash + res.cashDelta) }));
+                    }
+                  }}
+                  className="py-1 rounded-lg bg-[#064e3b] border border-[#10b981]/60 text-[#d1fae5] font-bold active:scale-95"
+                >
+                  Save ₦500
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = withdrawFromEsusu(twoTierEcon, 500);
+                    if (res.ok) {
+                      setTwoTierEcon(res.state);
+                      saveTwoTierEconomy(res.state);
+                      setSave((prev) => ({ ...prev, cash: prev.cash + res.cashDelta }));
+                    }
+                  }}
+                  className="py-1 rounded-lg bg-[#1e293b] border border-white/25 text-slate-100 font-bold active:scale-95"
+                >
+                  Draw ₦500
+                </button>
+                <button
+                  type="button"
+                  disabled={twoTierEcon.coins < 15 || twoTierEcon.shiftHearts >= twoTierEcon.maxShiftHearts}
+                  onClick={() => {
+                    const res = spendCoinsForContinue(twoTierEcon, 15);
+                    if (res.ok) {
+                      setTwoTierEcon(res.state);
+                      saveTwoTierEconomy(res.state);
+                    }
+                  }}
+                  className="py-1 rounded-lg bg-[#713f12] border border-[#fde047]/60 text-[#fef08a] font-bold disabled:opacity-45 active:scale-95"
+                >
+                  +1♥ (15c)
+                </button>
+              </div>
+              {twoTierEcon.achievementsUnlocked.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {MILESTONE_DEFINITIONS.filter((m) => twoTierEcon.achievementsUnlocked.includes(m.id)).map((m) => (
+                    <span
+                      key={m.id}
+                      className="px-1.5 py-0.5 rounded bg-[#f59e0b]/20 border border-[#f59e0b]/50 text-[8.5px] font-bold text-[#fde68a]"
+                    >
+                      ★ {m.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLedgerOpen(false);
+                setOffDutyLife((prev) => {
+                  const synced = { ...prev, profileKind: deriveProfileKind(save.playerAvatar) };
+                  const next = hud.shiftLedger
+                    ? applyShiftSettlementToLife(synced, {
+                        grossFares: hud.shiftLedger.grossFares,
+                        netProfit: hud.shiftLedger.netProfit,
+                        quotaMet: hud.shiftLedger.quotaMet,
+                        fines: hud.shiftLedger.fines,
+                      })
+                    : synced;
+                  saveOffDutyLife(next);
+                  return next;
+                });
+                setLifeRecord((prev) => {
+                  const synced: LifeStateRecord = { ...prev, driverRig: resolveDriverRig(save.playerAvatar), cash: save.cash };
+                  const next = hud.shiftLedger
+                    ? applySettlementToLifeState(
+                        synced,
+                        computeShiftSettlement({
+                          day: hud.dayNumber,
+                          grossFares: hud.shiftLedger.grossFares,
+                          fuelSpend: hud.shiftLedger.fuelSpend,
+                          partWearSpend: hud.shiftLedger.repairSpend,
+                          leviesAndFines: hud.shiftLedger.fines,
+                          ownerDelivery: hud.shiftLedger.ownerQuota,
+                        }),
+                      )
+                    : synced;
+                  saveLifeStateRecord(next);
+                  return next;
+                });
+                engineRef.current?.setScreen('PAUSED');
+                setOffDutyOpen(true);
+              }}
+              className="w-full py-2 rounded-xl bg-[#10b981] hover:bg-[#34d399] text-[#052e16] text-xs font-black tracking-wide active:scale-95"
+            >
+              Next: Off-Duty / Day {hud.dayNumber + 1}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Rate-Limited DirectorAlert ("Why + What To Do Next") */}
+      {hud.screen === 'PLAYING' &&
+        directorAlert &&
+        !hud.karotaFight &&
+        !hud.arrestState &&
+        !hud.incomingFamilyCall &&
+        !ledgerOpen &&
+        !offDutyOpen && (
+          <div
+            className={`fixed left-2 sm:left-4 z-30 max-w-[min(86vw,19rem)] rounded-xl border p-2.5 shadow-xl pointer-events-auto ${
+              directorAlert.severity === 'critical'
+                ? 'bg-[#450a0a]/95 border-[#ef4444]'
+                : directorAlert.severity === 'warning'
+                  ? 'bg-[#451a03]/95 border-[#f59e0b]'
+                  : 'bg-[#082f49]/95 border-[#38bdf8]'
+            }`}
+            style={{ top: 'max(4.4rem, calc(env(safe-area-inset-top) + 3.9rem))' }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-[10.5px] leading-snug text-white">
+                <div className="font-black text-[#fef08a]">{directorAlert.why}</div>
+                <div className="text-slate-100 mt-0.5">{directorAlert.nextStep}</div>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss tip"
+                onClick={() => setDirectorAlert(null)}
+                className="p-0.5 text-slate-300 hover:text-white shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Off-Duty Personal Life & Home Simulation Modal (Pure 2D UI, zero extra WebGL/GLB) */}
+      {offDutyOpen && (
+        <OffDutyHomeModal
+          life={{ ...offDutyLife, profileKind: deriveProfileKind(save.playerAvatar) }}
+          pocketCash={save.cash}
+          macroHeadline={lifeRecord.macroHeadline}
+          debt={lifeRecord.debt}
+          buyoutProgress={lifeRecord.buyoutProgress}
+          lifeEvent={pickNextLifeEvent(
+            { ...lifeRecord, driverRig: resolveDriverRig(save.playerAvatar), cash: save.cash },
+            { rain: hud.weather === 'RAIN' || hud.weather === 'STORM', lowFuel: hud.fuel < 25 },
+          )}
+          shiftSummary={
+            hud.shiftLedger
+              ? {
+                  grossFares: hud.shiftLedger.grossFares,
+                  netProfit: hud.shiftLedger.netProfit,
+                  quotaMet: hud.shiftLedger.quotaMet,
+                }
+              : null
+          }
+          onLifeEventChoice={(eventId, choiceId) => {
+            const res = applyLifeEventChoice(
+              { ...lifeRecord, driverRig: resolveDriverRig(save.playerAvatar), cash: save.cash },
+              eventId,
+              choiceId,
+            );
+            setLifeRecord(res.state);
+            saveLifeStateRecord(res.state);
+            if (res.ok) {
+              setOffDutyLife((prev) => {
+                const updated = { ...prev, lastNote: res.note, trust: res.state.familyTrust, stress: res.state.stress, dignity: res.state.reputation, savingsReserve: res.state.savings };
+                saveOffDutyLife(updated);
+                return updated;
+              });
+              if (res.cashDelta !== 0) {
+                setSave((prev) => ({
+                  ...prev,
+                  cash: Math.max(0, prev.cash + res.cashDelta),
+                }));
+              }
+            }
+          }}
+          onSkipLifeEvent={() => {
+            setLifeRecord((prev) => {
+              const next = { ...prev, activeEventIndex: prev.activeEventIndex + 1 };
+              saveLifeStateRecord(next);
+              return next;
+            });
+          }}
+          onAction={(actionId) => {
+            const res = applyHubAction(
+              { ...offDutyLife, profileKind: deriveProfileKind(save.playerAvatar) },
+              save.cash,
+              actionId,
+            );
+            setOffDutyLife(res.life);
+            saveOffDutyLife(res.life);
+            if (res.ok) {
+              setSave((prev) => ({
+                ...prev,
+                cash: Math.max(0, prev.cash + res.cashDelta),
+                energy: Math.max(0, Math.min(100, prev.energy + res.energyDelta)),
+                mood: Math.max(0, Math.min(100, prev.mood + res.moodDelta)),
+                communityRespect: Math.max(0, Math.min(100, prev.communityRespect + res.respectDelta)),
+              }));
+            }
+          }}
+          onArcChoice={(choiceId) => {
+            const res = resolveLifeArcChoice(
+              { ...offDutyLife, profileKind: deriveProfileKind(save.playerAvatar) },
+              save.cash,
+              choiceId,
+            );
+            setOffDutyLife(res.life);
+            saveOffDutyLife(res.life);
+            if (res.ok && res.cashDelta !== 0) {
+              setSave((prev) => ({
+                ...prev,
+                cash: Math.max(0, prev.cash + res.cashDelta),
+              }));
+            }
+          }}
+          onSleepStartDay={(skippedSleep) => {
+            const next = advanceToNextMorning(
+              { ...offDutyLife, profileKind: deriveProfileKind(save.playerAvatar) },
+              skippedSleep,
+            );
+            setOffDutyLife(next);
+            saveOffDutyLife(next);
+            const nextRec: LifeStateRecord = {
+              ...lifeRecord,
+              day: lifeRecord.day + 1,
+              energy: next.energy,
+              stress: next.stress,
+            };
+            setLifeRecord(nextRec);
+            saveLifeStateRecord(nextRec);
+            setOffDutyOpen(false);
+            engineRef.current?.startNewMorning();
+            engineRef.current?.applyShiftStartModifiers(computeShiftStartModifiers(nextRec));
+            engineRef.current?.setScreen('PLAYING');
+          }}
+          onClose={() => {
+            setOffDutyOpen(false);
+            engineRef.current?.setScreen('PLAYING');
+          }}
+        />
+      )}
+
+      {/* KAROTA Tussle / Dragging Struggle with Telegraph, Punch, Dodge, Negotiate & Escape */}
       {hud.karotaFight && (
-        <div className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 pointer-events-auto">
-          <div className="w-full max-w-sm rounded-2xl bg-[#140808]/95 border-2 border-[#ef4444] p-4 shadow-2xl space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-black text-[#fef08a]">
-              <span>{hud.karotaFight.officerName}</span>
-              <span className="text-[#f87171]">TUSSLE!</span>
+        <div className="fixed inset-x-0 bottom-4 sm:bottom-6 z-50 flex justify-center px-3 pointer-events-auto">
+          <div
+            className={`w-full max-w-sm rounded-2xl bg-[#140808]/95 border-2 p-3.5 sm:p-4 shadow-2xl space-y-2.5 transition-colors ${
+              hud.karotaFight.incomingSwing
+                ? 'border-[#fde047] ring-2 ring-[#ef4444]/80'
+                : 'border-[#ef4444]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-black text-[#fef08a]">
+              <span className="truncate">{hud.karotaFight.officerName}</span>
+              {hud.karotaFight.incomingSwing ? (
+                <span className="px-2 py-0.5 rounded-full bg-[#fde047] text-[#450a0a] text-[10px] font-black animate-pulse whitespace-nowrap">
+                  INCOMING! DODGE
+                </span>
+              ) : hud.karotaFight.dodging ? (
+                <span className="text-[#38bdf8] text-[10px] font-black">GUARDING</span>
+              ) : (
+                <span className="text-[#f87171]">TUSSLE!</span>
+              )}
             </div>
             <div className="space-y-1.5 text-[10px] font-bold">
               <div>
@@ -2865,13 +3853,40 @@ export default function App() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => engineRef.current?.punchKarota()}
-              className="w-full py-3 rounded-xl bg-[#f59e0b] active:scale-95 text-[#120d0a] font-black text-base tracking-wide shadow-lg border border-[#fef08a]"
-            >
-              PUNCH! (P)
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.punchKarota()}
+                className="py-2.5 rounded-xl bg-[#f59e0b] active:scale-95 text-[#120d0a] font-black text-sm tracking-wide shadow-lg border border-[#fef08a]"
+              >
+                PUNCH! (P)
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.dodgeKarota()}
+                className={`py-2.5 rounded-xl font-black text-sm tracking-wide shadow-lg border active:scale-95 ${
+                  hud.karotaFight.incomingSwing
+                    ? 'bg-[#38bdf8] text-[#082f49] border-white animate-pulse'
+                    : 'bg-[#0c4a6e] text-[#e0f2fe] border-[#38bdf8]/60'
+                }`}
+              >
+                DODGE
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.negotiateKarota()}
+                className="py-2 rounded-xl bg-[#064e3b] active:scale-95 text-[#ecfdf5] font-extrabold text-xs tracking-wide border border-[#10b981]/70"
+              >
+                PAY ₦{hud.karotaFight.negotiateCost ?? 600}
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.escapeKarota()}
+                className="py-2 rounded-xl bg-[#1e293b] active:scale-95 text-slate-100 font-extrabold text-xs tracking-wide border border-white/25"
+              >
+                RUN
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1030,9 +1030,6 @@ export function buildKanoWorld(
         placeGlb('police-truck', bx + 11.5, bz + 8.5, Math.PI / 2, 0.18, 1.0, true);
         placeGlb('motorcycle-low-poly', bx - 12.5, bz + 5.5, Math.PI / 2, 0.18, 1.0, true);
         placeGlb('cell-phone', bx - 1.4, bz + 9.2, 0.4, 0.18, 0.9, false);
-        placeGlb('weapon-set', bx + 0.8, bz + 9.2, 0, 0.18, 0.85, false);
-        placeGlb('cannabis-joints', bx + 2.4, bz + 9.2, 0.6, 0.18, 0.85, false);
-        placeGlb('bottle-pills', bx + 3.6, bz + 9.2, 0.1, 0.18, 0.95, false);
         placeGlb('tree', bx - 16, bz + 14, 1.2, 0.18, 0.9, true);
         placeGlb('tree', bx + 16, bz - 14, 2.5, 0.18, 0.92, true);
         continue;
@@ -1054,7 +1051,7 @@ export function buildKanoWorld(
 
       // Block (30, 90): Kofar Nassarawa Police Outpost (LifeStyle GLB)
       if (bx === 30 && bz === 90) {
-        if (!placeGlb('low-poly-police-station', bx, bz - 1, Math.PI, 0.18, 1.15, true)) {
+        if (!placeGlb('city-police-station', bx, bz - 1, Math.PI, 0.18, 1.0, true)) {
           colliders.push({ minX: bx - 9.5, maxX: bx + 9.5, minZ: bz - 8.5, maxZ: bz + 6.5 });
         }
         placeGlb('police-man', bx - 4, bz + 9, 0.1, 0.18, 1.0, true);
@@ -1064,9 +1061,9 @@ export function buildKanoWorld(
         continue;
       }
 
-      // Block (-90, 90): Zoo Road LifeStyle Fuel & Service Hub
+      // Block (-90, 90): Zoo Road Fuel & Service Hub
       if (bx === -90 && bz === 90) {
-        if (!placeGlb('lifestyle-fuel-station', bx, bz - 2, 0, 0.18, 1.1, true)) {
+        if (!placeGlb('fuel-station', bx, bz - 2, 0, 0.18, 1.1, true)) {
           colliders.push({ minX: bx - 10, maxX: bx + 10, minZ: bz - 9, maxZ: bz + 5 });
         }
         placeGlb('fuel-pump', bx - 5, bz + 5.5, 0, 0.18, 1.0, true);
@@ -1826,7 +1823,7 @@ export function buildKanoWorld(
       tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
-      tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+      tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
       tex.needsUpdate = true;
       const signMat = new THREE.MeshBasicMaterial({
         map: tex,
@@ -1999,7 +1996,7 @@ export function buildKanoWorld(
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
     tex.needsUpdate = true;
     const board = new THREE.Mesh(
       new THREE.BoxGeometry(15.6, 2.5, 0.25),
@@ -2323,7 +2320,7 @@ export function buildKanoWorld(
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
     tex.needsUpdate = true;
     return new THREE.MeshBasicMaterial({
       map: tex,
@@ -2795,7 +2792,7 @@ export function buildKanoWorld(
     sTex.generateMipmaps = true;
     sTex.minFilter = THREE.LinearMipmapLinearFilter;
     sTex.magFilter = THREE.LinearFilter;
-    sTex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+    sTex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
     sTex.needsUpdate = true;
     const poleMatQ = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.5, metalness: 0.6 });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.8, 6), poleMatQ);

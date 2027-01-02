@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -46,19 +46,19 @@ export default defineConfig(() => {
       ],
     },
     build: {
-      rollupOptions: {
+      chunkSizeWarningLimit: 800,
+      rolldownOptions: {
         output: {
-          manualChunks(id: string): string | undefined {
-            if (id.includes('node_modules/three/')) {
-              return 'three-vendor';
-            }
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
-              return 'react-vendor';
-            }
-            if (id.includes('node_modules/lucide-react/')) {
-              return 'icons-vendor';
-            }
-            return undefined;
+          codeSplitting: {
+            groups: [
+              { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/, priority: 30 },
+              { name: 'firebase-vendor', test: /node_modules[\\/]firebase[\\/]/, priority: 25 },
+              { name: 'react-vendor', test: /node_modules[\\/](react|react-dom)[\\/]/, priority: 25 },
+              { name: 'icons-vendor', test: /node_modules[\\/]lucide-react[\\/]/, priority: 20 },
+              { name: 'kano-world', test: /src[\\/]game[\\/]world\.ts$/, priority: 15 },
+              { name: 'kano-data', test: /src[\\/]game[\\/]data\.ts$/, priority: 15 },
+              { name: 'kano-engine', test: /src[\\/]game[\\/]engine\.ts$/, priority: 15 },
+            ],
           },
         },
       },
@@ -66,7 +66,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

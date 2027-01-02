@@ -706,3 +706,54 @@ export interface ActiveLifeInteraction {
   topic?: OpinionTopic;
   npcName?: string;
 }
+
+export interface CurbRestBay {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  note: string;
+}
+
+export const KANO_CURB_BAYS: CurbRestBay[] = [
+  { id: 'bay-zoo-road', name: 'Zoo Road Call & Rest Bay', x: 23, z: 96, radius: 11, note: 'Safe curb to answer calls & cool engine.' },
+  { id: 'bay-sabon-gari', name: 'Sabon Gari Shade Bay', x: 96, z: 22, radius: 11, note: 'No KAROTA parking fine while resting.' },
+  { id: 'bay-kurmi', name: 'Kurmi Outer Rest Curb', x: -74, z: -22, radius: 11, note: 'Legal bay for passenger calls & water.' },
+];
+
+export interface RepairPartSlot {
+  id: 'tyres' | 'brakes' | 'chain';
+  actionId: 'repair_tyres' | 'repair_brakes' | 'repair_chain';
+  label: string;
+  assetKey: 'repair-kits';
+  costPerPct: number;
+  minCost: number;
+  effectNote: string;
+}
+
+export const REPAIR_PART_SLOTS: RepairPartSlot[] = [
+  { id: 'tyres', actionId: 'repair_tyres', label: 'Tyres', assetKey: 'repair-kits', costPerPct: 14, minCost: 250, effectNote: 'Restores wet & pothole grip' },
+  { id: 'brakes', actionId: 'repair_brakes', label: 'Brakes', assetKey: 'repair-kits', costPerPct: 12, minCost: 200, effectNote: 'Shortens emergency stopping' },
+  { id: 'chain', actionId: 'repair_chain', label: 'Chain', assetKey: 'repair-kits', costPerPct: 16, minCost: 300, effectNote: 'Prevents slip & stall loss' },
+];
+
+export interface FaithAdvisoryZone {
+  id: string;
+  kind: 'ISLAMIC' | 'CHURCH';
+  timeLabel: string;
+  title: string;
+  startHour: number;
+  endHour: number;
+  demandBoost: number;
+  advisory: string;
+}
+
+export const FAITH_ADVISORY_ZONES: FaithAdvisoryZone[] = [
+  { id: 'subh', kind: 'ISLAMIC', timeLabel: '5:35 AM', title: 'Subh Prayer Wave', startHour: 5.4, endHour: 6.1, demandBoost: 1.15, advisory: 'Early dawn commuters heading to prayer & markets.' },
+  { id: 'zuhr', kind: 'ISLAMIC', timeLabel: '12:45 PM – 2:00 PM', title: 'Zuhr / Jumu’ah Rush', startHour: 12.7, endHour: 14.1, demandBoost: 1.35, advisory: 'High respectful corridor demand around mosques.' },
+  { id: 'asr', kind: 'ISLAMIC', timeLabel: '3:40 PM – 4:00 PM', title: 'Asr Evening Flow', startHour: 15.6, endHour: 16.2, demandBoost: 1.2, advisory: 'Schools & markets overlap — keep horn gentle.' },
+  { id: 'maghrib', kind: 'ISLAMIC', timeLabel: '6:10 PM', title: 'Maghrib Rush', startHour: 18.0, endHour: 18.6, demandBoost: 1.4, advisory: 'Peak dusk surge — watch unlit kerbs.' },
+  { id: 'ishai', kind: 'ISLAMIC', timeLabel: '7:20 PM', title: 'Ishai Homeward Wave', startHour: 19.2, endHour: 19.9, demandBoost: 1.25, advisory: 'Evening return fares & suya stops.' },
+  { id: 'sunday-service', kind: 'CHURCH', timeLabel: 'Sunday Church Service', title: 'Sunday Church Service Wave', startHour: 8.5, endHour: 11.5, demandBoost: 1.3, advisory: 'Sabon Gari chapel traffic — extra tips for patience.' },
+];

@@ -225,8 +225,16 @@ export class RadioManager {
       this.isBuffering = false;
       this.lastKnownTime = 0;
       if (!this.enabled) return;
-      el.currentTime = 0;
-      void el.play().catch(() => {});
+      try {
+        el.currentTime = 0;
+      } catch {
+        // Ignore reset clamp before reload
+      }
+      void el.play().catch(() => {
+        // Keep unlocked state ready to resume on next user interaction without changing station
+        this.userUnlocked = false;
+        this.bindGlobalUnlockListeners();
+      });
     });
 
     this.el = el;

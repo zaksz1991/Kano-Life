@@ -585,6 +585,8 @@ export interface HudSnapshot {
   worldRadius: number;
   minimapEntities: MinimapEntity[];
   noParkingAlert?: null | { label: string; secondsLeft: number; fine: number };
+  onboardImpactCount?: number;
+  autoPaused?: boolean;
   activeMarketTicket?: null | { marketName: string; secondsLeft: number };
   ticketCount: number;
   activeTickets: EnforcementTicket[];
@@ -669,6 +671,12 @@ export interface HudSnapshot {
   raceRivalGapM?: number;
   raceBracketLabel?: string;
   raceTeamLabel?: string;
+  raceTeamEmblemUrl?: string;
+  raceLevelId?: number;
+  raceLevelTitle?: string;
+  raceTargetLabel?: string;
+  raceTargetProgress?: number;
+  raceTargetGoal?: number;
   nextRaceGateDist?: number;
   ghostActive?: boolean;
   activeChapterTitle?: string;
@@ -686,9 +694,24 @@ export interface HudSnapshot {
     officerHp: number;
     playerStamina: number;
     cooldown: number;
+    incomingSwing?: boolean;
+    dodging?: boolean;
+    negotiateCost?: number;
   };
   canFightKarota?: boolean;
   kekeDistM?: number;
+  kekeBearingDeg?: number;
+  incomingFamilyCall?: null | {
+    id: string;
+    caller: string;
+    role: string;
+    message: string;
+    choices: Array<{
+      id: string;
+      label: string;
+      hint: string;
+    }>;
+  };
   pendingEtiquettePrompt?: null | {
     actionLabel: string;
     passengerCount: number;
@@ -700,6 +723,32 @@ export interface HudSnapshot {
     timeLabel: string;
     message: string;
     kind: 'ISLAMIC' | 'CHURCH';
+  };
+  partWear?: {
+    tyres: number;
+    brakes: number;
+    chain: number;
+    engineTemp: number;
+  };
+  fuelPumpState?: null | {
+    mode: 'normal' | 'queue' | 'surge';
+    label: string;
+    pricePerPct: number;
+  };
+  shiftLedger?: {
+    grossFares: number;
+    fuelSpend: number;
+    repairSpend: number;
+    fines: number;
+    ownerQuota: number;
+    netProfit: number;
+    quotaMet: boolean;
+    routeTier: string;
+  };
+  faithWaveActive?: null | {
+    title: string;
+    timeLabel: string;
+    demandBoost: number;
   };
   gameOver: GameOverSummary | null;
 }
@@ -713,6 +762,7 @@ export interface RaceTeamOption {
   bodyHex: string;
   canopyHex: string;
   tagline: string;
+  emblemUrl: string;
 }
 
 export interface EngineDiagnosticsSnapshot {
@@ -743,7 +793,13 @@ export interface GameEngineHandle {
   startRoute(routeId: string): void;
   startMode(
     modeId: GameModeId,
-    options?: { routeId?: string; chapterId?: string; raceBracket?: RaceBracket; raceTeam?: string },
+    options?: {
+      routeId?: string;
+      chapterId?: string;
+      raceBracket?: RaceBracket;
+      raceTeam?: string;
+      challengeLevelId?: number;
+    },
   ): void;
   restartRun(): void;
   resumeSavedGame(): boolean;
@@ -756,10 +812,16 @@ export interface GameEngineHandle {
   triggerRandomScenario(category?: LifeScenario['category']): void;
   resolveScenarioChoice(choice: ScenarioChoice): void;
   startNewMorning(): void;
+  applyShiftStartModifiers(mods: { startingEnergy: number; patienceMultiplier: number; breakdownRisk: number; note?: string }): void;
   cancelJob(jobId?: number): void;
   settleArrest(): void;
   startKarotaFight(): void;
   punchKarota(): void;
+  dodgeKarota(): void;
+  negotiateKarota(): void;
+  escapeKarota(): void;
+  answerFamilyCall(choiceId: string): void;
+  dismissFamilyCall(): void;
   resolveEtiquetteChoice(apologized: boolean): void;
   dismissPrayerAlert(): void;
   returnToKeke(): void;

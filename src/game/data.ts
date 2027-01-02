@@ -197,6 +197,82 @@ export const GAME_MODES: GameModeSpec[] = [
   },
 ];
 
+export interface MissionBriefing {
+  objective: string;
+  rules: string;
+  winFail: string;
+  reward: string;
+}
+
+export const MISSION_BRIEFINGS: Record<GameModeId, MissionBriefing> = {
+  CAREER: {
+    objective: 'Run daily Kano Keke shifts, earn fares, keep passengers happy, and grow your wealth.',
+    rules: 'Pick up waiting yellow/purple riders, follow green DROP-OFF signs, obey red lights, and fuel up.',
+    winFail: 'Stay fueled, healthy & under 4 unpaid tickets. Wrecking or arrest ends the shift.',
+    reward: 'Daily cash, XP, reputation & Adashi bonuses',
+  },
+  MARKET_ROAD_CHALLENGE: {
+    objective: 'Navigate crowded market lanes with shoppers, goats, stalls & KAROTA checkpoints.',
+    rules: 'Keep speed smooth near stalls, avoid hitting people, and stay under 5 seated riders.',
+    winFail: 'Complete market drop-offs before time runs out without wrecking.',
+    reward: '1.6× fare multiplier + bonus reputation',
+  },
+  KEKE_RACE: {
+    objective: 'Beat rival Tribe or Party Kekes through Kano checkpoints to finish #1.',
+    rules: 'Thread traffic, hit glowing checkpoint gates, and use drift exits for speed surges.',
+    winFail: 'First across final gate wins. Falling behind loses podium prize.',
+    reward: 'Champion purse + leaderboard bragging rights',
+  },
+  SPEED_FAST: {
+    objective: 'Chain high-speed Kano flyover and boulevard gates before the clock expires.',
+    rules: 'Hold turbo throttle, weave clean near-misses, and drift around wide roundabouts.',
+    winFail: 'Pass gates before timer hits 0 without totaling the Keke.',
+    reward: 'Speed bonus points + Top 3 score boost',
+  },
+  HIGH_SCORE: {
+    objective: 'Rack up the highest combined score across combos, near-misses & fast drop-offs.',
+    rules: 'Chain clean rides & near-misses for multipliers. >3 hits lower passenger ratings.',
+    winFail: 'Run ends when the timer expires or your Keke wrecks.',
+    reward: 'Global Naija & Tribe Top 3 placement',
+  },
+  TRAFFIC_DODGE: {
+    objective: 'Weave through dense Kano traffic at speed without collisions.',
+    rules: 'Pass cars closely for cash near-miss bonuses while holding lane control.',
+    winFail: 'Zero fuel drain — crashing destroys health and ends the run.',
+    reward: 'Escalating near-miss cash & score streaks',
+  },
+  TIME_ATTACK: {
+    objective: 'Complete as many trips as possible against the countdown timer.',
+    rules: 'Beat your personal ghost while following green drop-off beacons fast.',
+    winFail: 'Clock hits 0 ends run. Beat your ghost for bonus.',
+    reward: 'Time bonus XP & fare payout',
+  },
+  FUEL_CHALLENGE: {
+    objective: 'Stretch limited fuel to maximize trips and total earnings.',
+    rules: 'Coast gently into stops, avoid excessive idling, and pick efficient routes.',
+    winFail: 'Running dry ends the challenge immediately.',
+    reward: 'Eco-driver cash bonus + XP',
+  },
+  MATCH_DROP: {
+    objective: 'Fill your Keke with passengers heading to matching Kano stops.',
+    rules: 'Match purple/yellow queues and chain rapid green drop-offs for combo pay.',
+    winFail: 'Late deliveries reduce passenger patience & tips.',
+    reward: 'Up to 2.0× combo multiplier payouts',
+  },
+  POTHOLES_CHALLENGE: {
+    objective: 'Protect riders & suspension on rough sandy and pothole-heavy roads.',
+    rules: 'Steer around amber pothole rings and brake smoothly before bumps.',
+    winFail: 'Too many hard jolts wreck the Keke and upset passengers.',
+    reward: '1.35× rugged-road bonus fares',
+  },
+  FREE_ROAM: {
+    objective: 'Explore Kano at your own pace with zero fuel drain or damage.',
+    rules: 'Step out anywhere to visit Home, Mosque, Church, Market & chat with locals.',
+    winFail: 'No fail condition — cruise freely and save anytime.',
+    reward: 'Relaxed exploration & side hustle earnings',
+  },
+};
+
 export interface PowertrainSpec {
   id: PowertrainType;
   name: string;
@@ -317,6 +393,106 @@ export const FUEL_STATIONS = [
   { x: 68, z: -26, name: 'Bompai Total Energies' },
   { x: -130, z: 68, name: 'Dala Filling Station' },
 ];
+
+export type FuelPumpMode = 'normal' | 'queue' | 'surge';
+
+export interface FuelPumpStateSpec {
+  mode: FuelPumpMode;
+  label: string;
+  priceMultiplier: number;
+  energyCost: number;
+  tempImpact: number;
+  note: string;
+}
+
+export const FUEL_PUMP_STATES: Record<FuelPumpMode, FuelPumpStateSpec> = {
+  normal: {
+    mode: 'normal',
+    label: 'Normal Pump',
+    priceMultiplier: 1.0,
+    energyCost: 0,
+    tempImpact: 0,
+    note: 'Steady pump rate, clean fuel.',
+  },
+  queue: {
+    mode: 'queue',
+    label: 'Long Queue (Cheaper)',
+    priceMultiplier: 0.85,
+    energyCost: 6,
+    tempImpact: 0,
+    note: '15% cheaper pump, costs small energy wait.',
+  },
+  surge: {
+    mode: 'surge',
+    label: 'Surge / Fast Lane',
+    priceMultiplier: 1.25,
+    energyCost: 0,
+    tempImpact: 4,
+    note: 'Zero wait during rush, 25% higher rate.',
+  },
+};
+
+export const DAILY_OWNER_QUOTA = 3500;
+
+export interface PartWearState {
+  tyres: number;
+  brakes: number;
+  chain: number;
+}
+
+export const PART_WEAR_RATES = {
+  potholeTyres: 6.5,
+  potholeChain: 3.2,
+  hardBrakePerSec: 0.42,
+  driveChainPerSec: 0.06,
+  rainSlipMultiplier: 1.28,
+} as const;
+
+export interface ShiftLedger {
+  grossFares: number;
+  fuelSpend: number;
+  repairSpend: number;
+  fines: number;
+  ownerQuota: number;
+  netProfit: number;
+  quotaMet: boolean;
+  routeTier: string;
+}
+
+export const ROUTE_REPUTATION_TIERS = [
+  { minRespect: 0, label: 'New Dan Sahu' },
+  { minRespect: 30, label: 'Corridor Regular' },
+  { minRespect: 55, label: 'Sabon Gari Favorite' },
+  { minRespect: 75, label: 'Emirate Trusted' },
+  { minRespect: 92, label: 'Kano Road Legend' },
+] as const;
+
+export function resolveRouteReputationTier(respect: number): string {
+  let label: string = ROUTE_REPUTATION_TIERS[0].label;
+  for (const tier of ROUTE_REPUTATION_TIERS) {
+    if (respect >= tier.minRespect) label = tier.label;
+  }
+  return label;
+}
+
+export const KANO_URBAN_DIALOGUES = {
+  greetings: [
+    'Sannu da aiki — Zoo Road straight?',
+    'E kaaro! Sabon Gari park please.',
+    'Kedu! One drop to Kurmi market gate.',
+    'Barka da rana — keep AC breeze (window open)!',
+  ],
+  complaints: [
+    'Abeg easy on the pothole, my tray!',
+    'Oga mind the gutter, rain makes it slick!',
+    'Brother this sudden brake shook my bags!',
+  ],
+  etiquetteThanks: [
+    'God bless you for asking politely!',
+    'Nagode sosai — real disciplined driver.',
+    'Take small extra tip for your respect.',
+  ],
+} as const;
 
 export interface StreetStopDef {
   id: string;
@@ -618,14 +794,14 @@ export interface NoParkingZoneSpec {
  * Stopping past the grace window triggers a KAROTA wrong-parking fine.
  */
 export const NO_PARKING_ZONES: NoParkingZoneSpec[] = [
-  { id: 'np-nassarawa-e', label: 'Kofar Nassarawa Junction', x: 5.0, z: 6.5, signX: 7.4, signZ: 6.5, rotY: 0, radius: 6.8, fine: 500, graceSec: 10 },
-  { id: 'np-flyover-s', label: 'Zoo Rd Flyover Approach', x: -16.5, z: 42, signX: -19.8, signZ: 42, rotY: Math.PI / 2, radius: 7.2, fine: 500, graceSec: 10 },
-  { id: 'np-flyover-n', label: 'Zoo Rd Service Curb', x: 16.5, z: 160, signX: 19.8, signZ: 160, rotY: -Math.PI / 2, radius: 7.2, fine: 500, graceSec: 10 },
-  { id: 'np-emir-gate', label: "Emir's Palace Gate", x: -55.0, z: -112, signX: -52.2, signZ: -112, rotY: 0, radius: 7.0, fine: 600, graceSec: 10 },
-  { id: 'np-sabon-express', label: 'Sabon Gari Express Curb', x: 115.0, z: -10, signX: 112.2, signZ: -10, rotY: 0, radius: 7.0, fine: 500, graceSec: 10 },
-  { id: 'np-kurmi-gate', label: 'Kurmi Narrow Gate', x: -115.0, z: -12, signX: -112.2, signZ: -12, rotY: 0, radius: 7.0, fine: 550, graceSec: 10 },
-  { id: 'np-bata', label: 'Bata Busy Stop', x: 60.0, z: 4.5, signX: 67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 10 },
-  { id: 'np-murtala', label: 'Murtala Mohammed Way', x: -60.0, z: 4.5, signX: -67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 10 },
+  { id: 'np-nassarawa-e', label: 'Kofar Nassarawa Junction', x: 5.0, z: 6.5, signX: 7.4, signZ: 6.5, rotY: 0, radius: 6.8, fine: 500, graceSec: 15 },
+  { id: 'np-flyover-s', label: 'Zoo Rd Flyover Approach', x: -16.5, z: 42, signX: -19.8, signZ: 42, rotY: Math.PI / 2, radius: 7.2, fine: 500, graceSec: 15 },
+  { id: 'np-flyover-n', label: 'Zoo Rd Service Curb', x: 16.5, z: 160, signX: 19.8, signZ: 160, rotY: -Math.PI / 2, radius: 7.2, fine: 500, graceSec: 15 },
+  { id: 'np-emir-gate', label: "Emir's Palace Gate", x: -55.0, z: -112, signX: -52.2, signZ: -112, rotY: 0, radius: 7.0, fine: 600, graceSec: 15 },
+  { id: 'np-sabon-express', label: 'Sabon Gari Express Curb', x: 115.0, z: -10, signX: 112.2, signZ: -10, rotY: 0, radius: 7.0, fine: 500, graceSec: 15 },
+  { id: 'np-kurmi-gate', label: 'Kurmi Narrow Gate', x: -115.0, z: -12, signX: -112.2, signZ: -12, rotY: 0, radius: 7.0, fine: 550, graceSec: 15 },
+  { id: 'np-bata', label: 'Bata Busy Stop', x: 60.0, z: 4.5, signX: 67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 15 },
+  { id: 'np-murtala', label: 'Murtala Mohammed Way', x: -60.0, z: 4.5, signX: -67.4, signZ: 4.5, rotY: Math.PI, radius: 7.2, fine: 500, graceSec: 15 },
 ];
 
 export const KAROTA_TRAFFIC_POSTS: Array<{ x: number; z: number; rotY: number; axis: 'ns' | 'ew' }> = [
@@ -2127,6 +2303,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#10b981',
     canopyHex: '#fef3c7',
     tagline: 'Arewa Emerald',
+    emblemUrl: '/assets/liveries/tribe-hausa.webp',
   },
   {
     id: 'tribe-yoruba',
@@ -2135,6 +2312,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#f59e0b',
     canopyHex: '#fef08a',
     tagline: 'Omoluabi Gold',
+    emblemUrl: '/assets/liveries/tribe-yoruba.webp',
   },
   {
     id: 'tribe-igbo',
@@ -2143,6 +2321,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#0ea5e9',
     canopyHex: '#e0f2fe',
     tagline: 'Ogene Blue',
+    emblemUrl: '/assets/liveries/tribe-igbo.webp',
   },
   // Political Party Cup (4 racers: NDC, APC, PDP, ADC)
   {
@@ -2152,6 +2331,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#16a34a',
     canopyHex: '#ef4444',
     tagline: 'Green & Red Express',
+    emblemUrl: '/assets/liveries/party-ndc.webp',
   },
   {
     id: 'party-apc',
@@ -2160,6 +2340,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#0284c7',
     canopyHex: '#22c55e',
     tagline: 'Sky Blue Broom Run',
+    emblemUrl: '/assets/liveries/party-apc.webp',
   },
   {
     id: 'party-pdp',
@@ -2168,6 +2349,7 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#dc2626',
     canopyHex: '#f8fafc',
     tagline: 'Red & White Umbrella',
+    emblemUrl: '/assets/liveries/party-pdp.webp',
   },
   {
     id: 'party-adc',
@@ -2176,5 +2358,6 @@ export const KEKE_RACE_TEAMS: RaceTeamOption[] = [
     bodyHex: '#0d9488',
     canopyHex: '#a3e635',
     tagline: 'Teal & Lime Sprint',
+    emblemUrl: '/assets/liveries/party-adc.webp',
   },
 ];

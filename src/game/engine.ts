@@ -4,12 +4,17 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
+  DAILY_OWNER_QUOTA,
   DRIVER_AVATARS,
+  FUEL_PUMP_STATES,
   FUEL_STATIONS,
+  type FuelPumpMode,
   GAME_MODES,
   getLocalAreaBumpY,
   getNearestDistrict,
   isPointInLocalSandArea,
+  PART_WEAR_RATES,
+  resolveRouteReputationTier,
   KANO_ROUTES,
   KANO_SHOPS_AND_PLAZAS,
   KANO_TOP_MARKETS,
@@ -32,6 +37,11 @@ import {
   xpRequiredForLevel,
 } from './data';
 import { trackAdClick, trackAdImpression, trackEvent } from './analytics';
+import {
+  type ChallengeLevelSpec,
+  getChallengeLevelById,
+  recordChallengeLevelResult,
+} from './challengeCup';
 import { RUFFNECK_BILLBOARD_PLACEMENTS } from './ruffneckAds';
 import { resolveActiveCampaign } from './ruffneckCatalog';
 import {
@@ -62,13 +72,16 @@ import {
 } from './progression';
 import { resolveEffectiveGraphicsPreset } from './storage';
 import {
+  FAITH_ADVISORY_ZONES,
   HomeRoutineAction,
+  KANO_CURB_BAYS,
   KANO_LIFE_PLACES,
   KANO_OPINION_TOPICS,
   LifePlace,
   OpinionOption,
   OpinionTopic,
   PrayerAction,
+  REPAIR_PART_SLOTS,
   ShopItem,
 } from './lifePlaces';
 import {
@@ -96,6 +109,8 @@ import {
 } from './types';
 import {
   DRIVE_SNACKS,
+  type FamilyCallSpec,
+  KANO_FAMILY_CALLS,
   KANO_LIFE_SCENARIOS,
   KANO_RADIO_STATIONS,
 } from './lifeData';
@@ -421,6 +436,8 @@ export class KanoRunEngine implements GameEngineHandle {
   private turboTimer = 0;
   private gemsCollected = 0;
   private nearMissCount = 0;
+  private onboardImpactCount = 0;
+  private autoPaused = false;
   private nearMissCooldown = 0;
   private karotaFight: null | {
     officerName: string;
@@ -428,10 +445,18 @@ export class KanoRunEngine implements GameEngineHandle {
     officerHp: number;
     playerStamina: number;
     cooldown: number;
+    swingTimer: number;
+    incomingSwing: boolean;
+    dodgingTimer: number;
+    negotiateCost: number;
     officerRef: KarotaPostAgent | null;
   } = null;
   private karotaFightCooldown = 0;
   private canFightKarota = false;
+  private incomingFamilyCall: FamilyCallSpec | null = null;
+  private familyCallTimer = 78;
+  private familyCallCursor = 0;
+  private roadParkedWarned = false;
   private dropoffSign: THREE.Sprite | null = null;
   private cullTrafficDist = 230;
   private cullPedDist = 155;
@@ -455,6 +480,8 @@ export class KanoRunEngine implements GameEngineHandle {
   private boardingAnims: BoardingAnim[] = [];
   private engineTemp = 28; // 0..100 C-scaled gauge
   private engineOverheated = false;
+  private partWear = { tyres: 100, brakes: 100, chain: 100 };
+  private activeFuelPumpIdx = -1;
   private isResting = false;
   private roadParkedTimer = 0;
   private roadParkedCooldown = 0;
@@ -595,6 +622,13 @@ export class KanoRunEngine implements GameEngineHandle {
   private raceRivalGapM = 0;
   private activeRaceBracket: RaceBracket = 'TRIBE';
   private activeRaceTeamId = 'tribe-hausa';
+  private activeChallengeLevel: ChallengeLevelSpec | null = null;
+  private raceElapsedSec = 0;
+  private stage2TimerId = 0;
+  private roadSignTextureCache = new Map<string, THREE.CanvasTexture>();
+  private teamEmblemTextureCache = new Map<string, THREE.Texture>();
+  private teamEmblemLoader = new THREE.TextureLoader();
+  private playerDecalGroup: THREE.Group | null = null;
   private raceRivals: Array<{
     name: string;
     group: THREE.Group;
@@ -657,7 +691,7 @@ export class KanoRunEngine implements GameEngineHandle {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && !isLowPreset && !this.isSmallMobile;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.shadowMap.type = this.isMobileDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const initRawDpr = this.isSoftwareGl
       ? 1
@@ -668,7 +702,7 @@ export class KanoRunEngine implements GameEngineHandle {
           : effectivePreset === 'HIGH'
             ? Math.min(window.devicePixelRatio, 1.85)
             : Math.min(window.devicePixelRatio, 2.0);
-    const clampedInitDpr = this.isMobileDevice ? Math.min(initRawDpr, 1.65) : initRawDpr;
+    const clampedInitDpr = Math.min(initRawDpr, 1.5);
     this.maxPresetDpr = clampedInitDpr;
     this.adaptiveDpr = clampedInitDpr;
     this.renderer.setPixelRatio(clampedInitDpr);
@@ -967,24 +1001,26 @@ export class KanoRunEngine implements GameEngineHandle {
       this.callbacks.onLoadProgress?.(100, true);
       this.emitHud();
 
-      // Stage 2: Stream remaining GLBs and hydrate deferred buildings/landmarks/trees batch-by-batch!
-      void this.assets
-        .preloadRemaining(undefined, () => {
-          if (!this.disposed && this.world) {
-            this.world.hydrateDeferredAssets(this.assets);
-            this.freezeStaticWorld(this.world.group);
-            this.renderer.shadowMap.needsUpdate = true;
-            const activeKey = this.getKekeGlbKey(this.save.activeVehicleId);
-            if (
-              (!this.playerKekeIsGlb && this.assets.has(activeKey)) ||
-              (!this.playerKekeHasDriver && this.assets.has('man-suit'))
-            ) {
-              this.mountPlayerVehicle();
+      // Stage 2: Defer secondary GLB streaming slightly so first playable frame paints & responds immediately on mobile
+      this.stage2TimerId = window.setTimeout(() => {
+        if (this.disposed) return;
+        void this.assets
+          .preloadRemaining(undefined, () => {
+            if (!this.disposed && this.world) {
+              this.world.hydrateDeferredAssets(this.assets);
+              this.freezeStaticWorld(this.world.group);
+              this.renderer.shadowMap.needsUpdate = true;
+              const activeKey = this.getKekeGlbKey(this.save.activeVehicleId);
+              if (
+                (!this.playerKekeIsGlb && this.assets.has(activeKey)) ||
+                (!this.playerKekeHasDriver && this.assets.has('man-suit'))
+              ) {
+                this.mountPlayerVehicle();
+              }
+              this.mountSecondaryGlbShowcase();
             }
-            this.mountSecondaryGlbShowcase();
-          }
-        })
-        .then(() => {
+          })
+          .then(() => {
           if (!this.disposed) {
             if (this.world) {
               this.world.hydrateDeferredAssets(this.assets);
@@ -1001,6 +1037,7 @@ export class KanoRunEngine implements GameEngineHandle {
             this.mountSecondaryGlbShowcase();
           }
         });
+      }, 120);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.lastError = msg;
@@ -1048,50 +1085,110 @@ export class KanoRunEngine implements GameEngineHandle {
     accentHex: string,
     bgHex = '#140e0a',
   ): THREE.Sprite {
-    const canvas = document.createElement('canvas');
-    canvas.width = 840;
-    canvas.height = 280;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = bgHex || '#090d16';
-      ctx.beginPath();
-      ctx.roundRect(12, 12, 816, 256, 30);
-      ctx.fill();
-      ctx.lineWidth = 14;
-      ctx.strokeStyle = accentHex;
-      ctx.stroke();
+    const cacheKey = `${badge}|${title}|${sub}|${accentHex}|${bgHex}`;
+    let tex = this.roadSignTextureCache.get(cacheKey);
+    if (!tex) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = bgHex || '#090d16';
+        ctx.beginPath();
+        ctx.roundRect(14, 14, 996, 228, 30);
+        ctx.fill();
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = accentHex;
+        ctx.stroke();
 
-      ctx.fillStyle = accentHex;
-      ctx.beginPath();
-      ctx.roundRect(38, 30, 410, 56, 14);
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.font = '900 34px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(badge.slice(0, 24), 243, 59);
+        ctx.fillStyle = accentHex;
+        ctx.beginPath();
+        ctx.roundRect(42, 30, 500, 54, 14);
+        ctx.fill();
+        ctx.fillStyle = '#090d16';
+        ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const ellipsize = (str: string, max: number): string =>
+          str.length > max ? `${str.slice(0, Math.max(1, max - 1)).trimEnd()}…` : str;
+        ctx.fillText(ellipsize(badge, 24), 292, 58, 470);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 58px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(title.slice(0, 22), 40, 140);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 58px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ellipsize(title, 22), 44, 132, 920);
 
-      ctx.fillStyle = '#fde047';
-      ctx.font = '800 42px system-ui, -apple-system, sans-serif';
-      ctx.fillText(sub.slice(0, 32), 40, 214);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '800 40px system-ui, -apple-system, sans-serif';
+        ctx.fillText(ellipsize(sub, 34), 44, 198, 920);
+      }
+      tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = true;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      this.roadSignTextureCache.set(cacheKey, tex);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, toneMapped: false });
     const sprite = new THREE.Sprite(mat);
-    // Compact crisp sidewalk nameplate — legible without blocking the road sightline
-    sprite.scale.set(3.4, 1.13, 1);
+    // Crisp 4:1 POT aspect ratio — legible without blocking the center road sightline
+    sprite.scale.set(3.8, 0.95, 1);
     return sprite;
+  }
+
+  private getTeamEmblemTexture(emblemUrl: string): THREE.Texture {
+    let tex = this.teamEmblemTextureCache.get(emblemUrl);
+    if (!tex) {
+      tex = this.teamEmblemLoader.load(emblemUrl);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      this.teamEmblemTextureCache.set(emblemUrl, tex);
+    }
+    return tex;
+  }
+
+  private attachTeamLiveryDecals(target: THREE.Group, emblemUrl: string, accentHex: string): THREE.Group {
+    const decals = new THREE.Group();
+    decals.name = 'team-livery-decals';
+    const tex = this.getTeamEmblemTexture(emblemUrl);
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const borderMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(accentHex), toneMapped: false });
+    const sideGeo = new THREE.PlaneGeometry(0.62, 0.62);
+    const borderGeo = new THREE.PlaneGeometry(0.7, 0.7);
+    const roofGeo = new THREE.PlaneGeometry(0.76, 0.76);
+
+    const addSide = (x: number, rotY: number) => {
+      const frame = new THREE.Mesh(borderGeo, borderMat);
+      frame.position.set(x, 0.92, -0.18);
+      frame.rotation.y = rotY;
+      const img = new THREE.Mesh(sideGeo, decalMat);
+      img.position.set(x + (x > 0 ? 0.01 : -0.01), 0.92, -0.18);
+      img.rotation.y = rotY;
+      decals.add(frame, img);
+    };
+    addSide(0.72, Math.PI / 2);
+    addSide(-0.72, -Math.PI / 2);
+
+    const roof = new THREE.Mesh(roofGeo, decalMat);
+    roof.position.set(0, 1.72, -0.18);
+    roof.rotation.x = -Math.PI / 2;
+    decals.add(roof);
+
+    target.add(decals);
+    return decals;
   }
 
   /**
@@ -1332,7 +1429,7 @@ export class KanoRunEngine implements GameEngineHandle {
       b.traverse((obj) => {
         if ((obj as THREE.Sprite).isSprite) {
           const sp = obj as THREE.Sprite;
-          sp.material.map?.dispose();
+          // Cached sign textures are shared; dispose only the per-sprite material.
           sp.material.dispose();
         } else if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
@@ -1348,25 +1445,63 @@ export class KanoRunEngine implements GameEngineHandle {
   }
 
   private addDropoffBeaconForJob(job: PassengerJob): void {
-    const b = this.createBeacon(job.isLapping ? 0x38bdf8 : 0x22c55e, 5.4, 48);
-    const sign = this.createRoadSignSprite(
-      `DROP-OFF · GREEN`,
+    const isLap = Boolean(job.isLapping);
+    const accentHex = isLap ? 0x38bdf8 : 0x22c55e;
+    const accentStr = isLap ? '#38bdf8' : '#22c55e';
+    const b = this.createBeacon(accentHex, 5.8, 52);
+
+    // Extra inner ground ring so the green stop zone is unmistakable on roads
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.4, 3.1, 28),
+      new THREE.MeshBasicMaterial({
+        color: accentHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.14;
+    b.add(innerRing);
+
+    // 1. Eye-level roadside signboard (ALWAYS visible in portrait mobile & chase cameras!)
+    const lowSign = this.createRoadSignSprite(
+      isLap ? 'DROP-OFF · BLUE' : 'DROP-OFF · GREEN',
       job.destinationName,
-      `${job.passengerName} · ${job.seatLabel || 'Seat'} · ₦${job.baseFare}`,
-      job.isLapping ? '#38bdf8' : '#22c55e',
+      `${job.passengerName} · ₦${job.baseFare}`,
+      accentStr,
       '#052e16',
     );
-    const sm = sign.material as THREE.SpriteMaterial;
-    sm.depthTest = false;
-    sm.toneMapped = false;
-    sign.renderOrder = 9;
-    sign.scale.set(7.8, 2.6, 1);
-    sign.position.set(0, 9.2, 0);
-    b.add(sign);
-    b.position.set(job.destX, 0, job.destZ);
+    const lsm = lowSign.material as THREE.SpriteMaterial;
+    lsm.depthTest = false;
+    lsm.toneMapped = false;
+    lowSign.renderOrder = 14;
+    lowSign.scale.set(6.4, 2.15, 1);
+    lowSign.position.set(0, 3.65, 0);
+    b.add(lowSign);
+
+    // 2. Tall landmark sky sign visible above rooftops & heavy traffic
+    const highSign = this.createRoadSignSprite(
+      isLap ? 'DROP-OFF · BLUE' : 'DROP-OFF · GREEN',
+      job.destinationName,
+      `${job.passengerName} · ${job.seatLabel || 'Seat'} · ₦${job.baseFare}`,
+      accentStr,
+      '#052e16',
+    );
+    const hsm = highSign.material as THREE.SpriteMaterial;
+    hsm.depthTest = false;
+    hsm.toneMapped = false;
+    highSign.renderOrder = 13;
+    highSign.scale.set(7.8, 2.6, 1);
+    highSign.position.set(0, 9.6, 0);
+    b.add(highSign);
+
+    const destY = this.getSurfaceElevation(job.destX, job.destZ, 0.16, false);
+    b.position.set(job.destX, destY, job.destZ);
     this.scene.add(b);
     this.dropoffBeacons.set(job.id, b);
-    this.dropoffBeacon.position.set(job.destX, 0, job.destZ);
+    this.dropoffBeacon.position.set(job.destX, destY, job.destZ);
     this.dropoffBeacon.visible = true;
   }
 
@@ -1377,7 +1512,7 @@ export class KanoRunEngine implements GameEngineHandle {
     b.traverse((obj) => {
       if ((obj as THREE.Sprite).isSprite) {
         const sp = obj as THREE.Sprite;
-        sp.material.map?.dispose();
+        // Cached sign textures are shared across signs; dispose only the per-sprite material.
         sp.material.dispose();
       } else if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
@@ -1401,11 +1536,11 @@ export class KanoRunEngine implements GameEngineHandle {
     g.add(ring);
 
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.25, radius * 0.4, height, 14, 1, true),
+      new THREE.CylinderGeometry(radius * 0.24, radius * 0.44, height, 14, 1, true),
       new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.42,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -1634,6 +1769,7 @@ export class KanoRunEngine implements GameEngineHandle {
       this.touchInput = { throttle: 0, steer: 0, brake: 0, drift: false };
       this.saveResumeSnapshot();
     } else if (screen === 'PLAYING') {
+      this.autoPaused = false;
       this.audio.unlock();
       if (this.gameOver) {
         this.restartRun();
@@ -1889,25 +2025,15 @@ export class KanoRunEngine implements GameEngineHandle {
       { offsetX: 2.8, startZ: 16.0, lane: 2.3, baseSpeed: 16.5 },
       { offsetX: -1.4, startZ: 21.0, lane: -0.2, baseSpeed: 17.1 },
     ];
+    const speedMul = this.activeChallengeLevel?.rivalSpeedMultiplier ?? 1;
     rivalTeams.forEach((team, i) => {
       const slot = gridSlots[i % gridSlots.length];
       const holder = new THREE.Group();
-      const glb = this.assets.clone(glbKeys[i % glbKeys.length]);
+      const glb = this.assets.clone(glbKeys[i % glbKeys.length]) || this.assets.clone('keke-4');
       if (glb) {
         applyKekePaintToGlb(glb.group, team.bodyHex, team.canopyHex);
+        this.attachTeamLiveryDecals(glb.group, team.emblemUrl, team.bodyHex);
         holder.add(glb.group);
-      } else {
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(1.35, 1.15, 2.3),
-          new THREE.MeshStandardMaterial({ color: new THREE.Color(team.bodyHex), roughness: 0.42, metalness: 0.2 }),
-        );
-        body.position.y = 0.78;
-        const roof = new THREE.Mesh(
-          new THREE.BoxGeometry(1.4, 0.22, 2.05),
-          new THREE.MeshStandardMaterial({ color: new THREE.Color(team.canopyHex), roughness: 0.65 }),
-        );
-        roof.position.y = 1.5;
-        holder.add(body, roof);
       }
       const badge = this.createTeamLabelSprite(team.label, team.bodyHex, '#ffffff');
       holder.add(badge);
@@ -1927,7 +2053,7 @@ export class KanoRunEngine implements GameEngineHandle {
         z: slot.startZ,
         heading: 0,
         speed: 0,
-        baseSpeed: slot.baseSpeed,
+        baseSpeed: slot.baseSpeed * speedMul,
         laneOffset: slot.lane,
         cpIndex: 0,
         cpHit: 0,
@@ -2396,7 +2522,13 @@ export class KanoRunEngine implements GameEngineHandle {
 
   public startMode(
     modeId: GameModeId,
-    options?: { routeId?: string; chapterId?: string; raceBracket?: RaceBracket; raceTeam?: string },
+    options?: {
+      routeId?: string;
+      chapterId?: string;
+      raceBracket?: RaceBracket;
+      raceTeam?: string;
+      challengeLevelId?: number;
+    },
   ): void {
     const mode = GAME_MODES.find((m) => m.id === modeId) || GAME_MODES[0];
     this.activeModeId = mode.id;
@@ -2411,10 +2543,14 @@ export class KanoRunEngine implements GameEngineHandle {
         const fallback = KEKE_RACE_TEAMS.find((t) => t.bracket === this.activeRaceBracket) || KEKE_RACE_TEAMS[0];
         this.activeRaceTeamId = fallback.id;
       }
+      this.activeChallengeLevel = getChallengeLevelById(options?.challengeLevelId);
+    } else {
+      this.activeChallengeLevel = null;
     }
+    this.raceElapsedSec = 0;
     this.routeFareMultiplier = mode.fareMultiplier;
-    this.routeLabel = mode.name;
-    this.modeTimeRemaining = mode.timeLimitSec;
+    this.routeLabel = this.activeChallengeLevel ? `${mode.name} · ${this.activeChallengeLevel.title}` : mode.name;
+    this.modeTimeRemaining = this.activeChallengeLevel ? this.activeChallengeLevel.timeLimitSec : mode.timeLimitSec;
     this.runScorePoints = 0;
     this.runEarnings = 0;
     this.runTrips = 0;
@@ -2432,6 +2568,7 @@ export class KanoRunEngine implements GameEngineHandle {
     this.activeTickets = [];
     this.pendingScenario = null;
     this.onboardJobs = [];
+    this.onboardImpactCount = 0;
     this.activeJob = null;
     this.clearAllDropoffBeacons();
     this.syncOnboardVisuals();
@@ -2439,7 +2576,9 @@ export class KanoRunEngine implements GameEngineHandle {
     const isGateMode = mode.id === 'KEKE_RACE' || mode.id === 'SPEED_FAST';
     const requestedRoute = options?.routeId
       ? KANO_ROUTES.find((r) => r.id === options.routeId)
-      : undefined;
+      : this.activeChallengeLevel
+        ? KANO_ROUTES.find((r) => r.id === this.activeChallengeLevel!.routeId)
+        : undefined;
     const route = requestedRoute
       ? requestedRoute
       : mode.id === 'MARKET_ROAD_CHALLENGE'
@@ -2464,6 +2603,10 @@ export class KanoRunEngine implements GameEngineHandle {
     this.raceCountdown = mode.id === 'KEKE_RACE' ? 3.2 : 0;
     this.nextRaceGateDist = 0;
     this.activeStreetStop = null;
+    if (this.playerDecalGroup) {
+      this.playerDecalGroup.parent?.remove(this.playerDecalGroup);
+      this.playerDecalGroup = null;
+    }
     if (isGateMode) {
       this.positionRaceGate();
       if (mode.id === 'KEKE_RACE') {
@@ -2471,6 +2614,7 @@ export class KanoRunEngine implements GameEngineHandle {
         const myTeam = KEKE_RACE_TEAMS.find((t) => t.id === this.activeRaceTeamId);
         if (myTeam && this.keke) {
           applyKekePaintToGlb(this.keke.root, myTeam.bodyHex, myTeam.canopyHex);
+          this.playerDecalGroup = this.attachTeamLiveryDecals(this.keke.root, myTeam.emblemUrl, myTeam.bodyHex);
         }
       } else {
         this.clearRaceRivals();
@@ -2490,7 +2634,10 @@ export class KanoRunEngine implements GameEngineHandle {
       this.clearMarketChallengeCorridor();
     }
 
-    if (mode.startFuel !== null) {
+    if (this.activeChallengeLevel) {
+      this.fuelLocal = this.activeChallengeLevel.startFuel;
+      this.callbacks.onSaveMutate((prev) => ({ ...prev, fuel: this.activeChallengeLevel!.startFuel }));
+    } else if (mode.startFuel !== null) {
       this.fuelLocal = mode.startFuel;
       this.callbacks.onSaveMutate((prev) => ({ ...prev, fuel: mode.startFuel! }));
     } else {
@@ -2504,7 +2651,9 @@ export class KanoRunEngine implements GameEngineHandle {
     }
     this.energyLocal = this.save.energy;
 
-    this.spawnPotholeHazards(mode.potholeDensity === 'HIGH' ? 54 : 20);
+    this.spawnPotholeHazards(
+      mode.potholeDensity === 'HIGH' || this.activeChallengeLevel?.trafficLevel === 'DENSE' ? 46 : 20,
+    );
     this.clearWaitingPickups();
     this.ensurePickups(42);
     this.audio.unlock();
@@ -2878,6 +3027,15 @@ export class KanoRunEngine implements GameEngineHandle {
     const best = Math.max(this.save.bestRunScore, this.runScorePoints);
     const podiumRank =
       this.activeModeId === 'KEKE_RACE' && reason === 'COMPLETED' ? this.racePosition : undefined;
+    if (this.activeModeId === 'KEKE_RACE' && this.activeChallengeLevel) {
+      const done = reason === 'COMPLETED';
+      recordChallengeLevelResult(
+        this.activeChallengeLevel.id,
+        this.racePosition,
+        Math.max(1, this.raceElapsedSec),
+        done,
+      );
+    }
     const chapter = getChapterById(this.activeChapterId);
     let starsEarned: number | undefined;
     if (chapter) {
@@ -2892,6 +3050,7 @@ export class KanoRunEngine implements GameEngineHandle {
     if (this.activeModeId !== 'FREE_ROAM' && (reason === 'COMPLETED' || reason === 'TIME_UP')) {
       streakDays = recordDailyChallengeCompletion().current;
     }
+    const gateGoal = this.activeChallengeLevel?.gateGoal ?? 10;
     const title =
       podiumRank === 1
         ? '1st Place Champion!'
@@ -2900,7 +3059,7 @@ export class KanoRunEngine implements GameEngineHandle {
           : titles[reason];
     const detail =
       podiumRank !== undefined
-        ? `10/10 Kano gates cleared · +₦${this.runEarnings.toLocaleString()} earned`
+        ? `${this.activeChallengeLevel?.title ?? 'Race Cup'} · ${this.raceCheckpointsHit}/${gateGoal} gates · +₦${this.runEarnings.toLocaleString()}`
         : `${this.runTrips} trips · ${this.runDistanceKm.toFixed(2)} km`;
 
     this.gameOver = {
@@ -3034,10 +3193,11 @@ export class KanoRunEngine implements GameEngineHandle {
         );
         return;
       }
+      const prevFuel = this.fuelLocal;
       this.fuelLocal = 100;
-      this.callbacks.onSaveMutate((prev) => refuelVehicle({ ...prev, fuel: prev.fuel }).save);
+      this.callbacks.onSaveMutate((prev) => refuelVehicle({ ...prev, fuel: prevFuel }).save);
       this.audio.playPickup();
-      this.pushNotification('Refueled!', `Paid ₦${check.amount ?? 0} · Tank at 100%.`, 'positive');
+      this.pushNotification('Refueled!', `Paid ₦${check.amount ?? 0} · Tank at 100%. Position preserved.`, 'positive');
     } else if (this.nearStation === 'REPAIR') {
       const check = repairVehicle({ ...this.save, health: this.healthLocal });
       if (!check.ok) {
@@ -3078,10 +3238,32 @@ export class KanoRunEngine implements GameEngineHandle {
         );
         return;
       }
+      const pumpMode = this.getFuelPumpMode(Math.max(0, this.activeFuelPumpIdx));
+      const pumpSpec = FUEL_PUMP_STATES[pumpMode];
+      const baseRate = Math.max(10, this.save.fuelPricePerPct || 25);
+      const effectiveRate = Math.max(8, Math.round(baseRate * pumpSpec.priceMultiplier));
+      const neededPct = Math.max(0, 100 - this.fuelLocal);
+      const fullCost = Math.round(neededPct * effectiveRate);
+      if (neededPct < 0.5) {
+        this.pushNotification('Tank Full', 'No fuel needed right now.', 'info');
+        return;
+      }
+      if (cash < fullCost) {
+        this.pushNotification('Insufficient Cash', `Need ₦${fullCost.toLocaleString()} for full tank.`, 'warning');
+        return;
+      }
       this.fuelLocal = 100;
-      this.callbacks.onSaveMutate((prev) => refuelVehicle({ ...prev, fuel: this.fuelLocal }).save);
+      if (pumpSpec.energyCost > 0) this.energyLocal = Math.max(5, this.energyLocal - pumpSpec.energyCost);
+      if (pumpSpec.tempImpact > 0) this.engineTemp = Math.min(92, this.engineTemp + pumpSpec.tempImpact);
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        cash: Math.max(0, prev.cash - fullCost),
+        fuel: 100,
+        energy: this.energyLocal,
+        todayExpenses: { ...prev.todayExpenses, fuel: prev.todayExpenses.fuel + fullCost },
+      }));
       this.audio.playPickup();
-      this.pushNotification('Full Tank!', `Paid ₦${check.amount ?? 0} · Ready for Kano roads.`, 'positive');
+      this.pushNotification('Full Tank!', `${pumpSpec.label} · Paid ₦${fullCost.toLocaleString()}.`, 'positive');
       this.emitHud();
       return;
     }
@@ -3095,35 +3277,66 @@ export class KanoRunEngine implements GameEngineHandle {
         this.pushNotification('Low Pocket Cash', `Need ₦${cost} cash. Withdraw at POS or ATM.`, 'warning');
         return;
       }
-      const rate = Math.max(10, this.save.fuelPricePerPct || 25);
-      const gain = Math.min(100 - this.fuelLocal, cost / rate);
+      const pumpMode = this.getFuelPumpMode(Math.max(0, this.activeFuelPumpIdx));
+      const pumpSpec = FUEL_PUMP_STATES[pumpMode];
+      const baseRate = Math.max(10, this.save.fuelPricePerPct || 25);
+      const effectiveRate = Math.max(8, Math.round(baseRate * pumpSpec.priceMultiplier));
+      const gain = Math.min(100 - this.fuelLocal, cost / effectiveRate);
       this.fuelLocal = Math.min(100, this.fuelLocal + gain);
+      if (pumpSpec.energyCost > 0) this.energyLocal = Math.max(5, this.energyLocal - pumpSpec.energyCost);
+      if (pumpSpec.tempImpact > 0) this.engineTemp = Math.min(92, this.engineTemp + pumpSpec.tempImpact);
       this.callbacks.onSaveMutate((prev) => ({
         ...prev,
         cash: Math.max(0, prev.cash - cost),
         fuel: this.fuelLocal,
+        energy: this.energyLocal,
+        todayExpenses: { ...prev.todayExpenses, fuel: prev.todayExpenses.fuel + cost },
       }));
       this.audio.playPickup();
-      this.pushNotification('Fuel Pumped!', `₦${cost.toLocaleString()} · Tank ${Math.round(this.fuelLocal)}%.`, 'positive');
+      this.pushNotification('Fuel Pumped!', `${pumpSpec.label} · ₦${cost.toLocaleString()} · Tank ${Math.round(this.fuelLocal)}%.`, 'positive');
       this.emitHud();
       return;
     }
 
-    // Repair Garage
+    // Repair Garage (full body + individual worn parts)
+    const partSlot = REPAIR_PART_SLOTS.find((p) => p.actionId === actionId);
+    if (partSlot) {
+      const curr = this.partWear[partSlot.id];
+      if (curr >= 99) {
+        this.pushNotification(`${partSlot.label} Good`, 'No service needed right now.', 'info');
+        return;
+      }
+      const cost = Math.max(partSlot.minCost, Math.round((100 - curr) * partSlot.costPerPct));
+      if (cash < cost) {
+        this.pushNotification('Insufficient Cash', `Need ₦${cost.toLocaleString()} to service ${partSlot.label}.`, 'warning');
+        return;
+      }
+      this.partWear[partSlot.id] = 100;
+      this.callbacks.onSaveMutate((prev) => ({
+        ...prev,
+        cash: Math.max(0, prev.cash - cost),
+        todayExpenses: { ...prev.todayExpenses, repairs: prev.todayExpenses.repairs + cost },
+      }));
+      this.audio.playPickup();
+      this.pushNotification(`${partSlot.label} Serviced!`, `Paid ₦${cost.toLocaleString()} · ${partSlot.effectNote}.`, 'positive');
+      this.emitHud();
+      return;
+    }
     if (actionId === 'repair_full') {
       const check = repairVehicle({ ...this.save, health: this.healthLocal });
-      if (!check.ok) {
-        this.pushNotification(
-          check.reason === 'ALREADY_FULL' ? 'Keke Solid' : 'Insufficient Cash',
-          check.reason === 'ALREADY_FULL' ? 'No repairs needed right now.' : 'Need cash or withdraw at POS/ATM.',
-          check.reason === 'ALREADY_FULL' ? 'info' : 'warning',
-        );
+      if (!check.ok && this.partWear.tyres >= 99 && this.partWear.brakes >= 99 && this.partWear.chain >= 99) {
+        this.pushNotification('Keke Solid', 'Body & parts are all in top shape.', 'info');
+        return;
+      }
+      if (!check.ok && check.reason === 'INSUFFICIENT_CASH') {
+        this.pushNotification('Insufficient Cash', 'Need cash or withdraw at POS/ATM.', 'warning');
         return;
       }
       this.healthLocal = 100;
-      this.callbacks.onSaveMutate((prev) => repairVehicle({ ...prev, health: prev.health }).save);
+      this.partWear = { tyres: 100, brakes: 100, chain: 100 };
+      this.callbacks.onSaveMutate((prev) => (check.ok ? repairVehicle({ ...prev, health: prev.health }).save : prev));
       this.audio.playPickup();
-      this.pushNotification('Repaired!', `Paid ₦${check.amount ?? 0} · Body restored to 100%.`, 'positive');
+      this.pushNotification('Full Overhaul Done!', `Paid ₦${check.amount ?? 0} · Body & parts at 100%.`, 'positive');
       this.emitHud();
       return;
     }
@@ -3336,6 +3549,28 @@ export class KanoRunEngine implements GameEngineHandle {
     this.emitHud();
   }
 
+  public applyShiftStartModifiers(mods: {
+    startingEnergy: number;
+    patienceMultiplier: number;
+    breakdownRisk: number;
+    note?: string;
+  }): void {
+    this.energyLocal = Math.max(15, Math.min(100, mods.startingEnergy));
+    if (mods.breakdownRisk > 0.12) {
+      // Patchy repairs or missed maintenance start the shift with lower chain health
+      this.partWear.chain = Math.max(35, Math.min(this.partWear.chain, 100 - Math.round(mods.breakdownRisk * 100)));
+    }
+    if (this.onboardJobs.length > 0 && mods.patienceMultiplier < 1) {
+      this.onboardJobs.forEach((j) => {
+        j.patience = Math.max(25, Math.round(j.patience * mods.patienceMultiplier));
+      });
+    }
+    if (mods.note) {
+      this.pushNotification('Shift Briefing', mods.note, mods.breakdownRisk > 0.15 ? 'warning' : 'info');
+    }
+    this.emitHud();
+  }
+
   public cancelJob(jobId?: number): void {
     if (this.onboardJobs.length === 0) return;
     const targetId = jobId ?? this.activeJob?.id ?? this.onboardJobs[0].id;
@@ -3455,14 +3690,106 @@ export class KanoRunEngine implements GameEngineHandle {
       officerHp: 100,
       playerStamina: 100,
       cooldown: 0,
+      swingTimer: 2.8,
+      incomingSwing: false,
+      dodgingTimer: 0,
+      negotiateCost: 600,
       officerRef: nearest,
     };
     this.audio.playWhistle();
     this.pushNotification(
       'KAROTA Confrontation!',
-      'Tap PUNCH (or press P) to fight off the officer!',
+      'Punch (P), Dodge incoming swings, Negotiate ₦600, or break away!',
       'warning',
     );
+    this.emitHud();
+  }
+
+  public dodgeKarota(): void {
+    if (!this.karotaFight || this.karotaFight.dodgingTimer > 0) return;
+    const f = this.karotaFight;
+    f.dodgingTimer = 0.65;
+    f.playerStamina = Math.min(100, f.playerStamina + 16);
+    if (f.incomingSwing) {
+      f.incomingSwing = false;
+      f.swingTimer = 3.1;
+      f.driverGrip = Math.min(100, f.driverGrip + 16);
+      this.pushNotification('Clean Dodge!', 'You slipped the officer’s lunge! +16 Grip & counter window.', 'positive');
+    }
+    this.emitHud();
+  }
+
+  public negotiateKarota(): void {
+    const f = this.karotaFight;
+    if (!f) return;
+    const cost = f.negotiateCost;
+    if (this.save.cash < cost) {
+      this.pushNotification('Not Enough Cash', `Need ₦${cost.toLocaleString()} to settle on the spot.`, 'warning');
+      return;
+    }
+    this.karotaFight = null;
+    this.karotaFightCooldown = 22;
+    this.callbacks.onSaveMutate((prev) => ({
+      ...prev,
+      cash: Math.max(0, prev.cash - cost),
+      todayExpenses: { ...prev.todayExpenses, fines: prev.todayExpenses.fines + cost },
+    }));
+    this.audio.playCash();
+    this.pushNotification('Settled Peacefully', `Paid ₦${cost.toLocaleString()} citation — no arrest.`, 'info');
+    this.emitHud();
+  }
+
+  public escapeKarota(): void {
+    const f = this.karotaFight;
+    if (!f) return;
+    if (f.officerHp > 55 && f.driverGrip < 65 && f.dodgingTimer <= 0) {
+      this.pushNotification('Blocked!', 'Land punches or Dodge an officer swing first to break free.', 'warning');
+      return;
+    }
+    this.karotaFight = null;
+    this.karotaFightCooldown = 16;
+    this.runScorePoints += 180;
+    this.callbacks.onSaveMutate((prev) => ({ ...prev, scorePoints: prev.scorePoints + 180 }));
+    this.pushNotification('Escaped!', 'You slipped clear — return to your Keke and roll out!', 'positive');
+    this.emitHud();
+  }
+
+  public answerFamilyCall(choiceId: string): void {
+    const call = this.incomingFamilyCall;
+    if (!call) return;
+    const choice = call.choices.find((c) => c.id === choiceId);
+    this.incomingFamilyCall = null;
+    this.familyCallTimer = 110;
+    if (!choice) {
+      this.emitHud();
+      return;
+    }
+    if (choice.cashDelta && choice.cashDelta < 0 && this.save.cash < Math.abs(choice.cashDelta)) {
+      this.pushNotification('Low Cash', 'Not enough cash right now — promised to send later.', 'warning');
+      this.emitHud();
+      return;
+    }
+    this.callbacks.onSaveMutate((prev) => ({
+      ...prev,
+      cash: Math.max(0, prev.cash + (choice.cashDelta ?? 0)),
+      mood: Math.max(0, Math.min(100, (prev.mood ?? 70) + (choice.moodDelta ?? 0))),
+      communityRespect: Math.max(0, Math.min(100, (prev.communityRespect ?? 50) + (choice.respectDelta ?? 0))),
+      energy: Math.max(0, Math.min(100, (prev.energy ?? 80) + (choice.energyDelta ?? 0))),
+      todayExpenses:
+        choice.cashDelta && choice.cashDelta < 0
+          ? { ...prev.todayExpenses, family: prev.todayExpenses.family + Math.abs(choice.cashDelta) }
+          : prev.todayExpenses,
+    }));
+    this.energyLocal = Math.max(0, Math.min(100, this.energyLocal + (choice.energyDelta ?? 0)));
+    this.audio.playCash();
+    this.pushNotification(`${call.caller}`, choice.replyNote, 'positive');
+    this.emitHud();
+  }
+
+  public dismissFamilyCall(): void {
+    if (!this.incomingFamilyCall) return;
+    this.incomingFamilyCall = null;
+    this.familyCallTimer = 95;
     this.emitHud();
   }
 
@@ -4936,10 +5263,15 @@ export class KanoRunEngine implements GameEngineHandle {
     const nearPassengerStop =
       this.waitingPickups.some((w) => Math.hypot(w.job.originX - this.px, w.job.originZ - this.pz) < 10.5) ||
       this.onboardJobs.some((j) => Math.hypot(j.destX - this.px, j.destZ - this.pz) < 10.5);
+    const nearLegalBay =
+      KANO_LIFE_PLACES.some((lp) => Math.hypot(this.px - lp.x, this.pz - lp.z) <= lp.radius + 4) ||
+      KANO_CURB_BAYS.some((cb) => Math.hypot(this.px - cb.x, this.pz - cb.z) <= cb.radius) ||
+      this.onboardJobs.some((j) => Math.hypot(this.px - j.destX, this.pz - j.destZ) <= 11);
     const ticketExempt =
       waitingAtTrafficLight ||
       blockedByTrafficAhead ||
       nearPassengerStop ||
+      nearLegalBay ||
       this.onFoot ||
       Boolean(this.activeStreetStop) ||
       Boolean(this.karotaFight) ||
@@ -5523,11 +5855,12 @@ export class KanoRunEngine implements GameEngineHandle {
         isDropCharter ? '#ec4899' : '#f59e0b',
       );
       const psm = sign.material as THREE.SpriteMaterial;
-      psm.depthTest = false;
+      psm.depthTest = true;
       psm.toneMapped = false;
       sign.renderOrder = 6;
-      sign.scale.set(5.8, 1.93, 1);
-      sign.position.set(0, 6.4, 0);
+      sign.scale.set(4.0, 1.0, 1);
+      sign.position.set(0, 4.4, 0);
+      sign.userData.isPickupTooltip = true;
       marker.add(sign);
       marker.position.set(origin.x, 0, origin.z);
       this.scene.add(marker);
@@ -6044,6 +6377,9 @@ export class KanoRunEngine implements GameEngineHandle {
     }
 
     if ((mode.id === 'KEKE_RACE' || mode.id === 'SPEED_FAST') && this.raceCheckpoints.length > 0) {
+      if (mode.id === 'KEKE_RACE') this.raceElapsedSec += dt;
+      const lvl = this.activeChallengeLevel;
+      const gateGoal = mode.id === 'KEKE_RACE' ? (lvl?.gateGoal ?? 10) : 10;
       const cp = this.raceCheckpoints[this.raceCheckpointIndex % this.raceCheckpoints.length];
       const gateDist = Math.hypot(this.px - cp.x, this.pz - cp.z);
       this.nextRaceGateDist = Math.round(gateDist);
@@ -6054,19 +6390,19 @@ export class KanoRunEngine implements GameEngineHandle {
         this.raceCheckpointsHit += 1;
         this.raceCheckpointIndex = (this.raceCheckpointIndex + 1) % this.raceCheckpoints.length;
         const speedBonus = mode.id === 'SPEED_FAST' && Math.abs(this.speed) > 15 ? 250 : 0;
-        const podiumBonus =
-          mode.id === 'KEKE_RACE' && this.raceCheckpointsHit === 10
-            ? this.racePosition === 1
-              ? 2500
-              : this.racePosition === 2
-                ? 1400
-                : 700
-            : 0;
+        const finishingRace = mode.id === 'KEKE_RACE' && this.raceCheckpointsHit >= gateGoal;
+        const podiumBonus = finishingRace
+          ? this.racePosition === 1
+            ? (lvl?.payoutFirst ?? 2500)
+            : this.racePosition === 2
+              ? (lvl?.payoutSecond ?? 1400)
+              : (lvl?.payoutFinish ?? 700)
+          : 0;
         const pts = 500 + this.raceCheckpointsHit * 75 + speedBonus + podiumBonus;
         const payout = (mode.id === 'SPEED_FAST' ? 450 : 350) + podiumBonus;
         this.runScorePoints += pts;
         this.runEarnings += payout;
-        if (this.modeTimeRemaining !== null) this.modeTimeRemaining = Math.min(120, this.modeTimeRemaining + 5);
+        if (this.modeTimeRemaining !== null) this.modeTimeRemaining = Math.min(180, this.modeTimeRemaining + 5);
         this.audio.playCash();
         this.positionRaceGate();
         this.callbacks.onSaveMutate((prev) => ({
@@ -6075,9 +6411,9 @@ export class KanoRunEngine implements GameEngineHandle {
           totalRewardsEarned: prev.totalRewardsEarned + payout,
           scorePoints: prev.scorePoints + pts,
         }));
-        if (mode.id === 'KEKE_RACE' && this.raceCheckpointsHit >= 10) {
+        if (finishingRace) {
           this.pushNotification(
-            `Lap Complete · Finished #${this.racePosition}!`,
+            `${lvl?.title ?? 'Race'} Complete · #${this.racePosition}!`,
             `+₦${payout} podium bonus!`,
             'positive',
           );
@@ -6085,12 +6421,10 @@ export class KanoRunEngine implements GameEngineHandle {
           return;
         }
         this.pushNotification(
-          podiumBonus > 0
-            ? `Lap Complete · Finished #${this.racePosition}!`
-            : mode.id === 'SPEED_FAST'
-              ? `Speed Gate #${this.raceCheckpointsHit}!`
-              : `Gate #${this.raceCheckpointsHit} Cleared!`,
-          `+₦${payout} · +5s${speedBonus > 0 ? ' · Fast Bonus!' : ` · Pos #${this.racePosition}/4`}`,
+          mode.id === 'SPEED_FAST'
+            ? `Speed Gate #${this.raceCheckpointsHit}!`
+            : `Gate #${this.raceCheckpointsHit}/${gateGoal} Cleared!`,
+          `+₦${payout} · +5s${speedBonus > 0 ? ' · Fast Bonus!' : ` · Pos #${this.racePosition}/${this.activeRaceBracket === 'TRIBE' ? 3 : 4}`}`,
           'positive',
         );
       }
@@ -6470,9 +6804,26 @@ export class KanoRunEngine implements GameEngineHandle {
         );
       }
       if (this.onboardJobs.length > 0 && mode.allowDamage) {
+        this.onboardImpactCount += 1;
+        const complaintPenalty = this.onboardImpactCount > 3 ? 2.4 : 1.6;
         this.onboardJobs.forEach((j) => {
-          j.rideQuality = Math.max(25, j.rideQuality - dmg * 1.6);
+          j.rideQuality = Math.max(20, j.rideQuality - dmg * complaintPenalty);
         });
+        if (this.onboardImpactCount > 3) {
+          const lead = this.onboardJobs[0];
+          const complaints = [
+            'Subhanallah! Careful driver — we dey bounce!',
+            'Abeg slow down! One more hit and we go drop!',
+            'Wallahi this drive too rough — mind your lane!',
+          ];
+          const line = complaints[(this.onboardImpactCount - 4) % complaints.length];
+          this.setStreetChatter('GIST', lead.passengerName, line, 4.4);
+          this.pushNotification(
+            `Passenger Complaint (${this.onboardImpactCount} hits)!`,
+            'Smooth out your driving or fare tips & ratings drop.',
+            'warning',
+          );
+        }
       }
       if (mode.allowDamage) {
         this.healthLocal = Math.max(0, this.healthLocal - dmg);
@@ -6489,6 +6840,8 @@ export class KanoRunEngine implements GameEngineHandle {
         if (Math.hypot(this.px - ph.x, this.pz - ph.z) < ph.r + 0.9) {
           this.collisionCooldown = 0.65;
           this.potholesHit += 1;
+          this.partWear.tyres = Math.max(10, this.partWear.tyres - PART_WEAR_RATES.potholeTyres);
+          this.partWear.chain = Math.max(10, this.partWear.chain - PART_WEAR_RATES.potholeChain);
           this.shakeTime = 0.24;
           this.shakeMag = 0.26;
           // Spring-damper Keke suspension impulse: sharp downward dip then lively rebound!
@@ -6641,6 +6994,15 @@ export class KanoRunEngine implements GameEngineHandle {
       // Counter-steer fork alignment feels razor-sharp during drifts
       this.keke.frontFork.rotation.y = this.steerAngle - this.visualSlipAngle * 0.35;
     }
+    if (this.kekeSeatedDriver && !this.onFoot) {
+      // Live seated driver posture: steering lean, head/torso look, throttle/brake pitch
+      const targetLean = THREE.MathUtils.clamp(-this.steerAngle * 0.28, -0.15, 0.15);
+      const targetYaw = THREE.MathUtils.clamp(-this.steerAngle * 0.34, -0.2, 0.2);
+      const targetPitch = THREE.MathUtils.clamp((throttle - brake) * 0.09, -0.09, 0.07);
+      this.kekeSeatedDriver.rotation.z = THREE.MathUtils.lerp(this.kekeSeatedDriver.rotation.z, targetLean, Math.min(1, dt * 8));
+      this.kekeSeatedDriver.rotation.y = THREE.MathUtils.lerp(this.kekeSeatedDriver.rotation.y, targetYaw, Math.min(1, dt * 8));
+      this.kekeSeatedDriver.rotation.x = THREE.MathUtils.lerp(this.kekeSeatedDriver.rotation.x, targetPitch, Math.min(1, dt * 7));
+    }
     if (this.keke.wheels) this.keke.wheels.forEach((w) => (w.rotation.x = this.wheelSpin));
     if (this.keke.taillightMat) this.keke.taillightMat.emissiveIntensity = brake > 0 || activeDrift ? 2.8 : 0.45;
 
@@ -6687,13 +7049,18 @@ export class KanoRunEngine implements GameEngineHandle {
       Math.abs(this.speed) < 0.75;
     if (inRoadMiddle && this.roadParkedCooldown <= 0 && this.screen === 'PLAYING') {
       this.roadParkedTimer += dt;
+      const secsLeft = Math.max(0, Math.ceil(15.0 - this.roadParkedTimer));
       if (this.roadParkedTimer > 1.2) {
-        const secsLeft = Math.max(0, Math.ceil(4.6 - this.roadParkedTimer));
         this.roadParkedAlert = { secondsLeft: secsLeft, fine: 500 };
       }
-      if (this.roadParkedTimer >= 4.6) {
+      if (secsLeft <= 5 && !this.roadParkedWarned) {
+        this.roadParkedWarned = true;
+        this.audio.playHorn();
+      }
+      if (this.roadParkedTimer >= 15.0) {
         this.roadParkedTimer = 0;
-        this.roadParkedCooldown = 14;
+        this.roadParkedWarned = false;
+        this.roadParkedCooldown = 18;
         this.roadParkedAlert = null;
         this.audio.playWhistle();
         this.callbacks.onSaveMutate((prev) => ({
@@ -6703,17 +7070,42 @@ export class KanoRunEngine implements GameEngineHandle {
         }));
         this.pushNotification(
           'KAROTA Fine: ₦500',
-          'Parked on the road! Please park at the kerb next time.',
+          'Parked in an active lane over 15s! Pull to the kerb or legal bay.',
           'warning',
         );
       }
     } else {
       this.roadParkedTimer = Math.max(0, this.roadParkedTimer - dt * 2.5);
-      if (this.roadParkedTimer < 0.8) this.roadParkedAlert = null;
+      if (this.roadParkedTimer < 0.8) {
+        this.roadParkedAlert = null;
+        this.roadParkedWarned = false;
+      }
+    }
+
+    // Periodic non-blocking incoming family calls during Career / Free Roam driving
+    if (
+      this.screen === 'PLAYING' &&
+      !this.incomingFamilyCall &&
+      !this.pendingScenario &&
+      !this.arrestState &&
+      mode.allowScenarios
+    ) {
+      this.familyCallTimer -= dt;
+      if (this.familyCallTimer <= 0) {
+        this.incomingFamilyCall = KANO_FAMILY_CALLS[this.familyCallCursor % KANO_FAMILY_CALLS.length];
+        this.familyCallCursor += 1;
+        this.familyCallTimer = 115;
+        this.audio.playPickup();
+      }
     }
 
     if (Math.abs(this.speed) > 0.5) {
       this.runDistanceKm += movedDist / 1000;
+      // Gradual real-world mechanical wear on chain & brakes
+      this.partWear.chain = Math.max(10, this.partWear.chain - PART_WEAR_RATES.driveChainPerSec * dt);
+      if (brake > 0.35 || this.touchInput.brake > 0.35) {
+        this.partWear.brakes = Math.max(10, this.partWear.brakes - PART_WEAR_RATES.hardBrakePerSec * dt);
+      }
       if (mode.allowFuelDrain) {
         // Generous real-life range across Petrol, CNG, and Electric; Tank upgrade extends further
         const tankBonus = 1 + up.tank * 0.28;
@@ -6784,20 +7176,28 @@ export class KanoRunEngine implements GameEngineHandle {
 
     this.nearStation = null;
     this.activeStreetStop = null;
+    this.activeFuelPumpIdx = -1;
     this.updateLifeProximity(this.px, this.pz);
-    for (const fs of FUEL_STATIONS) {
-      if (Math.hypot(this.px - fs.x, this.pz - fs.z) < 9.5) {
+    for (let i = 0; i < FUEL_STATIONS.length; i += 1) {
+      const fs = FUEL_STATIONS[i];
+      if (Math.hypot(this.px - fs.x, this.pz - fs.z) < 10.5) {
         this.nearStation = 'FUEL';
+        this.activeFuelPumpIdx = i;
+        const pumpMode = this.getFuelPumpMode(i);
+        const pumpSpec = FUEL_PUMP_STATES[pumpMode];
+        const baseRate = Math.max(10, this.save.fuelPricePerPct || 25);
+        const effRate = Math.max(8, Math.round(baseRate * pumpSpec.priceMultiplier));
+        const fullTankCost = Math.max(0, Math.round((100 - this.fuelLocal) * effRate));
         this.activeStreetStop = {
           id: `fuel-${fs.name}`,
           kind: 'fuel',
           name: fs.name,
-          subtitle: `Tank ${Math.round(this.fuelLocal)}% · ₦${this.save.fuelPricePerPct}/%`,
-          accentHex: '#f59e0b',
+          subtitle: `${pumpSpec.label} · ₦${effRate}/% · Tank ${Math.round(this.fuelLocal)}%`,
+          accentHex: pumpMode === 'surge' ? '#ef4444' : pumpMode === 'queue' ? '#10b981' : '#f59e0b',
           actions: [
-            { id: 'refuel_1000', label: '₦1,000 Fuel' },
-            { id: 'refuel_2500', label: '₦2,500 Fuel' },
-            { id: 'refuel_full', label: 'Full Tank' },
+            { id: 'refuel_1000', label: '₦1,000 Fuel', sublabel: `+${Math.round(1000 / effRate)}%` },
+            { id: 'refuel_2500', label: '₦2,500 Fuel', sublabel: `+${Math.round(2500 / effRate)}%` },
+            { id: 'refuel_full', label: 'Full Tank', sublabel: fullTankCost > 0 ? `₦${fullTankCost.toLocaleString()}` : 'Full' },
           ],
         };
         break;
@@ -6805,15 +7205,28 @@ export class KanoRunEngine implements GameEngineHandle {
     }
     if (!this.activeStreetStop) {
       for (const rg of REPAIR_GARAGES) {
-        if (Math.hypot(this.px - rg.x, this.pz - rg.z) < 9.5) {
+        if (Math.hypot(this.px - rg.x, this.pz - rg.z) < 10.5) {
           this.nearStation = 'REPAIR';
+          const repairCost = Math.max(0, Math.round((100 - this.healthLocal) * 28));
+          const partActions = REPAIR_PART_SLOTS.map((p) => {
+            const pct = Math.round(this.partWear[p.id]);
+            const cost = pct >= 99 ? 0 : Math.max(p.minCost, Math.round((100 - pct) * p.costPerPct));
+            return {
+              id: p.actionId,
+              label: `${p.label} ${pct}%`,
+              sublabel: cost > 0 ? `₦${cost.toLocaleString()}` : 'Good',
+            };
+          });
           this.activeStreetStop = {
             id: `repair-${rg.name}`,
             kind: 'repair',
             name: rg.name,
-            subtitle: `Body ${Math.round(this.healthLocal)}% · Full Tune-up`,
+            subtitle: `Body ${Math.round(this.healthLocal)}% · Tyres ${Math.round(this.partWear.tyres)}% · Brakes ${Math.round(this.partWear.brakes)}%`,
             accentHex: '#0ea5e9',
-            actions: [{ id: 'repair_full', label: 'Full Repair' }],
+            actions: [
+              { id: 'repair_full', label: 'Full Repair', sublabel: repairCost > 0 ? `₦${repairCost.toLocaleString()}` : 'Healthy' },
+              ...partActions,
+            ],
           };
           break;
         }
@@ -7392,9 +7805,13 @@ export class KanoRunEngine implements GameEngineHandle {
       }
       w.marker.rotation.y += dt * 1.4;
       w.marker.scale.setScalar(0.95 + Math.sin(elapsed * 3.5 + i) * 0.08);
+      const dist = Math.hypot(this.px - w.job.originX, this.pz - w.job.originZ);
+      // Keep distant waiting-passenger tooltips hidden beyond 22m for clean sightlines
+      for (const ch of w.marker.children) {
+        if (ch.userData?.isPickupTooltip) ch.visible = dist <= 22;
+      }
 
       if (this.screen === 'PLAYING' && canBoardMore && this.py < 1.2) {
-        const dist = Math.hypot(this.px - w.job.originX, this.pz - w.job.originZ);
         if (dist < nearestHollerDist && w.job.id !== this.lastHollerPickupId) {
           nearestHollerDist = dist;
           nearestHollerPickup = w;
@@ -7559,8 +7976,13 @@ export class KanoRunEngine implements GameEngineHandle {
         }
         const b = this.dropoffBeacons.get(job.id);
         if (b) {
+          const distScale = THREE.MathUtils.clamp(1 + Math.max(0, Math.hypot(this.px - job.destX, this.pz - job.destZ) - 25) * 0.012, 1, 2.35);
           b.rotation.y += dt * 1.8;
-          b.scale.setScalar(0.95 + Math.sin(elapsed * 4 + i) * 0.08);
+          b.scale.set(
+            distScale * (0.96 + Math.sin(elapsed * 4 + i) * 0.06),
+            1,
+            distScale * (0.96 + Math.sin(elapsed * 4 + i) * 0.06),
+          );
         }
 
         const distToDest = Math.hypot(this.px - job.destX, this.pz - job.destZ);
@@ -7593,10 +8015,22 @@ export class KanoRunEngine implements GameEngineHandle {
           this.runEarnings += fare + tip;
           this.runScorePoints += scoreGain;
           this.runTrips += 1;
+          if (
+            this.activeModeId === 'KEKE_RACE' &&
+            this.activeChallengeLevel &&
+            this.activeChallengeLevel.passengerGoal > 0 &&
+            this.runTrips >= this.activeChallengeLevel.passengerGoal
+          ) {
+            this.runEarnings += this.activeChallengeLevel.payoutFirst;
+            this.triggerGameOver('COMPLETED');
+          }
 
           this.onboardJobs.splice(i, 1);
           this.removeDropoffBeaconForJob(job.id);
-          if (this.onboardJobs.length === 0 && this.streetChatter?.kind === 'GIST') this.streetChatter = null;
+          if (this.onboardJobs.length === 0) {
+            this.onboardImpactCount = 0;
+            if (this.streetChatter?.kind === 'GIST') this.streetChatter = null;
+          }
           this.syncOnboardVisuals();
           this.audio.playCash();
           // Spawn distinct tinted GLB passenger stepping OUT onto the destination curb!
@@ -7683,13 +8117,14 @@ export class KanoRunEngine implements GameEngineHandle {
       const curX = THREE.MathUtils.lerp(startX, tx, ease);
       const curZ = THREE.MathUtils.lerp(startZ, tz, ease);
       ba.group.position.set(curX, 0.04 + Math.abs(Math.sin(ba.t * 11)) * 0.06, curZ);
-      const moveDx = tx - curX;
-      const moveDz = tz - curZ;
+      const moveDx = tx - startX;
+      const moveDz = tz - startZ;
       if (Math.hypot(moveDx, moveDz) > 0.08) {
+        // Riders face straight into the side door on entry and directly toward the curb on exit
         ba.group.rotation.y = Math.atan2(moveDx, moveDz);
       }
-      ba.group.rotation.x = 0.04;
-      ba.group.rotation.z = Math.sin(ba.t * 11) * 0.04;
+      ba.group.rotation.x = 0.025;
+      ba.group.rotation.z = Math.sin(ba.t * 10) * 0.025;
       if (ba.mixer) ba.mixer.update(dt);
       if (ba.t >= ba.duration) {
         this.scene.remove(ba.group);
@@ -8042,6 +8477,8 @@ export class KanoRunEngine implements GameEngineHandle {
       worldRadius: WORLD_HALF_SIZE,
       minimapEntities,
       noParkingAlert: this.noParkingAlert,
+      onboardImpactCount: this.onboardImpactCount,
+      autoPaused: this.autoPaused,
       activeMarketTicket: this.activeMarketTicketHud,
       ticketCount: this.activeTickets.length,
       activeTickets: this.activeTickets,
@@ -8096,6 +8533,27 @@ export class KanoRunEngine implements GameEngineHandle {
       raceRivalGapM: this.activeModeId === 'KEKE_RACE' ? this.raceRivalGapM : undefined,
       raceBracketLabel: this.activeModeId === 'KEKE_RACE' ? (this.activeRaceBracket === 'TRIBE' ? 'Tribe Cup' : 'Party Cup') : undefined,
       raceTeamLabel: this.activeModeId === 'KEKE_RACE' ? KEKE_RACE_TEAMS.find((t) => t.id === this.activeRaceTeamId)?.label : undefined,
+      raceTeamEmblemUrl: this.activeModeId === 'KEKE_RACE' ? KEKE_RACE_TEAMS.find((t) => t.id === this.activeRaceTeamId)?.emblemUrl : undefined,
+      raceLevelId: this.activeModeId === 'KEKE_RACE' ? this.activeChallengeLevel?.id : undefined,
+      raceLevelTitle: this.activeModeId === 'KEKE_RACE' ? this.activeChallengeLevel?.title : undefined,
+      raceTargetLabel:
+        this.activeModeId === 'KEKE_RACE' && this.activeChallengeLevel
+          ? this.activeChallengeLevel.passengerGoal > 0
+            ? 'PAX'
+            : 'GATES'
+          : undefined,
+      raceTargetProgress:
+        this.activeModeId === 'KEKE_RACE' && this.activeChallengeLevel
+          ? this.activeChallengeLevel.passengerGoal > 0
+            ? this.runTrips
+            : this.raceCheckpointsHit
+          : undefined,
+      raceTargetGoal:
+        this.activeModeId === 'KEKE_RACE' && this.activeChallengeLevel
+          ? this.activeChallengeLevel.passengerGoal > 0
+            ? this.activeChallengeLevel.passengerGoal
+            : this.activeChallengeLevel.gateGoal
+          : undefined,
       nextRaceGateDist: this.activeModeId === 'KEKE_RACE' || this.activeModeId === 'SPEED_FAST' ? this.nextRaceGateDist : undefined,
       ghostActive: this.activeModeId === 'TIME_ATTACK' && Boolean(this.ghostGroup),
       activeChapterTitle: getChapterById(this.activeChapterId)?.title,
@@ -8107,8 +8565,74 @@ export class KanoRunEngine implements GameEngineHandle {
       nearMissCount: this.nearMissCount,
       canFightKarota: this.canFightKarota && !this.karotaFight && this.karotaFightCooldown <= 0,
       kekeDistM: this.onFoot ? Math.round(Math.hypot(this.driverFootX - this.px, this.driverFootZ - this.pz)) : 0,
+      kekeBearingDeg: this.onFoot
+        ? Math.round(
+            THREE.MathUtils.radToDeg(
+              Math.atan2(this.px - this.driverFootX, this.pz - this.driverFootZ) - this.driverFootHeading,
+            ),
+          )
+        : 0,
+      incomingFamilyCall: this.incomingFamilyCall
+        ? {
+            id: this.incomingFamilyCall.id,
+            caller: this.incomingFamilyCall.caller,
+            role: this.incomingFamilyCall.role,
+            message: this.incomingFamilyCall.message,
+            choices: this.incomingFamilyCall.choices.map((c) => ({
+              id: c.id,
+              label: c.label,
+              hint: c.hint,
+            })),
+          }
+        : null,
       pendingEtiquettePrompt: this.pendingEtiquettePrompt,
       prayerAlert: this.prayerAlert,
+      partWear: {
+        tyres: Math.round(this.partWear.tyres),
+        brakes: Math.round(this.partWear.brakes),
+        chain: Math.round(this.partWear.chain),
+        engineTemp: Math.round(this.engineTemp),
+      },
+      fuelPumpState:
+        this.activeFuelPumpIdx >= 0
+          ? (() => {
+              const mode = this.getFuelPumpMode(this.activeFuelPumpIdx);
+              const spec = FUEL_PUMP_STATES[mode];
+              const baseRate = Math.max(10, this.save.fuelPricePerPct || 25);
+              return {
+                mode,
+                label: spec.label,
+                pricePerPct: Math.max(8, Math.round(baseRate * spec.priceMultiplier)),
+              };
+            })()
+          : null,
+      shiftLedger: (() => {
+        const exp = this.save.todayExpenses;
+        const grossFares = Math.round(this.save.dailyEarnings || 0);
+        const fuelSpend = Math.round(exp?.fuel || 0);
+        const repairSpend = Math.round(exp?.repairs || 0);
+        const fines = Math.round(exp?.fines || 0);
+        const ownerQuota = DAILY_OWNER_QUOTA;
+        const netProfit = grossFares - fuelSpend - repairSpend - fines - ownerQuota;
+        return {
+          grossFares,
+          fuelSpend,
+          repairSpend,
+          fines,
+          ownerQuota,
+          netProfit,
+          quotaMet: grossFares >= ownerQuota,
+          routeTier: resolveRouteReputationTier(this.save.communityRespect || 0),
+        };
+      })(),
+      faithWaveActive: (() => {
+        const hr = (this.timeOfDay * 24) % 24;
+        const isSunday = (this.save.dayNumber || 1) % 7 === 0;
+        const hit = FAITH_ADVISORY_ZONES.find(
+          (z) => (z.kind !== 'CHURCH' || isSunday) && hr >= z.startHour && hr <= z.endHour,
+        );
+        return hit ? { title: hit.title, timeLabel: hit.timeLabel, demandBoost: hit.demandBoost } : null;
+      })(),
       karotaFight: this.karotaFight
         ? {
             officerName: this.karotaFight.officerName,
@@ -8116,10 +8640,18 @@ export class KanoRunEngine implements GameEngineHandle {
             officerHp: Math.round(this.karotaFight.officerHp),
             playerStamina: Math.round(this.karotaFight.playerStamina),
             cooldown: this.karotaFight.cooldown,
+            incomingSwing: this.karotaFight.incomingSwing,
+            dodging: this.karotaFight.dodgingTimer > 0,
+            negotiateCost: this.karotaFight.negotiateCost,
           }
         : null,
       gameOver: this.gameOver,
     });
+  }
+
+  private getFuelPumpMode(stationIdx: number): FuelPumpMode {
+    const modes: FuelPumpMode[] = ['normal', 'queue', 'surge'];
+    return modes[(stationIdx + (this.save.dayNumber || 1)) % modes.length];
   }
 
   private checkPrayerAndChurchAlerts(): void {
@@ -8492,9 +9024,27 @@ export class KanoRunEngine implements GameEngineHandle {
           this.lateralVel = 0;
           const f = this.karotaFight;
           f.cooldown = Math.max(0, f.cooldown - dt);
+          if (f.dodgingTimer > 0) f.dodgingTimer = Math.max(0, f.dodgingTimer - dt);
           f.playerStamina = Math.min(100, f.playerStamina + dt * 22);
-          f.driverGrip = Math.max(0, f.driverGrip - dt * 10.5);
-          if (f.officerRef) f.officerRef.group.rotation.x = THREE.MathUtils.lerp(f.officerRef.group.rotation.x, 0, Math.min(1, dt * 8));
+          f.driverGrip = Math.max(0, f.driverGrip - dt * 8.5);
+          // Telegraphed officer counter-swing rhythm
+          f.swingTimer -= dt;
+          if (f.swingTimer <= 0.9 && f.swingTimer > 0 && !f.incomingSwing) {
+            f.incomingSwing = true;
+            this.audio.playWhistle();
+          } else if (f.swingTimer <= 0) {
+            if (f.dodgingTimer > 0) {
+              f.driverGrip = Math.min(100, f.driverGrip + 10);
+            } else {
+              f.driverGrip = Math.max(0, f.driverGrip - 14);
+              this.shakeTime = 0.14;
+              this.shakeMag = 0.22;
+              this.audio.playPunchImpact(false);
+            }
+            f.incomingSwing = false;
+            f.swingTimer = 3.2;
+          }
+          if (f.officerRef) f.officerRef.group.rotation.x = THREE.MathUtils.lerp(f.officerRef.group.rotation.x, f.incomingSwing ? 0.26 : 0, Math.min(1, dt * 8));
           if (f.driverGrip <= 0) {
             const title = f.officerName;
             this.karotaFight = null;
@@ -8680,6 +9230,11 @@ export class KanoRunEngine implements GameEngineHandle {
   private handleBlur = (): void => {
     this.keys.clear();
     this.touchInput = { throttle: 0, steer: 0, brake: 0, drift: false };
+    if (this.screen === 'PLAYING' && !this.disposed) {
+      this.autoPaused = true;
+      this.setScreen('PAUSED');
+      this.emitHud();
+    }
   };
 
   private handleVisibilityChange = (): void => {
@@ -8688,6 +9243,11 @@ export class KanoRunEngine implements GameEngineHandle {
       this.keys.clear();
       this.touchInput = { throttle: 0, steer: 0, brake: 0, drift: false };
       this.hiddenPaused = true;
+      if (this.screen === 'PLAYING') {
+        this.autoPaused = true;
+        this.setScreen('PAUSED');
+        this.emitHud();
+      }
       cancelAnimationFrame(this.rafId);
       window.clearTimeout(this.rafId);
     } else if (this.hiddenPaused) {
@@ -8701,6 +9261,7 @@ export class KanoRunEngine implements GameEngineHandle {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.rafId);
+    window.clearTimeout(this.stage2TimerId);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
@@ -8711,6 +9272,10 @@ export class KanoRunEngine implements GameEngineHandle {
     this.ruffneckAdHitMeshes = [];
     this.audio.dispose();
     this.clearAllDropoffBeacons();
+    this.roadSignTextureCache.forEach((t) => t.dispose());
+    this.roadSignTextureCache.clear();
+    this.teamEmblemTextureCache.forEach((t) => t.dispose());
+    this.teamEmblemTextureCache.clear();
     this.keke?.dispose();
     this.world?.dispose();
     this.navChevronGeo.dispose();

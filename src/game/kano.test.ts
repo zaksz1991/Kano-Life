@@ -21,7 +21,9 @@ import {
   KANO_ROUTES,
   KANO_SHOPS_AND_PLAZAS,
   KAROTA_TRAFFIC_POSTS,
+  KEKE_RACE_TEAMS,
   MARKET_CHECKPOINTS,
+  MISSION_BRIEFINGS,
   MUHIYI_PATROL_ROUTES,
   NAIJA_CHALLENGES,
   NO_PARKING_ZONES,
@@ -30,6 +32,7 @@ import {
   VEHICLES,
   WEEKLY_CHALLENGES,
 } from './data';
+import { CHALLENGE_LEVELS } from './challengeCup';
 import { runDiagnostics } from './diagnostics';
 import { KANO_BUILDING_SIGNS } from './buildingSigns';
 import { RUFFNECK_BILLBOARD_PLACEMENTS, RUFFNECK_CONTACT } from './ruffneckAds';
@@ -86,9 +89,38 @@ import {
   DAILY_OBLIGATIONS,
   DRIVER_TRAITS,
   EVERYDAY_INTERACTIONS,
+  KANO_FAMILY_CALLS,
   KANO_LIFE_SCENARIOS,
   SOCIAL_STORIES,
 } from './lifeData';
+import {
+  advanceToNextMorning,
+  applyHubAction,
+  applyShiftSettlementToLife,
+  createInitialLifeState,
+  deriveProfileKind,
+  OFF_DUTY_ARCS,
+  OFF_DUTY_HUBS,
+  resolveLifeArcChoice,
+} from './offDutyLife';
+import {
+  applySettlementToLifeState,
+  computeShiftSettlement,
+  computeShiftStartModifiers,
+  createDefaultLifeState,
+  MACRO_SHOCK_HEADLINES,
+  resolveDriverRig,
+} from './lifeState';
+import { applyLifeEventChoice, LIFE_EVENT_DECK, pickNextLifeEvent } from './lifeEvents';
+import {
+  awardTripCoins,
+  createDefaultTwoTierEconomy,
+  depositToEsusu,
+  evaluateMilestones,
+  NextStepController,
+  spendCoinsForContinue,
+  withdrawFromEsusu,
+} from './director';
 import {
   backupAndResetCareerSave,
   canUseLocalStorage,
@@ -515,10 +547,13 @@ test('City Good Roads vs Local Sand & Bumps worlds and Kano shops/plazas/Rufaida
   }
 });
 
-test('lightweight Stage 1 core GLB boot (<=8 GLBs with hijab/goat/karota) and boosted Keke speeds', () => {
-  assert.ok(CORE_ASSET_KEYS.length <= 8, `Expected <=8 core GLBs for fast boot, got ${CORE_ASSET_KEYS.length}`);
-  for (const reqKey of ['keke-4', 'hijab-woman', 'muslim-girl', 'goat', 'karota-officer']) {
+test('lightweight Stage 1 core GLB boot (<=6 boot-critical GLBs, rest deferred to Stage 2) and boosted Keke speeds', () => {
+  assert.ok(CORE_ASSET_KEYS.length <= 6, `Expected <=6 core GLBs for fast boot, got ${CORE_ASSET_KEYS.length}`);
+  for (const reqKey of ['keke-4', 'car-1190', 'flyover', 'traffic-light', 'tree']) {
     assert.ok(CORE_ASSET_KEYS.includes(reqKey), `Missing core GLB key: ${reqKey}`);
+  }
+  for (const deferredKey of ['workers', 'fuel-station', 'city-police-station', 'goat', 'okada', 'hijab-woman', 'karota-officer']) {
+    assert.equal(CORE_ASSET_KEYS.includes(deferredKey), false, `Expected ${deferredKey} deferred to Stage 2`);
   }
   assert.ok(VEHICLES[0].maxSpeed >= 28, `Expected boosted starter Keke speed >=28, got ${VEHICLES[0].maxSpeed}`);
   assert.ok(VEHICLES[3].maxSpeed >= 40, `Expected boosted royal Keke speed >=40, got ${VEHICLES[3].maxSpeed}`);
@@ -1023,7 +1058,7 @@ test('real-life street stops, 6 fuel stations, bankBalance & unlimited radio MP3
   assert.ok(engineSrc.includes('camPad = 0.65'), 'Chase camera collision sweep must protect against wall clipping');
 
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  assert.ok(html.includes('https://kano-run.vercel.app/'), 'Canonical URL must match production Vercel host');
+  assert.ok(html.includes('https://ruffneck-entertainment.vercel.app/kano-run/'), 'Canonical URL must match primary landing host');
   assert.ok(html.includes('<noscript>'), 'Semantic noscript content must be present for non-JS crawlers');
 });
 
@@ -1130,5 +1165,379 @@ test('Tribe & Party Keke races, streetlamp colliders, 10s traffic-light ticket e
   assert.ok(rulesSrc.includes('incoming().totalPlayers == existing().totalPlayers + 1'));
 });
 
+test('15s grace, full mission briefings, DPR cap, dual drop-off signs, refuel prevFuel fix, >3-hit complaints, auto-pause & labeled HUD', () => {
+  assert.equal(NO_PARKING_ZONES.every((z) => z.graceSec >= 15), true, 'All NO_PARKING_ZONES must grant >= 15s countdown');
 
+  for (const mode of GAME_MODES) {
+    const b = MISSION_BRIEFINGS[mode.id];
+    assert.ok(b, `Missing MISSION_BRIEFINGS entry for ${mode.id}`);
+    assert.ok(b.objective.length > 8, `Empty objective for ${mode.id}`);
+    assert.ok(b.rules.length > 8, `Empty rules for ${mode.id}`);
+    assert.ok(b.winFail.length > 8, `Empty winFail for ${mode.id}`);
+    assert.ok(b.reward.length > 4, `Empty reward for ${mode.id}`);
+  }
 
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('Math.min(initRawDpr, 1.5)'), 'Renderer DPR must cap at <= 1.5');
+  assert.ok(engineSrc.includes('lowSign.position.set(0, 3.65, 0)'), 'Eye-level drop-off signboard missing');
+  assert.ok(engineSrc.includes('highSign.position.set(0, 9.6, 0)'), 'Tall landmark drop-off signboard missing');
+  assert.ok(engineSrc.includes('const prevFuel = this.fuelLocal;'), 'Refuel must capture prevFuel before mutating fuelLocal');
+  assert.ok(engineSrc.includes('this.onboardImpactCount > 3'), 'Engine must escalate passenger complaints after > 3 hits');
+  assert.ok(engineSrc.includes('this.autoPaused = true;'), 'Engine must set autoPaused on blur/visibilitychange');
+
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('Mission Briefing'), 'App must render pre-mission briefing card');
+  assert.ok(appSrc.includes('Auto-Paused'), 'App must display auto-pause notice when tab switched');
+  assert.ok(appSrc.includes('Life Used'), 'App HUD must display labeled Life Used vs Remaining bar');
+  assert.ok(appSrc.includes('Seats / Cargo'), 'App HUD must display labeled Seats / Cargo bar');
+});
+
+test('asset pipeline hygiene: zero 404s, canonical paths, no .usdz or off-scope props, skinned T-pose relaxation', () => {
+  const specs = Object.entries(KANO_ASSET_SPECS);
+  assert.ok(specs.length >= 60, 'Expected full Kano asset manifest');
+  for (const [key, spec] of specs) {
+    assert.ok(/\.(glb|gltf)$/i.test(spec.url), `Unsupported format in KANO_ASSET_SPECS[${key}]: ${spec.url}`);
+    assert.equal(spec.url.includes('/models/models/'), false, `Nested duplicate path in ${key}: ${spec.url}`);
+    const diskPath = path.resolve(process.cwd(), 'public', spec.url.replace(/^\//, ''));
+    assert.ok(fs.existsSync(diskPath), `Missing asset on disk for ${key}: ${diskPath}`);
+  }
+
+  for (const banned of ['weapon-set', 'cannabis-joints', 'bottle-pills']) {
+    assert.equal(banned in KANO_ASSET_SPECS, false, `Off-scope prop ${banned} must not be registered`);
+  }
+  for (const bannedFile of ['weapon_set.glb', 'cannabis_joints.glb', 'bottle_pills.glb']) {
+    assert.equal(
+      fs.existsSync(path.resolve(process.cwd(), 'public/assets/models/lifestyle', bannedFile)),
+      false,
+      `Off-scope file ${bannedFile} must be removed from public/`,
+    );
+  }
+
+  const findFiles = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+      const full = path.join(dir, ent.name);
+      return ent.isDirectory() ? findFiles(full) : [full];
+    });
+  const usdzFiles = findFiles(path.resolve(process.cwd(), 'public')).filter((f) => /\.usdz$/i.test(f));
+  assert.deepEqual(usdzFiles, [], 'No unsupported .usdz files may remain in public/');
+
+  const assetsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/assets.ts'), 'utf8');
+  assert.ok(assetsSrc.includes('relaxSkinnedCharacterArms'), 'Skinned un-animated T-pose rigs must relax arms');
+  assert.ok(assetsSrc.includes('/\\.(glb|gltf)(\\?|$)/i'), 'Runtime format guard must block non-GLB/GLTF URLs');
+  assert.ok(assetsSrc.includes('const batchSize = 4;'), 'GLB preload batchSize must stay throttled at 4');
+  assert.ok(assetsSrc.includes('attempt < 3'), 'loadOne must retry transient fetch failures');
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('PCFSoftShadowMap'), false, 'Deprecated PCFSoftShadowMap must be replaced');
+
+  const viteSrc = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.equal(viteSrc.includes('__dirname'), false, 'vite.config.ts must use import.meta.dirname instead of __dirname');
+  assert.ok(viteSrc.includes('import.meta.dirname'), 'vite.config.ts must use import.meta.dirname');
+
+  const swSrc = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  assert.ok(swSrc.includes('kano-run-shell-v15'), 'SW cache version must be bumped to v15');
+  assert.ok(swSrc.includes('doFetch(false).catch(() => doFetch(true))'), 'SW must retry transient GLB fetch failures once');
+});
+
+test('pure-vector favicon, Driving vs On-Foot HUD split, fictional race label & exact prayer schedule', () => {
+  const favPath = path.resolve(process.cwd(), 'public/favicon.svg');
+  assert.ok(fs.existsSync(favPath), 'public/favicon.svg must exist');
+  const favSvg = fs.readFileSync(favPath, 'utf8');
+  assert.equal(favSvg.includes('data:image/png;base64'), false, 'favicon.svg must be pure vector, not a base64 PNG wrapper');
+
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.ok(html.includes('/favicon.svg'), 'index.html must link /favicon.svg');
+
+  const manifest = fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.webmanifest'), 'utf8');
+  assert.ok(manifest.includes('/favicon.svg'), 'manifest.webmanifest must reference /favicon.svg');
+
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('ON FOOT'), 'App must render dedicated ON FOOT HUD card separate from Driving Speedometer');
+  assert.ok(appSrc.includes('Fictional / Arcade Game Brackets'), 'Keke Race Cup must clearly label brackets as fictional/arcade');
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  for (const label of ['5:35 AM', '12:45 PM – 2:00 PM', '3:40 PM – 4:00 PM', '6:10 PM', '7:20 PM', 'Sunday Church Service']) {
+    assert.ok(engineSrc.includes(label), `Missing prayer/church alert label: ${label}`);
+  }
+});
+
+test('fast boot WebP splash (<120KB), zero stale vercel URL, pruned heavy GLBs, POT cached signs, 7 WebP liveries & 5-level Challenge Cup', () => {
+  // Compressed splash hero WebP < 120 KB
+  const splashPath = path.resolve(process.cwd(), 'public/assets/images/kano-arcade-splash-bg.webp');
+  assert.ok(fs.existsSync(splashPath), 'Compressed splash WebP must exist');
+  const splashBytes = fs.statSync(splashPath).size;
+  assert.ok(splashBytes < 120 * 1024, `Splash WebP must be <120KB, got ${splashBytes} bytes`);
+
+  const bannerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/KanoArcadeBanner.tsx'), 'utf8');
+  assert.ok(bannerSrc.includes('/assets/images/kano-arcade-splash-bg.webp'));
+
+  // Zero stale kano-run.vercel.app links across user-facing entrypoints
+  for (const rel of ['index.html', 'public/sitemap.xml', 'public/robots.txt', 'src/components/PWAInstallButton.tsx']) {
+    const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    assert.equal(content.includes('kano-run.vercel.app'), false, `${rel} must not reference stale kano-run.vercel.app`);
+  }
+  const pwaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/PWAInstallButton.tsx'), 'utf8');
+  assert.ok(pwaSrc.includes('https://ruffneck-entertainment.vercel.app/kano-run'));
+  assert.ok(pwaSrc.includes('https://kano-run.ai.studio'));
+
+  // Redundant heavy GLB duplicates removed from disk & specs
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/assets/models/lifestyle/fuel_station.glb')), false);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/assets/models/lifestyle/low_poly_police_station.glb')), false);
+  assert.equal('lifestyle-fuel-station' in KANO_ASSET_SPECS, false);
+  assert.equal('low-poly-police-station' in KANO_ASSET_SPECS, false);
+
+  // All 7 WebP race emblems exist on disk
+  assert.equal(KEKE_RACE_TEAMS.length, 7);
+  for (const tm of KEKE_RACE_TEAMS) {
+    assert.ok(tm.emblemUrl.startsWith('/assets/liveries/') && tm.emblemUrl.endsWith('.webp'));
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public', tm.emblemUrl.replace(/^\//, ''))));
+  }
+
+  // 5-level Challenge Cup progression spec
+  assert.equal(CHALLENGE_LEVELS.length, 5);
+  assert.deepEqual(
+    CHALLENGE_LEVELS.map((l) => l.id),
+    [1, 2, 3, 4, 5],
+  );
+
+  // POT 1024x256 cached road signs & deferred Stage 2
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('roadSignTextureCache'));
+  assert.ok(engineSrc.includes('canvas.width = 1024'));
+  assert.ok(engineSrc.includes('canvas.height = 256'));
+  assert.ok(engineSrc.includes('isPickupTooltip'));
+  assert.ok(engineSrc.includes('attachTeamLiveryDecals'));
+  assert.ok(engineSrc.includes('stage2TimerId'));
+});
+
+test('world-class polish: family calls, 15s road-parking grace, Karota combat depth, driver posture, Keke compass, safe beacon dispose & 30 MP3 files', () => {
+  // Incoming family calls catalog
+  assert.ok(KANO_FAMILY_CALLS.length >= 4, 'Must define at least 4 family calls');
+  for (const call of KANO_FAMILY_CALLS) {
+    assert.ok(call.caller && call.message && call.choices.length >= 2, `Incomplete family call: ${call.id}`);
+  }
+
+  // Engine contracts
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('15.0 - this.roadParkedTimer'), 'Road parking grace must be 15.0 seconds');
+  assert.ok(engineSrc.includes('this.roadParkedTimer >= 15.0'), 'Road parking fine must fire at 15.0 seconds');
+  assert.equal(engineSrc.includes('4.6 - this.roadParkedTimer'), false, 'Old 4.6s road parking timer must be removed');
+  assert.ok(engineSrc.includes('dodgeKarota'), 'Engine must expose dodgeKarota');
+  assert.ok(engineSrc.includes('negotiateKarota'), 'Engine must expose negotiateKarota');
+  assert.ok(engineSrc.includes('escapeKarota'), 'Engine must expose escapeKarota');
+  assert.ok(engineSrc.includes('answerFamilyCall'), 'Engine must expose answerFamilyCall');
+  assert.ok(engineSrc.includes('dismissFamilyCall'), 'Engine must expose dismissFamilyCall');
+  assert.ok(engineSrc.includes('kekeBearingDeg'), 'HUD snapshot must include kekeBearingDeg');
+  assert.ok(engineSrc.includes('kekeSeatedDriver.rotation.z'), 'Seated driver must lean with steering');
+  assert.ok(engineSrc.includes('kekeSeatedDriver.rotation.y'), 'Seated driver must turn head/torso');
+  assert.ok(engineSrc.includes('kekeSeatedDriver.rotation.x'), 'Seated driver must pitch with throttle/brake');
+
+  // Ensure clearAllDropoffBeacons does not dispose shared cached road-sign textures
+  const clearIdx = engineSrc.indexOf('private clearAllDropoffBeacons()');
+  assert.ok(clearIdx !== -1, 'clearAllDropoffBeacons must exist');
+  const clearBlock = engineSrc.slice(clearIdx, clearIdx + 700);
+  assert.equal(clearBlock.includes('sp.material.map?.dispose()'), false, 'clearAllDropoffBeacons must not dispose shared cached textures');
+
+  // UI wiring in App.tsx
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('kekeBearingDeg'), 'App must rotate Keke compass using kekeBearingDeg');
+  assert.ok(appSrc.includes('incomingFamilyCall'), 'App must render non-blocking incomingFamilyCall card');
+  assert.ok(appSrc.includes('dodgeKarota'), 'App must wire DODGE button in Karota tussle');
+  assert.ok(appSrc.includes('negotiateKarota'), 'App must wire PAY button in Karota tussle');
+  assert.ok(appSrc.includes('escapeKarota'), 'App must wire RUN button in Karota tussle');
+  assert.ok(appSrc.includes('INCOMING! DODGE'), 'App must show telegraphed incoming swing alert');
+
+  // All 30 MP3 audio files present under public/assets/models/audio/ & public/audio/**
+  const listMp3Recursive = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...listMp3Recursive(full));
+      else if (entry.name.endsWith('.mp3')) out.push(full);
+    }
+    return out;
+  };
+  const modelsMp3s = listMp3Recursive(path.resolve(process.cwd(), 'public/assets/models/audio'));
+  const publicMp3s = listMp3Recursive(path.resolve(process.cwd(), 'public/audio'));
+  assert.equal(modelsMp3s.length + publicMp3s.length, 30, `Expected 30 MP3 files, got ${modelsMp3s.length} + ${publicMp3s.length}`);
+
+  // Real-life simulation depth contracts
+  const dataSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/data.ts'), 'utf8');
+  assert.ok(dataSrc.includes('FUEL_PUMP_STATES'), 'data.ts must define FUEL_PUMP_STATES');
+  assert.ok(dataSrc.includes('DAILY_OWNER_QUOTA'), 'data.ts must define DAILY_OWNER_QUOTA');
+  assert.ok(dataSrc.includes('PART_WEAR_RATES'), 'data.ts must define PART_WEAR_RATES');
+  assert.ok(dataSrc.includes('resolveRouteReputationTier'), 'data.ts must export resolveRouteReputationTier');
+
+  const lifePlacesSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/lifePlaces.ts'), 'utf8');
+  assert.ok(lifePlacesSrc.includes('KANO_CURB_BAYS'), 'lifePlaces.ts must define KANO_CURB_BAYS');
+  assert.ok(lifePlacesSrc.includes('REPAIR_PART_SLOTS'), 'lifePlaces.ts must define REPAIR_PART_SLOTS');
+  assert.ok(lifePlacesSrc.includes('FAITH_ADVISORY_ZONES'), 'lifePlaces.ts must define FAITH_ADVISORY_ZONES');
+
+  for (const id of ['short-change-500', 'levy-receipt-check', 'medical-dash']) {
+    assert.ok(
+      KANO_LIFE_SCENARIOS.some((s) => s.id === id),
+      `KANO_LIFE_SCENARIOS must include ${id}`,
+    );
+  }
+  assert.ok(engineSrc.includes('shiftLedger'), 'engine.ts must emit shiftLedger');
+  assert.ok(engineSrc.includes('partWear'), 'engine.ts must track partWear');
+  assert.ok(engineSrc.includes('getFuelPumpMode'), 'engine.ts must compute dynamic fuel pump states');
+  assert.ok(appSrc.includes('SHIFT LEDGER'), 'App.tsx must render compact dismissible Shift Ledger modal');
+});
+
+test('off-duty personal life & home simulation: gendered rigs, 4 hubs, multi-day arcs, shift settlement & burnout recovery', () => {
+  assert.equal(deriveProfileKind('hausa-man'), 'MALE');
+  assert.equal(deriveProfileKind('hijab-woman'), 'FEMALE_HIJAB');
+  assert.equal(deriveProfileKind('keke-female'), 'FEMALE_NO_HIJAB');
+  assert.equal(OFF_DUTY_HUBS.length, 4);
+  assert.ok(OFF_DUTY_ARCS.length >= 4);
+
+  const initial = createInitialLifeState('hijab-woman');
+  assert.equal(initial.profileKind, 'FEMALE_HIJAB');
+  assert.equal(initial.phase, 'PRE_SHIFT');
+
+  const outfitRes = applyHubAction(initial, 5000, 'compound-outfit');
+  assert.equal(outfitRes.ok, true);
+  assert.notEqual(outfitRes.life.outfitLabel, initial.outfitLabel);
+
+  const mealRes = applyHubAction(outfitRes.life, 5000, 'kitchen-tuwo');
+  assert.equal(mealRes.ok, true);
+  assert.equal(mealRes.cashDelta, -450);
+
+  const settled = applyShiftSettlementToLife(mealRes.life, {
+    grossFares: 4200,
+    netProfit: 1100,
+    quotaMet: true,
+    fines: 0,
+  });
+  assert.equal(settled.phase, 'POST_SHIFT');
+  assert.ok(settled.trust > mealRes.life.trust);
+
+  const arcRes = resolveLifeArcChoice(settled, 5000, 'pay-from-reserve');
+  assert.equal(arcRes.ok, true);
+  assert.equal(arcRes.life.savingsReserve, settled.savingsReserve - 2000);
+
+  const skipped = advanceToNextMorning(arcRes.life, true);
+  assert.equal(skipped.skippedSleepStreak, 1);
+  assert.ok(skipped.stress > arcRes.life.stress);
+
+  const rested = advanceToNextMorning(skipped, false);
+  assert.equal(rested.skippedSleepStreak, 0);
+  assert.equal(rested.energy, 92);
+});
+
+test('lightweight 2D lifeState & lifeEvents: 3 branching arcs, macro 2027 fuel range, settlement & shift-start modifiers', () => {
+  assert.equal(resolveDriverRig('hausa-man'), 'male');
+  assert.equal(resolveDriverRig('hijab-woman'), 'female_hijab');
+  assert.equal(resolveDriverRig('keke-female'), 'female_standard');
+
+  // All 3 arcs have 3 beats each = 9 structured events
+  const arcs = ['owner_buyout', 'family_emergency', 'female_home_hustle'] as const;
+  for (const arcId of arcs) {
+    const beats = LIFE_EVENT_DECK.filter((e) => e.arcId === arcId).map((e) => e.beat).sort();
+    assert.deepEqual(beats, [1, 2, 3], `Arc ${arcId} must contain beats 1, 2, and 3`);
+  }
+  assert.ok(MACRO_SHOCK_HEADLINES.every((m) => m.fuelLitrePrice >= 1200 && m.fuelLitrePrice <= 1400));
+
+  // Male driver does not draw female-only events
+  const male = createDefaultLifeState('hausa-man', 4000);
+  const evMale = pickNextLifeEvent(male);
+  assert.ok(evMale && !evMale.conditions?.femaleOnly);
+
+  // Female driver can draw all arcs and resolve choices safely
+  const female = createDefaultLifeState('hijab-woman', 4000);
+  const evA = pickNextLifeEvent(female);
+  assert.ok(evA);
+  const resolved = applyLifeEventChoice(female, evA.id, evA.choices[0].id);
+  assert.equal(resolved.ok, true);
+  assert.ok(resolved.state.resolvedEventIds.includes(evA.id));
+
+  // Shift settlement + shift-start modifiers
+  const summary = computeShiftSettlement({
+    day: 1,
+    grossFares: 5000,
+    fuelSpend: 1200,
+    partWearSpend: 300,
+    leviesAndFines: 0,
+    ownerDelivery: 3500,
+  });
+  assert.equal(summary.quotaMet, true);
+  assert.equal(summary.netProfit, 0);
+  const afterShift = applySettlementToLifeState(resolved.state, summary);
+  assert.ok(afterShift.buyoutProgress >= resolved.state.buyoutProgress);
+
+  const tiredMods = computeShiftStartModifiers({ ...afterShift, energy: 25, stress: 82 });
+  assert.ok(tiredMods.topSpeedMultiplier < 1);
+  assert.ok(tiredMods.patienceMultiplier < 1);
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('public applyShiftStartModifiers('));
+
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('1. Pick Fare'));
+  assert.ok(appSrc.includes('2. Beat Traffic &amp; Heat'));
+  assert.ok(appSrc.includes('3. Settle &amp; Live'));
+  assert.ok(appSrc.includes('Guided First Ride:'));
+  assert.ok(appSrc.includes('Refuel Before Stall!'));
+  assert.ok(appSrc.includes('Next: Off-Duty / Day'));
+});
+
+test('DirectorAlert rate-limiting, two-tier economy (Esusu/Coins/Shift Hearts), milestones & ellipsis road signs', () => {
+  const controller = new NextStepController(15000);
+  const first = controller.evaluate({
+    onFoot: false,
+    kekeDistM: 0,
+    fuel: 12,
+    lowestWearPct: 80,
+    onboardImpactCount: 0,
+    roadParkedActive: false,
+    tripsCompleted: 1,
+    netProfit: 100,
+    shiftHearts: 3,
+    nowMs: 1000,
+  });
+  assert.ok(first && first.key === 'low_fuel');
+  // Rate-limited within cooldown window
+  const repeat = controller.evaluate({
+    onFoot: false,
+    kekeDistM: 0,
+    fuel: 10,
+    lowestWearPct: 80,
+    onboardImpactCount: 0,
+    roadParkedActive: false,
+    tripsCompleted: 1,
+    netProfit: 100,
+    shiftHearts: 3,
+    nowMs: 5000,
+  });
+  assert.equal(repeat, null);
+
+  // Two-tier economy
+  let econ = createDefaultTwoTierEconomy();
+  const dep = depositToEsusu(econ, 1500, 1000);
+  assert.equal(dep.ok, true);
+  assert.equal(dep.state.esusuVault, 3000);
+  econ = dep.state;
+
+  const wd = withdrawFromEsusu(econ, 500);
+  assert.equal(wd.ok, true);
+  assert.equal(wd.state.esusuVault, 2500);
+  econ = wd.state;
+
+  econ = awardTripCoins(econ, 4.9);
+  assert.equal(econ.coins, 35);
+
+  const cont = spendCoinsForContinue({ ...econ, shiftHearts: 1 }, 15);
+  assert.equal(cont.ok, true);
+  assert.equal(cont.state.shiftHearts, 2);
+  assert.equal(cont.state.coins, 20);
+
+  const milestones = evaluateMilestones({ ...cont.state, esusuVault: 6000, coins: 60 }, { tripsCompleted: 2, quotaMet: true });
+  assert.ok(milestones.achievementsUnlocked.includes('first-clean-trip'));
+  assert.ok(milestones.achievementsUnlocked.includes('esusu-saver'));
+  assert.ok(milestones.achievementsUnlocked.includes('quota-crusher'));
+  assert.ok(milestones.achievementsUnlocked.includes('coin-collector'));
+
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+  assert.ok(engineSrc.includes('ellipsize('), 'createRoadSignSprite must truncate cleanly with ellipsis');
+});

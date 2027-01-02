@@ -164,7 +164,7 @@ export function KanoArcadeBanner({
       {/* Clean static key art — zero heavy GPU pan/blur animations during asset boot */}
       {!bgFailed ? (
         <img
-          src="/src/assets/images/kano_arcade_splash_bg_1798618527929.jpg"
+          src="/assets/images/kano-arcade-splash-bg.webp"
           alt="Early morning in Kano — Keke Napep preparing for the hustle"
           referrerPolicy="no-referrer"
           decoding="async"

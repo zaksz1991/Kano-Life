@@ -1,12 +1,13 @@
-const CACHE_NAME = 'kano-run-shell-v13';
-const RUNTIME_CACHE = 'kano-run-runtime-v13';
-const MAX_RUNTIME_ENTRIES = 90;
+const CACHE_NAME = 'kano-run-shell-v15';
+const RUNTIME_CACHE = 'kano-run-runtime-v15';
+const MAX_RUNTIME_ENTRIES = 110;
 
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/icon-kano.svg',
+  '/assets/images/kano-arcade-splash-bg.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
@@ -97,13 +98,13 @@ self.addEventListener('fetch', (event) => {
   const isModel = url.pathname.startsWith('/assets/models/') && /\.glb$/i.test(url.pathname);
   const isMedia = /\.(webp|png|jpe?g|svg|mp3|ogg|ico)$/i.test(url.pathname);
 
-  // Cache-first for hashed JS/CSS bundles and GLB 3D models (fast mobile reloads, bounded cache)
+  // Cache-first for hashed JS/CSS bundles and GLB 3D models (retry once on transient proxy reset)
   if (isImmutableBundle || isModel) {
     event.respondWith(
-      caches.match(req).then(
-        (cached) =>
-          cached ||
-          fetch(req).then((res) => {
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        const doFetch = (retry) =>
+          fetch(retry ? new Request(req, { cache: 'no-cache' }) : req).then((res) => {
             if (res.ok && res.status === 200) {
               const copy = res.clone();
               caches
@@ -112,8 +113,9 @@ self.addEventListener('fetch', (event) => {
                 .then(() => trimCache(RUNTIME_CACHE, MAX_RUNTIME_ENTRIES));
             }
             return res;
-          }),
-      ),
+          });
+        return doFetch(false).catch(() => doFetch(true));
+      }),
     );
     return;
   }

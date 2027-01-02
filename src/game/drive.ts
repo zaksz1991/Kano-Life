@@ -59,7 +59,6 @@ export const KANO_LIFESTYLE_SLOTS: LifestyleModelSlot[] = [
   { id: 'fuel-pump', label: 'Fuel Pump', category: 'Buildings & Stops', notes: 'Close-up pump prop at stations', keywords: ['fuel pump', 'gas pump', 'pump', 'dispenser'] },
   { id: 'keke-stop', label: 'Keke Stop / Tasha', category: 'Buildings & Stops', notes: 'Passenger pickup & queue bay', keywords: ['keke stop', 'bus stop', 'tasha', 'stop', 'shelter'] },
   { id: 'city-police-station', label: 'City Police Station', category: 'Buildings & Stops', notes: 'Main division / ticket settlement', keywords: ['city police', 'police station', 'precinct', 'station'] },
-  { id: 'low-poly-police-station', label: 'Low-Poly Police Station', category: 'Buildings & Stops', notes: 'Outskirt / fast mobile station', keywords: ['low poly police', 'low-poly police', 'lowpoly police', 'police outpost'] },
   { id: 'classic-motorcycle', label: 'Classic Motorcycle', category: 'Vehicles & Riders', notes: 'Kano street traffic bike', keywords: ['classic motorcycle', 'classic bike', 'vintage bike', 'motorcycle'] },
   { id: 'honda-motorcycle', label: 'Honda Motorcycle', category: 'Vehicles & Riders', notes: 'Okada / Jincheng-style bike', keywords: ['honda', 'okada', 'cg125', 'motorbike'] },
   { id: 'riding-motorcycle', label: 'Riding Motorcycle (Animated)', category: 'Vehicles & Riders', notes: 'Moving okada with rider', keywords: ['riding', 'rider bike', 'biker', 'driving motorcycle'] },

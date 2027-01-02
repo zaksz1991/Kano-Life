@@ -19,4 +19,4 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
-Sitemap: https://kano-run.vercel.app/sitemap.xml
+Sitemap: https://ruffneck-entertainment.vercel.app/kano-run/sitemap.xml

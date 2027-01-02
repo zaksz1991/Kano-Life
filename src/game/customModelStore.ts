@@ -38,7 +38,7 @@ export const SLOT_TO_ASSET_SPEC: Record<string, SlotAssetSpecConfig> = {
   'fuel-pump': { assetKeys: ['fuel-pump'], targetHeight: 2.15 },
   'keke-stop': { assetKeys: ['keke-stop', 'keke-station'], targetLength: 14 },
   'city-police-station': { assetKeys: ['city-police-station'], targetHeight: 11.5 },
-  'low-poly-police-station': { assetKeys: ['low-poly-police-station'], targetHeight: 8.5 },
+  'low-poly-police-station': { assetKeys: ['city-police-station'], targetHeight: 11.5 },
   'classic-motorcycle': { assetKeys: ['classic-motorcycle', 'okada'], targetLength: 2.15, alignLongestToZ: true },
   'honda-motorcycle': { assetKeys: ['honda-motorcycle', 'okada'], targetLength: 2.15, alignLongestToZ: true },
   'riding-motorcycle': { assetKeys: ['riding-motorcycle', 'okada'], targetLength: 2.25, alignLongestToZ: true },
